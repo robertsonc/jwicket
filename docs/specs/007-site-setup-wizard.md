@@ -197,10 +197,10 @@ Junos statement it becomes is shown beside it once rendered.
 | NTP servers | 0 to 3 addresses or names | None | Optional |
 | LAN subnet(s) | Network and prefix length, /30 to /16 | `192.168.1.0/24` for the first, `192.168.2.0/24` for the second | Private ranges suggested; a public range is a warning |
 | LAN gateway address | An address in the subnet | The first usable address | The SRX's own address on that LAN |
-| LAN port(s) | Interfaces the read shows as unconfigured (7.1) | None | fxp0 and the management-path interfaces are never listed (7.2) |
+| LAN port(s) | One routed interface per LAN subnet, from those the read shows as unconfigured (7.1), or the recognized factory-default LAN (7.3) | None | fxp0 and the management-path interfaces are never listed (7.2). Several switched ports behind one VLAN interface (the SRX300 factory layout) is open question 4: its statements are not yet verified |
 | LAN zone(s) | One zone per LAN subnet, or both subnets in one zone | One zone per subnet (`jw-lan1`, `jw-lan2`) | Two zones let a later policy separate them; one zone lets them talk with no policy (10.3) |
 | DHCP server | On or off per LAN; range, lease time | On; the subnet minus the gateway and the first 9 addresses; 1 day | The range never includes the gateway address |
-| Outbound policy | Permit all from LAN to internet, or permit only named applications | Permit all, with session-close logging | The narrower form uses Spec 003's application picker |
+| Outbound policy | Permit all from LAN to internet, or permit only named applications | Permit all | The narrower form uses Spec 003's application picker; logging follows Spec 003 (10.3) |
 
 **WAN (P-SOHO once; P-BRANCH and P-BRANCH-VPN for ISP 1 and ISP 2)**
 
@@ -214,19 +214,20 @@ Junos statement it becomes is shown beside it once rendered.
 
 | Input | Values | Default | Notes |
 | --- | --- | --- | --- |
-| Probe targets per ISP | 1 or 2 IPv4 addresses, reached out that ISP only | None: the operator chooses | The ISP's own gateway proves only the first hop; a target beyond the ISP proves the path. The wizard suggests the ISP gateway plus one public anycast resolver the operator names, and says what each proves |
-| Probe interval, loss threshold | Seconds; consecutive losses | Section 10.4 gives the values and their sources | Faster detection means more probe traffic and more risk of flapping |
-| Return to ISP 1 | Automatic when ISP 1's probes recover | Automatic | Section 10.4 says what Junos does |
+| Failover method | **Reachability** (probes) when ISP 1 and ISP 2 are both static; **link only** when either is DHCP | Decided by the addressing, never chosen silently | A probe is forced out its ISP by a literal next-hop address, which a DHCP WAN does not have in advance (10.4). The proposal says, in words, which method it built and what that method cannot detect |
+| Probe targets for ISP 1 | 1 or 2 IPv4 addresses | None: the operator chooses | The ISP gateway proves only the first hop; a target beyond the ISP proves the path. The wizard explains both and suggests one of each. ISP 2 gets its own probe too, shown on the Overview, so the operator knows the backup is usable before it is needed |
+| Probe timing | Probes per test, interval, test interval, consecutive losses | 3 probes, 5 s apart, every 10 s, 3 consecutive losses (the values of Juniper's IP-monitoring example, 10.4) | About 30 s to detect a failure. Faster detection means more probe traffic and more flapping risk |
+| Return to ISP 1 | When every ISP 1 probe reports reachable again | Automatic (Junos's behaviour, 10.4) | `no-preempt` (stay on ISP 2 until an operator moves back) is open question 5 |
 
 **VPN (P-BRANCH-VPN)**
 
 | Input | Values | Default | Notes |
 | --- | --- | --- | --- |
-| HQ peer address | One IPv4 address | None | A name is not accepted: the IKE gateway needs an address or a dynamic peer, and dynamic HQ peers are not in scope |
+| HQ peer addresses | 1 or 2 IPv4 addresses | None | **Two addresses** (recommended): one tunnel per ISP, each pinned to its ISP by a host route, both up at once. **One address**: the backup tunnel can only come up after a failover, because until then the route to HQ points at ISP 1 (10.6). Names are not accepted in the first version |
 | HQ prefixes | 1 to 8 IPv4 prefixes | None | Routed into the tunnel; must not overlap the LAN subnets |
 | Pre-shared key | 16 to 128 printable characters, or "generate" | Generate (32 random characters) | Shown once, for the HQ administrator, then never again (13) |
-| Tunnel per ISP | Always two tunnels, primary over ISP 1 | Fixed | One tunnel would die with its ISP (2.3, 5) |
-| Local identity | The WAN address, or a hostname identity for a DHCP WAN | Per section 10.6 | A DHCP WAN's address can change; HQ must then match on identity, not address |
+| Tunnel per ISP | Always two tunnels, primary over ISP 1 | Fixed | One tunnel would die with its ISP (2.3) |
+| Local and remote identities | Hostname identities, one per tunnel | `<host-name>-isp1`, `<host-name>-isp2`; HQ `hq` | A DHCP WAN's address can change, so HQ matches on identity, not address (10.6) |
 
 ### 6.3 Validation
 
@@ -244,7 +245,7 @@ kept in the proposal.
 | V-07 | Probe targets are not inside a LAN subnet or an HQ prefix | Error |
 | V-08 | The same probe target for both ISPs | Warning: "both probes test the same host; if it fails, both ISPs look down" |
 | V-09 | A LAN subnet in public address space | Warning |
-| V-10 | Both WANs on DHCP with failover | Warning until Q-WIZ-03 settles 10.4's DHCP case; at G4 a blocker if that test fails |
+| V-10 | P-BRANCH or P-BRANCH-VPN with either WAN on DHCP | Warning: "failover will follow link and lease only; an ISP outage beyond the first hop will not switch to ISP 2". Q-WIZ-03 may lift it (10.4) |
 | V-11 | The HQ peer address equals a probe target | Warning: the VPN's own traffic then decides ISP health |
 | V-12 | A pre-shared key shorter than 16 characters or found in a small built-in list of common keys | Error |
 | V-13 | The device has no interface the read shows as unconfigured, or fewer than the profile needs | Error: names how many are needed and which are in use |
@@ -264,9 +265,17 @@ section says what each block is for.
 | B5 DHCP server | per LAN | per LAN | per LAN | Pool and group per LAN subnet (10.1) |
 | B6 Source NAT | 1 rule set | 1 rule set per ISP | as P-BRANCH; no NAT into the tunnel | LAN to internet through the egress interface's address (10.3) |
 | B7 Security policies | LAN to WAN | LAN to each ISP | as P-BRANCH, plus LAN to VPN and VPN to LAN | Outbound access; site-to-site traffic both ways (10.3, 10.6) |
-| B8 Routing | default route (static WAN; a DHCP WAN installs its own) | default route per ISP, primary preferred | as P-BRANCH, plus HQ prefixes into the tunnels, primary preferred | Where traffic goes (10.4, 10.6) |
-| B9 Reachability and failover | — | probes and the route change on failure | as P-BRANCH | Failover on ISP reachability (10.4) |
-| B10 VPN | — | — | IKE proposal, policy, gateway per ISP; IPsec proposal, policy, VPN per ISP; two `st0` units; TCP MSS for the tunnel | Route-based tunnels that follow the ISP (10.6) |
+| B8 Routing | default route (static WAN; a DHCP WAN installs its own) | static: one default route through ISP 1 and a less preferred one through ISP 2; DHCP: the client-installed routes, ISP 1 given the lower metric | as P-BRANCH, plus HQ prefixes into `st0.0`, with `st0.1` less preferred; with two HQ addresses, a host route to each through its ISP | Where traffic goes (10.4, 10.6) |
+| B9 Reachability and failover | — | static WANs: an RPM test per ISP and an IP-monitoring policy that moves the default route to ISP 2 when ISP 1's test fails; DHCP: none (link only, V-10) | as P-BRANCH | Failover on ISP reachability (10.4) |
+| B10 VPN | — | — | One IKE proposal and policy; one IKE gateway per ISP; one IPsec proposal and policy; one IPsec VPN per ISP bound to `st0.0` and `st0.1`; VPN monitoring; TCP MSS 1350 for tunnel traffic | Route-based tunnels that follow the ISP (10.6) |
+| B11 Screens | basic untrust screen on the WAN zone | on each ISP zone | as P-BRANCH | Optional, on by default: the four protections section 10.7 names |
+
+**Why one zone per ISP.** Both ISPs could share one zone, since `source-nat interface` uses
+whichever interface the packet leaves by (10.3). But when a route change moves a session to an
+egress interface in the **same** zone, Junos keeps the session and its NAT rule; with interface NAT
+that can leave ISP 1's address on packets sent through ISP 2 (10.5). In separate zones the old
+session is not kept, and new traffic is translated to ISP 2's address. So each ISP gets its own zone
+(`jw-isp1`, `jw-isp2`), its own NAT rule set and its own policies.
 
 Names: every object the wizard creates starts with `jw-` and the profile's short name, for example
 `jw-isp1`, `jw-lan1-pool`, `jw-snat-isp1`, `jw-hq-isp2` (6.5). The wizard never creates `trust` or
@@ -289,7 +298,7 @@ Names: every object the wizard creates starts with `jw-` and the profile's short
 | --- | --- |
 | Kind | `site.setup`, one per profile run |
 | Scope | Root only (Spec 002 check 4) |
-| Hierarchy allowlist (check 9) | `interfaces <the chosen interfaces>` and `interfaces st0 unit <the two units>`; `security zones security-zone jw-*`; `security nat source rule-set jw-*`; `security policies from-zone jw-* to-zone jw-*`; `security ike` and `security ipsec` objects named `jw-*`; `security flow tcp-mss ipsec-vpn` (P-BRANCH-VPN); `routing-options static` routes the profile owns; `services rpm probe jw-*` and `services ip-monitoring policy jw-*`; `access address-assignment pool jw-*`; `system services dhcp-local-server group jw-*` (open question 1); `system host-name`, `system name-server`, `system ntp server` (B1 only, when asked) |
+| Hierarchy allowlist (check 9) | `interfaces <the chosen interfaces>` and `interfaces st0 unit <the two units>`; `security zones security-zone jw-*`; `security nat source rule-set jw-*`; `security policies from-zone jw-* to-zone jw-*`; `security ike` and `security ipsec` objects named `jw-*`; `security flow tcp-mss ipsec-vpn` (P-BRANCH-VPN); `routing-options static` routes the profile owns; `services rpm probe jw-*` and `services ip-monitoring policy jw-*`; `security screen ids-option jw-*` and its zone attachment; `access address-assignment pool jw-*`; `system services dhcp-local-server group jw-*` (open question 1); `system host-name`, `system name-server`, `system ntp server` (B1 only, when asked) |
 | Never written | `system login`, `system root-authentication`, `system services` other than the `dhcp-local-server` groups above, `system scripts`, `system extensions`, `system management-instance`, `routing-instances mgmt_junos`, fxp0, `lo0` filters, any interface not chosen in 6.2 |
 | Risk flags | "Access path at risk" whenever B3, B4 or B8 changes anything the operator's own session could use (7.2); "Changes the default route" for B8; "Opens IKE to the internet" for B10 |
 | Inverse | Delete exactly the created elements, in reverse block order (open question 6) |
@@ -349,24 +358,515 @@ Never the pre-shared key, never the full inputs.
 
 ## 7. Cases the design must handle
 
-<!-- JUNOS-DEPENDENT: 7.1 to 7.10 are filled with the research below. -->
+### 7.1 Brownfield
+
+Severities as Spec 003 section 7.1: **blocker** (no proposal until resolved), **warning** (shown;
+export allowed), **info**.
+
+| ID | Case | How it is detected | What the wizard does | Severity |
+| --- | --- | --- | --- | --- |
+| SW-01 | A chosen interface already has configuration (a unit, an address, a family) | Committed read of `[edit interfaces]` | Refused, naming what is there. The interface is not offered in 6.2 unless it is unconfigured or the recognized factory-default element (7.3) | blocker |
+| SW-02 | A chosen interface is already in a zone | `[edit security zones]` | Refused, naming the zone | blocker |
+| SW-03 | A `jw-` name the profile would create already exists | Every hierarchy in 6.6 | Refused: "a site from an earlier run exists"; changing it is open question 6 | blocker |
+| SW-04 | A default route already exists | `[edit routing-options static]` and the route table (section 9) | P-SOHO with a static WAN, P-BRANCH: refused, naming the route and where it came from. A DHCP-installed default on an interface the wizard does not use: refused for the same reason | blocker |
+| SW-05 | A NAT rule set already has the same from and to context | `[edit security nat source]` | Cannot happen for `jw-` zones (they are new); listed because Junos refuses two rule sets with the same contexts (10.3) | — |
+| SW-06 | Address overlap with anything already assigned or routed | Interfaces' addresses, static routes, address-assignment pools | V-01 | blocker |
+| SW-07 | `system services dhcp` (the legacy DHCP server) is configured | `[edit system services]` | Refused: Junos rejects legacy and extended DHCP together (10.1) | blocker |
+| SW-08 | Existing `security ike` or `ipsec` objects | `[edit security ike]`, `[edit security ipsec]` | Info, listed; the wizard's objects are separate (`jw-`). An existing gateway on the same peer address and interface: blocker | info, or blocker |
+| SW-09 | `st0` units in use | `[edit interfaces st0]` | The wizard takes the two lowest free units and says which | info |
+| SW-10 | Group-owned or inherited configuration on any touched element | The `inherit`/`groups` read (ADR 0005) | Spec 002 check 6: refused, naming the group | blocker |
+| SW-11 | Commits after the proposal was built | Spec 003 RC-07 (`basis_sha256`) | Rebuild required | blocker |
+
+### 7.2 The management path
+
+The wizard never offers, and refuses in its checks, any interface that carries the way into the box
+(**proposed**; Spec 002 section 9.2 says why):
+
+- `fxp0` and every interface in `routing-instances mgmt_junos`;
+- the interface J-Wicket's listener binds (the settings' listen address, read from J-Wicket's own
+  settings, not from the request);
+- the interface on which the operator's own HTTP connection arrived (the route to their source
+  address), and the interface NETCONF reaches the device on when J-Wicket is not on loopback;
+- `lo0`.
+
+On a box managed through a revenue port (an SRX300 without fxp0, reached on its LAN), the LAN
+interface is the management path. The wizard then keeps that interface exactly as it is and builds
+around it, or refuses the profile if the profile needs to change it. Every proposal that changes
+routing carries "access path at risk" (6.6), because a new default route can change how replies
+reach the operator.
+
+### 7.3 Factory-default configuration
+
+An SRX300 ships with a site configuration of its own: trust and untrust zones, `ge-0/0/0` and
+`ge-0/0/7` in untrust as DHCP clients, `ge-0/0/1` to `ge-0/0/6` behind `irb.0` in trust as a DHCP
+server, trust-to-trust and trust-to-untrust permit policies, source NAT to the untrust interface and
+a basic screen on untrust (**verified**, [SRX300 factory default][srx300-fd]). Its LAN subnet is
+given as `192.168.1.1/24` on that page and as `192.168.2.0/24` in Juniper's branch guided setup
+([guided setup][gs-defaults]): which is right for a release is **unknown** (Q-WIZ-06).
+
+A strictly greenfield wizard would refuse every port of a factory-default SRX300. So (**proposed**):
+
+- J-Wicket recognizes the factory-default site elements by their shape (the zones, interfaces,
+  policies, NAT rule and DHCP group listed above), never by name alone.
+- The proposal may **replace** them: delete exactly the recognized elements and build the profile.
+  The preview lists every deleted element, and the operator confirms the replacement by typing the
+  host name, as for "access path at risk".
+- Anything outside the recognized shape stays a blocker (7.1).
+- If J-Wicket is reached through the factory LAN (7.2), the LAN is kept, not replaced.
+
+Exactly which statements the factory default contains is **unknown** until Q-WIZ-06 records it per
+release ("view it with `file show /etc/config/<file>`", [SRX300 factory default][srx300-fd]). A vSRX's
+default (fxp0 as a DHCP client, web management on fxp0, two public name servers;
+**verified**, [vSRX phone-home][vsrx-ph]) has no site configuration to replace. Its default zones,
+policies and NAT are **unknown**.
+
+### 7.4 DHCP WANs and failover
+
+A probe is kept on its ISP by a next-hop address that must be a literal IPv4 address
+(**verified**, YANG, 10.4). A DHCP WAN's gateway is learned at run time, so the wizard cannot render
+a reachability probe for it. Juniper once documented IP monitoring on a DHCP interface; that page
+now redirects elsewhere, so whether and how it works is **unknown** (Q-WIZ-03). Until then:
+
+- both ISPs static: reachability failover (B9);
+- either ISP on DHCP: link-only failover, V-10's warning, and the proposal's explanation says what
+  will not be detected.
+
+### 7.5 Sessions during failover
+
+Failover changes routes, not sessions. What Junos does with an existing session whose route now
+points at another egress interface (**verified**, [Feature Explorer 4807][fe-4807], introduced in
+18.3R1 for the SRX300 line; the summary is a paraphrase, **inferred** in detail):
+
+- same zone and the same NAT rule: the session is kept, with its translation;
+- otherwise: the session is not kept, and a reroute that fails times the session out after
+  `route-change-timeout`, 30 s by default (**verified**, [route-change-timeout][rct]).
+
+So with one zone per ISP (6.4), long-lived sessions (SSH, VoIP calls, VPN clients) drop at
+failover and their applications reconnect. The proposal says so. Whether a kept session's NAT
+address could ever follow it to ISP 2 is **unknown** and moot with separate zones.
+
+### 7.6 The VPN across failover
+
+Two tunnels, one per ISP (`st0.0` over ISP 1, `st0.1` over ISP 2), each with its own IKE gateway
+bound to its ISP's interface (**proposed**; Juniper's recommended dual-ISP VPN pattern is
+**unknown**: no Juniper page the research could read gives one).
+
+- **Two HQ addresses:** a host route to HQ address A through ISP 1 and to HQ address B through
+  ISP 2 keeps each tunnel on its ISP, so both are up and the backup is ready (**inferred**).
+- **One HQ address:** the route to it follows the default route, which points at ISP 1 until
+  failover. The ISP 2 tunnel's packets would leave by ISP 1 with ISP 2's source address, so it is
+  set to start on traffic, not immediately: traffic reaches `st0.1` only when `st0.0` is down, and
+  after an ISP 1 failure the default route already points at ISP 2 (**inferred**). The cost: a
+  slower VPN failover (the IKE negotiation happens then).
+- Each tunnel uses VPN monitoring with `verify-path`, so `st0` comes up only when the peer answers
+  and goes down when it stops (**verified** behaviour, [VPN monitoring][vpn-mon]). HQ prefixes route
+  to `st0.0`, with `st0.1` less preferred. That `st0` going down removes the more preferred route
+  is **inferred** (Q-WIZ-05).
+- HQ must route the branch prefixes back through whichever tunnel is up; the HQ reference
+  configuration (6.7) says how, and says HQ is the administrator's to apply.
+
+### 7.7 Central management
+
+Spec 002 check 10: on a device with `outbound-ssh` clients (Security Director, Security Director
+Cloud), the proposal is shown with a warning that the manager may overwrite or flag it, and applying
+it needs the recorded acknowledgement. A site the manager also defines is the manager's to change:
+the wizard says so.
+
+### 7.8 High availability
+
+Chassis cluster, MNHA and dual routing engines: refused, as Spec 002 check 11 and the installers do.
+A site profile on a cluster needs redundant Ethernet interfaces and is a later profile.
+
+### 7.9 Logical and tenant systems
+
+Root scope only. An operator whose login class is bound to a logical or tenant system is refused
+(Spec 002 check 4).
+
+### 7.10 Platform differences
+
+| Platform | Difference | Effect |
+| --- | --- | --- |
+| SRX300 line | Factory default as 7.3; no `junos-ike` package, so IPsec runs under `kmd`, not `iked` (**verified**, [J-Web 25.4 IPsec global settings][jweb-ike-pkg]) | Whether every B10 statement behaves the same under `kmd` is **unknown** (Q-WIZ-05 runs on both) |
+| vSRX | Interfaces as the hypervisor presents them; fxp0 as management | No factory site to replace |
+| Releases with the 26.2R1 security model | DH groups 1, 2 and 5, IKE MD5 and SHA-1, IPsec HMAC-MD5-96 and HMAC-SHA-256-96, DES and 3DES, and the `basic`, `compatible` and `standard` proposal sets are absent from the 26.2R1 junos-es model, present through 25.4R1 (**verified** by YANG only; no release note found) | B10 uses none of them, so one rendering serves every release 23.2R1 onward |
+| Releases before the `dhcp` rename | The DHCP client statement was `dhcp-client`; it is now `dhcp`, "no change in the functionality" (**verified**, [DHCP client on SRX][dhcp-client]) | Which release renamed it is **unknown**; the wizard renders `dhcp` and refuses releases older than the oldest Q-WIZ-01 cell |
 
 ## 8. What this spec needs from other specs
 
+| From | What |
+| --- | --- |
+| [Spec 001](001-policy-inventory.md) | The committed-configuration read with group provenance, extended to interfaces, zones' interfaces, NAT, routing options, `services rpm` and `ip-monitoring`, `access address-assignment`, `system services dhcp-local-server`, `security ike` and `ipsec` (section 9). Each extension is a constant filter, never built from request input |
+| [Spec 002](002-change-protocol.md) | The `site.setup` change kind (6.6); preview-only mode (section 12); check 9 extended for `dhcp-local-server` groups (open question 1); "access path at risk" (9.2); the confirm window holding until the 6.8 checks finish |
+| [Spec 003](003-firewall-policy-builder.md) | The preview layout, the export and the brownfield severities; the application picker for the narrower outbound policy |
+| [Spec 005](005-explain-junos-in-place.md) | The explanations of zones, host-inbound traffic, source NAT, security policies; new ones for RPM, IP monitoring, DHCP pools, IKE and IPsec, route-based VPNs |
+
 ## 9. Data sources
+
+All committed reads; nothing here changes the device. Each new RPC is a reviewed addition to
+`ALLOWED_RPCS` (CONTRIBUTING.md).
+
+| Read | RPC | Used for | Status |
+| --- | --- | --- | --- |
+| Interfaces and their state | `get-interface-information` with `terse` (**proposed** addition) | Which interfaces exist, are up, carry addresses (6.2, 7.1, 7.2) | Reply format **unknown** (Q-REL-01) |
+| Committed configuration, the hierarchies in 6.6 | `get-configuration` with `database="committed"`, `inherit`, `groups`, constant filters (Spec 001's path) | Brownfield and ownership checks (7.1, 7.3) | Spec 001's reader; the new filters are **proposed** |
+| Default and host routes | `get-route-information` for `0.0.0.0/0` and the HQ addresses (**proposed** addition) | SW-04; the route to the operator's address (7.2) | **unknown** reply format (Q-REL-01) |
+| Facts | `get-software-information`, `get-chassis-cluster-status` (allowed today) | Release, model, HA refusal (7.8, 7.10) | Allowed today |
+| After commit (G4, 6.8) | `get-rpm-probe-results`, the DHCP server binding read, `get-ike-security-associations-information`, `get-security-associations-information` (names **unknown** until Q-REL-01 records them) | Post-commit checks | **proposed** |
 
 ## 10. Junos semantics this feature depends on
 
+Every statement the renderer may emit is listed here with its label. Sources: Juniper documentation
+(now served from networkingdocs.hpe.com) and the Juniper junos-es YANG models for 23.2R1 and
+26.2R1 ([Juniper/yang][yang]). A YANG check proves that a path exists, its type and its default; it
+does not prove behaviour, and hidden statements are absent from YANG.
+
+### 10.1 LAN interface and DHCP server
+
+```
+set interfaces <lan-if> unit 0 family inet address <gateway>/<len>
+set system services dhcp-local-server group jw-lan1 interface <lan-if>.0
+set access address-assignment pool jw-lan1-pool family inet network <subnet>/<len>
+set access address-assignment pool jw-lan1-pool family inet range jw-r1 low <first>
+set access address-assignment pool jw-lan1-pool family inet range jw-r1 high <last>
+set access address-assignment pool jw-lan1-pool family inet dhcp-attributes router <gateway>
+set access address-assignment pool jw-lan1-pool family inet dhcp-attributes name-server <dns>
+set access address-assignment pool jw-lan1-pool family inet dhcp-attributes maximum-lease-time <seconds>
+set security zones security-zone jw-lan1 interfaces <lan-if>.0 host-inbound-traffic system-services dhcp
+```
+
+- The server, pool, range and `dhcp-attributes` statements: **verified** ([DHCP server on SRX][dhcp-server],
+  its CLI quick configuration and step-by-step; YANG 23.2R1 and 26.2R1).
+- The legacy `system services dhcp` server "is being deprecated" on SRX, its commands are hidden, and
+  "A commit error is displayed if both legacy DHCPD and extended DHCP is configured simultaneously"
+  (**verified**, [DHCP server on SRX][dhcp-server], [legacy and extended][dhcp-legacy]). It is still in
+  the 26.2R1 model without a deprecated status; the wizard never uses it (SW-07).
+- The pool must be in the same routing instance and logical system as the server group (**verified**,
+  [legacy and extended][dhcp-legacy]). Both are in the root instance here.
+- Host-inbound DHCP is configured per interface: "A DHCP server is configured only per interface", and
+  "Inbound traffic destined to this device is dropped by default" (**verified**, [zones][zones]). The
+  DHCP server example itself shows no host-inbound statement.
+- With a DHCP WAN, `dhcp-attributes propagate-settings <wan-if>.0` hands the ISP's DNS servers to
+  LAN clients instead of a fixed `name-server` (path **verified** in YANG; behaviour **inferred**).
+
+### 10.2 WAN interface
+
+```
+set interfaces <wan-if> unit 0 family inet address <address>/<len>          (static)
+set interfaces <wan-if> unit 0 family inet dhcp                             (DHCP)
+set interfaces <wan-if> unit 0 family inet dhcp metric <n>                  (P-BRANCH, DHCP)
+set security zones security-zone jw-isp1 interfaces <wan-if>.0 host-inbound-traffic system-services dhcp   (DHCP)
+```
+
+- `family inet dhcp` replaced `dhcp-client` with no change in function (**verified**,
+  [DHCP client on SRX][dhcp-client]); only `dhcp` is in the junos-es models 17.4R1 to 26.2R1
+  (**verified**, YANG). The rename's release is **unknown**.
+- The DHCP client installs a default route: its `metric` is described as the "Client initiated
+  default-route metric", 0 to 255, default 0 (**verified**, YANG). The route's preference and protocol
+  are **unknown** (sources disagree; Q-WIZ-03). For two DHCP WANs the wizard gives ISP 1 the lower
+  metric (**inferred** to prefer ISP 1 while both leases hold).
+- Host-inbound DHCP on a DHCP client's interface: **inferred** from the "dropped by default" rule; no
+  Juniper page read states it for the client (Q-WIZ-01).
+
+### 10.3 Zones, source NAT and policies
+
+```
+set security zones security-zone jw-lan1 interfaces <lan-if>.0
+set security nat source rule-set jw-snat-lan1-isp1 from zone jw-lan1
+set security nat source rule-set jw-snat-lan1-isp1 to zone jw-isp1
+set security nat source rule-set jw-snat-lan1-isp1 rule jw-r1 match source-address <lan-subnet>
+set security nat source rule-set jw-snat-lan1-isp1 rule jw-r1 match destination-address 0.0.0.0/0
+set security nat source rule-set jw-snat-lan1-isp1 rule jw-r1 then source-nat interface
+set security policies from-zone jw-lan1 to-zone jw-isp1 policy jw-lan1-out match source-address any
+set security policies from-zone jw-lan1 to-zone jw-isp1 policy jw-lan1-out match destination-address any
+set security policies from-zone jw-lan1 to-zone jw-isp1 policy jw-lan1-out match application any
+set security policies from-zone jw-lan1 to-zone jw-isp1 policy jw-lan1-out then permit
+```
+
+- NAT rule set, match and `then source-nat interface`: **verified** verbatim ([source NAT][nat-src]);
+  the rule's YANG description is "Use egress interface address" (**verified**, YANG). "You cannot
+  configure the same from and to contexts for different rule sets"; an interface match is more
+  specific than a zone match (**verified**, [source NAT][nat-src]). The wizard matches the LAN subnet,
+  not `0.0.0.0/0`, so only LAN traffic is translated (**proposed**).
+- Zone-pair policies: **verified** verbatim ([security policies][secpol]), current in the 26.2R1 model.
+  Evaluation order: "intra-zone (trust-to-trust), inter-zone (trust-to-untrust), then global"; and
+  "Global policies without from-zone and to-zone information do not support VPN tunnels"
+  (**verified**, [global policies][globpol]). The wizard writes zone-pair policies only. No newer
+  policy syntax was found.
+- Session logging on these policies is not rendered: its statement was not part of this research,
+  and Spec 003 settles how J-Wicket renders policy logging.
+- One LAN zone holding both subnets lets the two subnets talk without a policy (intra-zone traffic
+  is permitted by default): **inferred**; the operator's choice in 6.2 says so.
+
+### 10.4 Dual ISP: RPM and IP monitoring
+
+```
+set routing-options static route 0.0.0.0/0 next-hop <isp1-gw>
+set routing-options static route 0.0.0.0/0 qualified-next-hop <isp2-gw> preference 10
+set services rpm probe jw-isp1 test jw-t1 probe-type icmp-ping
+set services rpm probe jw-isp1 test jw-t1 target address <target>
+set services rpm probe jw-isp1 test jw-t1 probe-count 3
+set services rpm probe jw-isp1 test jw-t1 probe-interval 5
+set services rpm probe jw-isp1 test jw-t1 test-interval 10
+set services rpm probe jw-isp1 test jw-t1 thresholds successive-loss 3
+set services rpm probe jw-isp1 test jw-t1 next-hop <isp1-gw>
+set services ip-monitoring policy jw-failover match rpm-probe jw-isp1
+set services ip-monitoring policy jw-failover then preferred-route route 0.0.0.0/0 next-hop <isp2-gw>
+```
+
+- RPM and IP-monitoring statements: **verified**, Juniper's SRX example
+  ([IP monitoring example][ipmon-ex]), and every path in YANG 23.2R1 and 26.2R1. The timing values
+  are that example's.
+- What IP monitoring does: it adds "a new static route that has a higher priority (lower preference)
+  value" than the configured static route; "If any probe fails, the action is taken"; "All tests
+  must fail for the RPM probe to be considered unreachable"; "Recovery is performed only when all RPM
+  probes report the IP as reachable" (**verified**, [IP monitoring][ipmon]).
+- `next-hop` under an RPM test sends the probe to that next hop, so the ISP 1 probe stays on ISP 1
+  after failover (**verified**, [RPM next-hop][rpm-nh]); its type is a literal IPv4 address
+  (**verified**, YANG), hence 7.4.
+- `destination-interface` is documented for service-interface timestamping on M, MX and T only; the
+  wizard does not use it (**verified**, [destination-interface][rpm-di]).
+- On the SRX300, SRX320, SRX340, SRX1500, SRX4600 and vSRX, RPM does not support "Source address and
+  destination port and next-hop" together (**verified**, [RPM limits][rpm-lim]): the wizard uses
+  ICMP with `next-hop` only.
+- The two static default routes: `qualified-next-hop` with a preference keeps ISP 2's route as the
+  backup when ISP 1's next hop is unreachable (**verified**, [qualified-next-hop][qnh]); it alone does
+  not detect an upstream failure (**verified**, same page; BFD detects next-hop liveness only and
+  needs the ISP to run it, [BFD for static routes][bfd]).
+- Whether ICMP echo replies to the probes need any host-inbound service on the ISP zone: **unknown**
+  (Q-WIZ-02); the wizard adds none.
+
+### 10.5 Sessions and NAT after a reroute
+
+**Verified** in 7.5: [Feature Explorer 4807][fe-4807] and [route-change-timeout][rct]. The wizard
+leaves `route-change-timeout` at its default (30 s).
+
+### 10.6 Route-based IKEv2 VPN, one tunnel per ISP
+
+```
+set interfaces st0 unit 0 family inet
+set interfaces st0 unit 1 family inet
+set security zones security-zone jw-vpn interfaces st0.0
+set security zones security-zone jw-vpn interfaces st0.1
+set security zones security-zone jw-isp1 interfaces <wan1-if>.0 host-inbound-traffic system-services ike
+set security zones security-zone jw-isp2 interfaces <wan2-if>.0 host-inbound-traffic system-services ike
+set security ike proposal jw-ike authentication-method pre-shared-keys
+set security ike proposal jw-ike dh-group group19
+set security ike proposal jw-ike authentication-algorithm sha-256
+set security ike proposal jw-ike encryption-algorithm aes-256-cbc
+set security ike policy jw-ike-pol proposals jw-ike
+set security ike policy jw-ike-pol pre-shared-key ascii-text <key>
+set security ike gateway jw-hq-isp1 ike-policy jw-ike-pol
+set security ike gateway jw-hq-isp1 address <hq-a>
+set security ike gateway jw-hq-isp1 external-interface <wan1-if>.0
+set security ike gateway jw-hq-isp1 local-identity hostname <host>-isp1
+set security ike gateway jw-hq-isp1 remote-identity hostname hq
+set security ike gateway jw-hq-isp1 version v2-only
+  (the same six lines for jw-hq-isp2 with <hq-b or hq-a>, <wan2-if>.0, <host>-isp2)
+set security ipsec proposal jw-esp protocol esp
+set security ipsec proposal jw-esp encryption-algorithm aes-256-gcm
+set security ipsec policy jw-esp-pol proposals jw-esp
+set security ipsec vpn jw-hq-isp1 bind-interface st0.0
+set security ipsec vpn jw-hq-isp1 ike gateway jw-hq-isp1
+set security ipsec vpn jw-hq-isp1 ike ipsec-policy jw-esp-pol
+set security ipsec vpn jw-hq-isp1 vpn-monitor verify-path
+set security ipsec vpn jw-hq-isp1 establish-tunnels immediately
+  (jw-hq-isp2 on st0.1; establish-tunnels on-traffic with one HQ address, immediately with two)
+set routing-options static route <hq-prefix> next-hop st0.0
+set routing-options static route <hq-prefix> qualified-next-hop st0.1 preference 10
+set routing-options static route <hq-a>/32 next-hop <isp1-gw>          (two HQ addresses)
+set routing-options static route <hq-b>/32 next-hop <isp2-gw>          (two HQ addresses)
+set security policies from-zone jw-lan1 to-zone jw-vpn policy jw-lan1-hq ...
+set security policies from-zone jw-vpn to-zone jw-lan1 policy jw-hq-lan1 ...
+set security flow tcp-mss ipsec-vpn mss 1350
+```
+
+- The route-based IKEv2 structure (`version v2-only`, `bind-interface st0.0`, host-inbound `ike`,
+  `static route … next-hop st0.0`, `st0` in its own zone): **verified**
+  ([IKEv2 VPN][ikev2]). Hostname identities and `establish-tunnels immediately`: **verified**
+  ([branch guided setup, VPN][gs-vpn]; that example is IKEv1).
+- Defaults that matter: IKE `version` defaults to **v1-only**, `establish-tunnels` to `on-traffic`
+  (**verified**, YANG); so the wizard sets both explicitly.
+- Algorithms: group19, SHA-256, AES-256-CBC for IKE and AES-256-GCM for ESP all exist in 23.2R1 and
+  26.2R1 (**verified**, YANG) and avoid everything 26.2R1 removes (7.10). Juniper's own IKEv2
+  example uses group2 and SHA-1, which no longer commit on 26.2R1 (**verified**, YANG).
+- `vpn-monitor` with `verify-path`: "Junos OS activates st0 interface only when it receives a
+  response from the peer", and the tunnel is brought down and renegotiated when ICMP replies stop
+  (**verified**, [VPN monitoring][vpn-mon]). HQ must answer the monitor's ICMP (**inferred**).
+- A static route with two next hops of different preference over two `st0` units: **inferred** from
+  [qualified-next-hop][qnh]; whether a down `st0` removes its route: **inferred** (Q-WIZ-05).
+- TCP MSS 1350: "We recommend a value of 1350 as the starting point" (**verified**,
+  [route-based VPNs][rbvpn]).
+- The pre-shared key is stored and shown as a `$9$` string marked `## SECRET-DATA` (**verified**,
+  [branch guided setup, VPN][gs-vpn]). How strong that encoding is: **unknown**; the wizard treats
+  it as reversible (13).
+- `iked` (the `junos-ike` package) versus `kmd`: the SRX300 line runs `kmd` (7.10).
+
+### 10.7 System basics and screens
+
+```
+set system host-name <name>
+set system name-server <dns>
+set system ntp server <ntp>
+set security screen ids-option jw-untrust-screen icmp ping-death
+set security screen ids-option jw-untrust-screen ip source-route-option
+set security screen ids-option jw-untrust-screen ip tear-drop
+set security screen ids-option jw-untrust-screen tcp land
+set security zones security-zone jw-isp1 screen jw-untrust-screen
+```
+
+- Paths **verified** in YANG 26.2R1; the screen and its attachment as in Juniper's
+  [branch guided setup][gs-vpn]. `system name-server` sets the device's own resolver only; LAN clients
+  get DNS from the pool (10.1) (**verified**, YANG descriptions).
+- `system ntp boot-server` is deprecated (**verified**, YANG); the wizard never uses it.
+
+The verification checklist (6.7) lists, per block, the operational command an administrator runs
+and what a good result looks like; the exact command names and outputs are recorded by Q-WIZ-01
+to Q-WIZ-05 before they are shown as fact.
+
 ## 11. What is verified, inferred and unknown, in one place
+
+| Claim | Status | Settled by |
+| --- | --- | --- |
+| The DHCP server, pool, NAT, zone and policy statements of 10.1 to 10.3 | **verified** (docs and YANG) | Q-WIZ-01 commits them per cell |
+| Host-inbound DHCP per interface on the LAN | **verified** | Q-WIZ-01 |
+| Host-inbound DHCP on a DHCP client's interface | **inferred** | Q-WIZ-01 |
+| The DHCP client's default route preference | **unknown** | Q-WIZ-03 |
+| RPM and IP-monitoring statements and behaviour | **verified** | Q-WIZ-02 measures it |
+| Reachability failover with a DHCP WAN | **unknown** | Q-WIZ-03 |
+| Probe replies need no host-inbound service | **unknown** | Q-WIZ-02 |
+| Sessions after a reroute across zones | **verified** (Feature Explorer; detail inferred) | Q-WIZ-04 |
+| IKEv2 statements, defaults and algorithms | **verified** (docs and YANG) | Q-WIZ-05 |
+| Two-tunnel failover by route preference and VPN monitoring | **inferred**; Juniper's recommended pattern **unknown** | Q-WIZ-05 |
+| One HQ address: the backup tunnel comes up after failover on traffic | **inferred** | Q-WIZ-05 |
+| SRX300 factory-default contents per release | **verified** in outline; exact statements and LAN subnet **unknown** | Q-WIZ-06 |
+| Group layout inherits correctly for these hierarchies | **unknown** | Q-WIZ-01 (and Q-INST-04) |
+| The 26.2R1 algorithm removals | **verified** by YANG only | Q-WIZ-05 on a 26.2 cell, when one exists |
 
 ## 12. UI requirements
 
+- **Choose a profile** with a one-line picture of each (LAN, ISPs, HQ), and what the profile needs:
+  ports, addresses, a second ISP, an HQ peer.
+- **One page per input group** (6.2), each field with its plain explanation and, once rendered, the
+  statement it becomes (ADR 0010). Ports are offered from the read, marked "in use" with what uses
+  them, never fxp0 or the management path.
+- **A site diagram** that updates as the operator answers: LAN subnets, the SRX, each ISP with its
+  failover method in words ("switches when probes to 192.0.2.53 through ISP 1 fail"), the tunnels.
+- **The proposal** as Spec 003's preview: blocks B1 to B11 collapsible, each with its explanation;
+  the diff; the brownfield results by severity; the risk flags. Replacing factory-default elements
+  (7.3) is a separate, red list.
+- **The pre-shared key** field never echoes; "generate" shows the key once with a copy button and
+  the warning that it will not be shown again.
+- **Export** as text, with the key as a placeholder unless the operator asks for it once (13).
+- **The HQ reference** in its own tab, marked "for the HQ administrator; J-Wicket does not apply it".
+- Read-only classes see a shared proposal with no device preview and no apply, and are told why.
+
 ## 13. Security considerations
+
+- **No device writes before G4.** The code before G4 holds no write RPC (Spec 002 section 17).
+- **Scope of writes at G4.** The hierarchy allowlist in 6.6; never `system login`, other `system
+  services`, `system scripts`, `system extensions`, fxp0, `mgmt_junos` or `lo0` filters. The
+  `dhcp-local-server` exception is the owner's and security reviewer's decision (open question 1).
+- **Attack surface added to the device.** IKE (UDP 500 and 4500) answered on each ISP interface;
+  DHCP answered on the LAN and the DHCP client on the WAN. Nothing else is opened on an ISP zone: no
+  ping, no SSH, no web management, and never J-Wicket's listener. The proposal lists every
+  host-inbound service it adds, per interface.
+- **Outbound policy.** "Permit all to the internet" is the SOHO default the operator expects; the
+  proposal says it permits every application and offers the narrower form.
+- **The pre-shared key.** Entered once; held only in the draft in server memory, never on disk,
+  never in the audit trail, the diagnostic log, the export (unless asked once) or the HQ reference.
+  Junos stores it as `$9$`, which J-Wicket treats as reversible: anyone with `view-configuration`
+  secret access can recover it (**inferred**). Generated keys use the operating system's
+  cryptographic random source.
+- **Device preview** loads the key into the operator's private copy; whether that may happen at G3
+  is part of D5.
+- **Probe targets** are sent ICMP every 10 s for the life of the site; the proposal names them so
+  the operator picks targets they may probe.
+- **Central management and HA** refusals and acknowledgements as section 7.
 
 ## 14. Acceptance tests
 
+Fixtures needed: committed configurations (synthetic until Q-REL-01) for a clean vSRX, a
+factory-default SRX300 (7.3), a box with each SW-01 to SW-10 case, a centrally managed box, a
+cluster; interface and route reads for each.
+
+| ID | Criterion |
+| --- | --- |
+| AC-007-01 | Each profile renders, from the same inputs and configuration, byte-identical output twice (principle 6) |
+| AC-007-02 | Every rendered statement is in section 10's lists; a test fails on any other statement |
+| AC-007-03 | V-01 to V-13 each produce their message on a crafted input, and only on it |
+| AC-007-04 | SW-01 to SW-11 each produce their severity on the matching fixture |
+| AC-007-05 | fxp0, `mgmt_junos` interfaces, the listener's interface and the request's arrival interface are never offered and are refused if posted |
+| AC-007-06 | The factory-default fixture yields a "replace" proposal listing exactly the recognized elements; one extra statement in the fixture turns it into a blocker |
+| AC-007-07 | P-BRANCH with both static WANs renders B9; with either DHCP renders no RPM or IP monitoring and carries V-10 |
+| AC-007-08 | P-BRANCH-VPN with two HQ addresses renders both host routes and `establish-tunnels immediately` twice; with one address, no host routes and `on-traffic` on the ISP 2 tunnel |
+| AC-007-09 | The pre-shared key appears in no response after the one that generated it, no log line, no audit record, no export without the explicit request; a test scans all of them for the key |
+| AC-007-10 | Before G4, no code path sends anything but the reads of section 9 (and, if D5 allows, Spec 002's preview RPCs) |
+| AC-007-11 | The `site.setup` change touches only 6.6's allowlist; a renderer change that writes outside it fails the test |
+| AC-007-12 | The browser check: each profile's pages, the diagram, the proposal, the export and the HQ tab, as `admin` and as a read-only class, with no console errors or CSP violations |
+
 ## 15. Qualification needed
+
+Proposed in [governance 4.12](../governance.md#412-proposed-additions); the owner decides whether
+each becomes a test (D10, D23). Each applies the rendered export by hand on a lab device before G4
+(the owner's lab procedure), and through Spec 002 at G4.
+
+| Test | What it settles |
+| --- | --- |
+| Q-WIZ-01 | P-SOHO, static and DHCP WAN, on a lab vSRX and an SRX300-class box: commits, a LAN client gets a lease and reaches the internet through NAT; host-inbound needs (10.1, 10.2); the group layout |
+| Q-WIZ-02 | P-BRANCH, both static: failover when ISP 1's upstream (not its link) fails, the time it takes, recovery, and no flapping at the default timing |
+| Q-WIZ-03 | DHCP WANs: the DHCP default route's preference; whether reachability failover can work with a DHCP WAN |
+| Q-WIZ-04 | Sessions and NAT across failover, per 7.5 |
+| Q-WIZ-05 | P-BRANCH-VPN against an HQ lab SRX, with one and with two HQ addresses, under `iked` and under `kmd`: tunnels, routes and failover |
+| Q-WIZ-06 | The factory-default site configuration of each SRX300-class model and release in the lab, recorded as evidence |
 
 ## 16. Open questions
 
+1. **`system services dhcp-local-server` and Spec 002 check 9.** Check 9 refuses all of `system
+   services`. Allow writes to `dhcp-local-server group jw-*` only (proposed), or keep P-SOHO's DHCP
+   server as "apply by hand"? Owner with the security reviewer (D23).
+2. **Device preview with a pre-shared key** (part of D5): may a key be loaded into a private copy
+   at G3?
+3. **The factory-default replacement** (7.3): accept the "replace recognized elements" design, or
+   require an operator to clear the factory site by hand first?
+4. **Switched LANs** (several ports behind one VLAN interface, the SRX300 factory layout): add to
+   the first version once its statements are verified, or later?
+5. **Failback**: automatic when ISP 1 recovers (Junos's default, proposed), or `no-preempt`?
+6. **Changing or removing a site**: the first version only creates. A later "edit site" and
+   "remove site" (the inverse in 6.6) need their own brownfield rules.
+7. **A brownfield mode** that merges into an existing site (for example, add a second ISP to a
+   working SOHO) instead of refusing.
+8. **The next profiles**: PPPoE WANs (owner, 2.1), load sharing across ISPs, a DMZ with destination
+   NAT, a cluster pair.
+
 ## Sources
+
+[srx300-fd]: https://networkingdocs.hpe.com/documentation/us/en/hardware/srx300/topics/topic-map/srx300-configuring-junos.html
+[gs-defaults]: https://networkingdocs.hpe.com/documentation/us/en/software/guided-setup/branch-srx-gs/topics/topic-map/step-1-p1-verify_defaults.html
+[vsrx-ph]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-install-upgrade/topics/task/phone-home-client-deploying-vsrx.html
+[dhcp-server]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/dhcp/topics/topic-map/dhcp-server-configuration.html
+[dhcp-legacy]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/dhcp/topics/topic-map/dhcp-legacy-and-extended.html
+[dhcp-client]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/dhcp/topics/topic-map/dhcp-client-security-devices.html
+[zones]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-zone-configuration.html
+[nat-src]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/nat/topics/topic-map/nat-source.html
+[secpol]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-policy-configuration.html
+[globpol]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/security-policies/topics/topic-map/security-global-policies.html
+[ipmon-ex]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/example/ip-monitoring-security-configuring.html
+[ipmon]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/network-mgmt/topics/concept/ip-monitoring-security-understanding.html
+[rpm-nh]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/next-hop-edit-services-rpm.html
+[rpm-di]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/destination-interface-edit-services.html
+[rpm-lim]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/flow-monitoring/network-mgmt/topics/topic-map/real-time-performance-monitoring.html
+[qnh]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/qualified-next-hop-edit-routing-options.html
+[bfd]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/static-routing/topics/topic-map/bfd-static-routes.html
+[fe-4807]: https://apps.juniper.net/feature-explorer/feature/4807
+[rct]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/security-edit-route-change-timeout.html
+[ikev2]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-ipsec/topics/topic-map/security-vpns-for-ikev2.html
+[gs-vpn]: https://networkingdocs.hpe.com/documentation/us/en/software/guided-setup/branch-srx-gs/topics/topic-map/step-2-p1-add-ipsec-vpn.html
+[vpn-mon]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-ipsec/topics/topic-map/security-vpn-monitoring-methods.html
+[rbvpn]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/vpn-ipsec/topics/topic-map/security-route-based-ipsec-vpns.html
+[jweb-ike-pkg]: https://networkingdocs.hpe.com/documentation/us/en/software/jweb-srx25.4/jweb-srx/topics/concept/j-web-security-ipsec-vpn-global-settings.html
+[yang]: https://github.com/Juniper/yang
+
+- Juniper documentation pages above, read 2026-11-28 (juniper.net documentation now redirects to
+  networkingdocs.hpe.com).
+- Juniper junos-es YANG configuration models 23.2R1, 24.4R1, 25.2R1, 25.4R1 and 26.2R1
+  ([Juniper/yang][yang]), checked 2026-11-28 for every path in section 10.

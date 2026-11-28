@@ -56,7 +56,7 @@ two differ, and the project owner decides scope and out-of-scope rows ([governan
   `https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-xml-protocol/topics/`.
   Every `juniper.net/documentation/...` URL now returns 301 to the same path on
   `networkingdocs.hpe.com`. All sources were read on 2026-11-24.
-- **IDs.** `W1`–`W12` (wizards), `O1`–`O41` (operations) and `N1`–`N6` (J-Wicket-native
+- **IDs.** `W1`–`W12` (wizards), `O1`–`O41` (operations) and `N1`–`N7` (J-Wicket-native
   workflows) are catalog IDs, not ledger row IDs.
 
 ---
@@ -882,6 +882,20 @@ flowchart TD
   documentation.
 - **Unknown.** Nothing on the device side: N6 reads nothing new. Which concepts operators new to
   Junos trip over first (the G2 check that ADR 0010 proposes).
+
+### N7. Set up a site from a profile
+
+- **J-Web 24.4.** The Setup Wizard (W1) runs only on a factory-default device; on an installed device
+  the same settings are separate pages with no flow tying them together, there is no IP-monitoring
+  row in the ledger, and Site to Site VPN (W6) builds one tunnel on one gateway.
+- **J-Wicket today.** Nothing is built.
+- **Planned** ([Spec 007](specs/007-site-setup-wizard.md), Draft). Three profiles on a box where
+  J-Wicket already runs: SOHO (one LAN with a DHCP server, one WAN, source NAT), a dual-ISP branch
+  with failover on ISP reachability (RPM and IP monitoring), and that branch with a route-based
+  IKEv2 VPN to HQ, one tunnel per ISP. Preview only until G4, on the Spec 003 pattern; at G4 one
+  Spec 002 change. Never touches the management path.
+- **Unknown.** Reachability failover with a DHCP WAN; Juniper's recommended dual-ISP VPN pattern;
+  the exact factory-default site per SRX300 model and release (Q-WIZ-01 to Q-WIZ-06).
 
 ---
 

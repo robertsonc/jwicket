@@ -425,6 +425,7 @@ A development server on synthetic fixtures with error injection and synthetic li
 | `specified` | Firewall Policy Builder, preview only: add, clone, edit, move or delete a rule and see the result; never commits. J-Web 24.4 has no security-policy wizard ([catalog, key findings](docs/catalog.md#key-findings)) | [Spec 003](docs/specs/003-firewall-policy-builder.md), gate G3 |
 | `specified` | Shared change protocol for every future write: private candidate, diff, confirmed commit that Junos rolls back unless confirmed. Design only; the code has no write path | [Spec 002](docs/specs/002-change-protocol.md), gate G4 |
 | `specified` | Full keyboard reach and AA contrast checked across every view in both themes (UI-001-17; the text colours themselves are already measured) | Spec 001 |
+| `specified` | Site setup wizard, preview only: SOHO, dual-ISP branch with failover on ISP reachability, and branch with a site-to-site VPN to HQ, each as one explained proposal; never commits before G4 | [Spec 007](docs/specs/007-site-setup-wizard.md) (Draft) |
 | `specified` | Explain Junos in place: each Junos concept explained where it appears, with the matching command alongside (read-only) | [ADR 0010](docs/adr/0010-usable-without-knowing-junos.md); [Spec 005](docs/specs/005-explain-junos-in-place.md) (Draft) |
 | `planned` | Sessions and logs scoped to a logical or tenant system (root only today) | [Spec 004](docs/specs/004-live-sessions-and-logs.md) open questions |
 | `planned` | More device-side session filters and single-session lookup; device-side report summaries for the histogram; stream files, archived and binary logs; PCAP download | Spec 004 out-of-scope table, ledger |
@@ -528,6 +529,7 @@ The documentation map: which document answers which question.
 | What does the policy inventory show, and how? | [Spec 001: scoped read-only policy inventory](docs/specs/001-policy-inventory.md) |
 | What makes a config change safe to apply or undo? | [Spec 002: shared change protocol](docs/specs/002-change-protocol.md) |
 | What will the first wizard do, and not do? | [Spec 003: Firewall Policy Builder, preview only](docs/specs/003-firewall-policy-builder.md) |
+| What will the site setup wizard build? | [Spec 007: site setup wizard](docs/specs/007-site-setup-wizard.md) |
 | What can I see live, and how are logs shown? | [Spec 004: live sessions and logs](docs/specs/004-live-sessions-and-logs.md) |
 | How is each Junos concept explained on screen? | [Spec 005: explain Junos in place](docs/specs/005-explain-junos-in-place.md) |
 | Who decides, and what ships next? | [Governance and qualification roadmap](docs/governance.md) |
