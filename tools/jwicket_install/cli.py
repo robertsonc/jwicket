@@ -624,6 +624,11 @@ def cmd_guide(args: argparse.Namespace, console: Console) -> int:
         console.say("The guide needs a terminal. For automation, use jwicket-install install with explicit options.")
         return plan.EXIT_GATE
     console.say("Guided lab install. No root login, automatic trust, or management overrides.")
+    console.say(
+        "Use the SRX's own management IPv4 address, directly reachable from this workstation. "
+        "It is both the SSH target and the HTTPS bind address. For a forwarded or Containerlab launcher "
+        "endpoint, stop and use the explicit M1 instructions for your lab."
+    )
     address = _guide_answer(console, "SRX management IPv4 address: ")
     try:
         ip = IPv4Address(address)

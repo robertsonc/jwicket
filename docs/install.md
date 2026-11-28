@@ -445,7 +445,10 @@ jwicket-install guide
 
 The guide defaults to the wheel's release tag. Use `--release` to select another published lab tag.
 The guide asks for the SRX management IPv4 address and a named, non-root Junos `super-user`
-account. If you do not have that account yet, press Enter at the account prompt. The guide walks
+account. It uses the same IP as the SSH target and the in-guest HTTPS bind address, so use the
+SRX's own management address, directly reachable from the workstation. For a forwarded or
+launcher endpoint, use the explicit M1 instructions for your lab, such as the
+[Containerlab profile](../deploy/containerlab/README.md#4-install-j-wicket-on-it). If you do not have that account yet, press Enter at the account prompt. The guide walks
 an authorized administrator through creating and verifying the dedicated `jwicket` account in a
 separate, trusted Junos session. It does not log in as root or make that account change itself.
 The account is dedicated by use and file ownership, not limited by a custom login class: Junos

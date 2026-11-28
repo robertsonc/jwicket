@@ -84,6 +84,7 @@ class GuideTests(CliBase):
         self.assertIn("SRX management IPv4", console.prompts[0])
         self.assertIn("non-root super-user", console.prompts[1])
         self.assertIn("not a personal login key", console.text())
+        self.assertIn("both the SSH target and the HTTPS bind address", console.text())
         self.assertIn("Preview only", console.text())
         self.assertIn("clean-up-manual-guided-setup", console.text().split("Preview only")[1])
         self.assertFalse(any(call[0] in f.WRITES for call in self.device.calls))
