@@ -264,6 +264,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D20 | **Decided** (owner, 2026-11-26, in the owner's words: "Yes, with notes/documentation"). Results from the [vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md) of 2026-11-26 may change a status cell. Its runs used an uncommitted, lab-only build derived from dev3 (account-owned settings path, HelperVM-only HTTPS listener, provisioned ECDSA pin, on-box SSH and NETCONF compatibility code), not J-Wicket's own released bundle, so its results apply to that build only ([evidence rule 2](#6-evidence-rules)). The rule: a cell that counts it, and its status bullet, say it is the proof build (uncommitted, lab-only, dev3-derived, not J-Wicket's own released bundle), cite its SHA-256 as the lab record gives it, and link the record ([4.1](#41-how-to-read-an-entry)). Applied on 2026-11-26 to Q-RT-02, Q-TLS-01, Q-AUTH-01, Q-AUTH-03, Q-NET-01 and Q-NET-03, each now **partial** on vSRX 24.4R2-S3.5, and to the vSRX part of Q-REL-01 (partial). Certification is still the lab owner's (D2, [evidence rule 6](#6-evidence-rules)) | Nothing now (decided) | [Section 4](#4-qualification-test-catalogue); [section 6](#6-evidence-rules) |
 | D21 | **Decided** (owner, 2026-11-26, in the owner's words: "yes"): a native Junos confirmed-commit timeout, observed with no J-Wicket write path, counts toward Q-CHG-03. Applied to the one the vSRX lab follow-up recorded, which makes Q-CHG-03 **partial** on vSRX 24.4R2-S3.5 ([4.11](#411-change-protocol-q-chg-01-to-q-chg-16); [Spec 002, Q-CHG-03](specs/002-change-protocol.md#q-chg-03-rollback-correctness)). It does not stand in for the J-Wicket protocol, the other undo modes or certification (lab owner, D2) | Nothing now (decided) | [Section 4.11](#411-change-protocol-q-chg-01-to-q-chg-16) |
 | D22 | Accept, change or reject the read-pressure back-off: [Spec 004 section 5.8](specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy) and [ADR 0016](adr/0016-reads-back-off-under-routing-engine-load.md), drafted 2026-11-27 by a contributor and **not accepted**; Spec 004 open questions 15 to 20 within it (15 with the security reviewer); adopt Q-LOAD-04 as a test ([4.12](#412-proposed-additions)); and write its budgets with D9 before it runs. Its thresholds P1 to P12 are provisional and set nothing until Q-LOAD-04 measures them | Building section 5.8; Q-LOAD-04 | [Spec 004, section 5.8](specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy) |
+| D23 | Accept, change or reject [Spec 007](specs/007-site-setup-wizard.md), the site setup wizard (profiles P-SOHO, P-BRANCH, P-BRANCH-VPN; preview only until G4), and its open questions: the narrow `system services dhcp-local-server` exception to Spec 002 check 9 (open question 1), replacing recognized factory-default elements (3), failback (5). Whether Q-WIZ-01 to Q-WIZ-06 become tests (with D10). Owner, with the security reviewer | Spec 007 acceptance; the `site.setup` change kind at G4 | [Spec 007, section 16](specs/007-site-setup-wizard.md#16-open-questions) |
 
 ## 3. Gates G0 to G5
 
@@ -1387,6 +1388,63 @@ installer's transcript, so that installer faults cannot mix with runtime results
 - **Platforms:** lab vSRX 24.4; lab hardware only with `--lab-hardware` and the lab owner's
   approval, since the hardware procedure (D12) is not written.
 - **Status:** proposed (D10); not run. Needs a lab owner (D2) and a decision on D15.
+
+**Proposed site wizard tests (Spec 007).** [Spec 007](specs/007-site-setup-wizard.md#15-qualification-needed)
+marks which of its Junos facts are verified from documentation and YANG only, and names the test that
+settles each on a device. Each is a proposal (D10, D23); before G4 each applies the wizard's export
+by hand on a lab device, never through J-Wicket. None has run.
+
+#### Q-WIZ-01 SOHO profile
+
+- **Purpose:** P-SOHO commits and works: static and DHCP WAN, the LAN DHCP server, source NAT, the
+  outbound policy; whether a DHCP client's WAN interface needs host-inbound `dhcp`; the group layout.
+- **Method:** apply the export on a lab vSRX and an SRX300-class box; a LAN client takes a lease and
+  reaches an internet target through NAT; record `show` output for each block.
+- **Pass:** the client works; every statement commits as rendered.
+- **Status:** proposed (D23); not run.
+
+#### Q-WIZ-02 Dual-ISP failover on reachability
+
+- **Purpose:** P-BRANCH with static WANs fails over when ISP 1's upstream fails with its link up,
+  and fails back; time to fail over and back; no flapping at the default timing; whether probe
+  replies need a host-inbound service.
+- **Method:** two lab ISP routers; block the probe target beyond ISP 1's router; then restore it.
+- **Pass:** the default route moves within the configured detection time and returns after recovery.
+- **Status:** proposed (D23); not run.
+
+#### Q-WIZ-03 DHCP WANs and failover
+
+- **Purpose:** the preference of a DHCP-installed default route; whether reachability failover can
+  work with a DHCP WAN (Spec 007 section 7.4).
+- **Method:** P-BRANCH with one and with two DHCP WANs on a lab vSRX.
+- **Pass:** recorded answers; V-10 is kept or lifted from them.
+- **Status:** proposed (D23); not run.
+
+#### Q-WIZ-04 Sessions across failover
+
+- **Purpose:** what happens to existing sessions and their NAT when the route moves to the other ISP
+  zone (Spec 007 section 7.5).
+- **Method:** long-lived TCP and UDP flows through ISP 1, then failover; record the session table.
+- **Pass:** recorded behaviour; Spec 007's operator text matches it.
+- **Status:** proposed (D23); not run.
+
+#### Q-WIZ-05 VPN to HQ across failover
+
+- **Purpose:** P-BRANCH-VPN with one and with two HQ addresses, against a lab HQ SRX, under `iked`
+  and under `kmd`: both tunnels, route preference over two `st0` units, VPN monitoring, failover and
+  failback of the tunnel with the ISP.
+- **Method:** apply the export and the HQ reference; fail ISP 1 as Q-WIZ-02.
+- **Pass:** traffic to HQ resumes over ISP 2 and returns; recorded times.
+- **Status:** proposed (D23); not run.
+
+#### Q-WIZ-06 Factory-default site configuration
+
+- **Purpose:** record the factory-default site configuration of each SRX300-class model and release
+  in the lab, so Spec 007 section 7.3 recognizes it exactly.
+- **Method:** `file show` of the factory-default file and `show configuration` after load
+  factory-default, as evidence.
+- **Pass:** recorded per model and release.
+- **Status:** proposed (D23); not run.
 
 ## 5. Qualification matrix
 
