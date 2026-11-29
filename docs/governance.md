@@ -1181,8 +1181,8 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Method:** the security reviewer reviews a tagged commit and its bundle SHA-256: the threat
   model, every control and its tests ([SECURITY.md](../SECURITY.md)), the
   [known code gaps](architecture.md#15-known-gaps-in-the-current-code), and the open questions
-  assigned to the security reviewer (Spec 001 questions 8 and 13; Spec 004 questions 1, 7, 9 and
-  14). Spec 001 question 13 and Spec 004 question 14 are one browser-side pair: query state in the
+  assigned to the security reviewer (Spec 001 questions 8 and 13; Spec 004 questions 1, 7, 9, 14
+  and 15). Spec 001 question 13 and Spec 004 question 14 are one browser-side pair: query state in the
   URL hash, and saved query text in `localStorage`.
   Targeted testing against the development server and a lab vSRX. Findings are reported
   privately, as SECURITY.md says. Repeated for G3 to cover preview-only mode (Spec 002 section 17).

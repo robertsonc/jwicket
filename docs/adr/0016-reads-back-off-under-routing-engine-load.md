@@ -79,7 +79,11 @@ revision below does that, and records which limits Junos itself already offers.
 6. **The level is shared; the figures are not.** Every web session sees the level, its reason
    codes and its source, which describe J-Wicket's own admission. CPU figures, which the daemon
    reads outside any login class, reach only a web session whose own `/api/health` read returned
-   routing-engine CPU, so a class denied that RPC learns a coarse level, never a number.
+   routing-engine CPU, so a class denied that RPC learns a coarse level, never a number. The level
+   is still derived from a device figure: with its reason code it tells such a class that busy is
+   at or above a known threshold, and since when. On the `rpc` fallback the sample is one
+   operator's own read, so there the level derived from one class's read reaches another. The
+   security reviewer still has to agree to both (D1, Spec 004 open question 15).
 7. **Failing.** A local sample that times out or takes longer than its limit counts as `high`. A
    sampler that stops, or a device where no source works, gives `unknown`, which reads as at
    `elevated` and says so: a broken guard fails closed. Every threshold is a setting with a provisional default.
