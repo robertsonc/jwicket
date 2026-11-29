@@ -666,7 +666,7 @@ replies are already slow.
   reboot reason reads `VJUNOS reboot`, which suggests Junos runs there as a guest (**inferred**). A
   guest's counters may not include time its host takes away, and `show chassis routing-engine` may
   compute busy differently. Q-LOAD-04 phase 1 records the local figure and the CLI side by side;
-  until it agrees within its budget (B7), the local source is unqualified on that platform.
+  until it agrees within its budget (B6), the local source is unqualified on that platform.
 - **Shared level, private figures.** The level, the time it was entered, its reason codes and the
   source are daemon-wide and reach every web session: they describe what J-Wicket is doing with its
   own reads, as the busy 429 does today. Busy figures are different: the daemon reads them outside
@@ -759,7 +759,7 @@ In the browser, on Sessions, Logs and the Overview's health tile, per
 
 | Failure | Effect | Handling |
 | --- | --- | --- |
-| The local figure does not match `show chassis routing-engine` (guest counters, a different formula) | Thresholds act on the wrong number | Q-LOAD-04 phase 1 pairs them (B7); until then the source is unqualified on that platform |
+| The local figure does not match `show chassis routing-engine` (guest counters, a different formula) | Thresholds act on the wrong number | Q-LOAD-04 phase 1 pairs them (B6); until then the source is unqualified on that platform |
 | `ctypes` is missing and veriexec or the login class stops `/sbin/sysctl` | No `cp_time` | `loadavg`, then `rpc` (5.8.2); the source in use is logged and in `meta` |
 | Load average lags a burst (it is a one-minute smoothed run-queue count) | `loadavg` reacts late | No short window on that source; the latency signal; Q-LOAD-04 phase 1 measures the lag |
 | The sampler thread stops or hangs | The level goes stale | A sample older than P11 makes the level `unknown`, reads continue as `normal`, and the daemon logs it |
@@ -1278,7 +1278,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-34 | Every web session gets `meta.pressure.level`, `since`, `reasons` and `source`; `re_busy` figures only reach a web session whose own `/api/health` read returned routing-engine CPU within P11; a pressure 429 body never carries them | Planned: `PressureSharingTests` with two classes, one denied the health RPC | **Not met** (not built) |
 | AC-004-35 | One `read_pressure` audit record per level change (from, to, reasons), not per sample | Planned: `PressureAuditTests` | **Not met** (not built) |
 | AC-004-36 | The `elevated`, `high` and `unknown` lines of 5.8.4 show on Sessions, Logs and the health tile; at `high` the last rows stay dimmed with their age; the state is announced once | Browser check against the development server with a fixture that scripts the level; part of AC-004-20 | **Not met** (not built) |
-| AC-004-37 | On a qualified platform under generated routing-engine load (Q-LOAD-04): the local source's busy figure agrees with `show chassis routing-engine` within B7; J-Wicket reaches each level within two sampling intervals of the device crossing its threshold; its read RPCs per minute fall as 5.8.3 says; at a steady load it changes level at most twice in 10 minutes; and the sampling's own cost is within B3 (D9) | Q-LOAD-04 | **Not met** |
+| AC-004-37 | On a qualified platform under generated routing-engine load (Q-LOAD-04): the local source's busy figure agrees with `show chassis routing-engine` within B6; J-Wicket reaches each level within two sampling intervals of the device crossing its threshold; its read RPCs per minute fall as 5.8.3 says; at a steady load it changes level at most twice in 10 minutes; and the sampling's own cost is within B3 (D9) | Q-LOAD-04 | **Not met** |
 | AC-004-38 | Every P*n* in 5.8 (P1 to P13) is replaced by a value measured in Q-LOAD-04 (or confirmed by it) and recorded here, with the platform class and CPU source it holds for | Q-LOAD-04, Q-LOAD-02 | **Not met**: all provisional |
 | AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | Planned: browser unit test of `api.js` `bucket`, plus the AC-004-36 browser check | **Not met** (not built) |
 | AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
