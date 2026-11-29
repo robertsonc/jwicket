@@ -743,8 +743,9 @@ A gated read refused for pressure answers HTTP 429 with header `Retry-After: 30`
 ```
 
 - `reasons` are any of `sustained-cpu`, `short-cpu`, `summary-latency`, `sample-slow`,
-  `sample-unavailable`. `source` is `cp_time`, `loadavg` or `rpc`. `re_busy` and
-  `re_busy_sustained` are present only under the rule in 5.8.2; a 429 body never carries them.
+  `sample-unavailable`. `source` is `cp_time`, `loadavg` or `rpc`. `sampled_at`, `re_busy` and
+  `re_busy_sustained` are present only under the rule in 5.8.2 (AC-004-34); a 429 body never
+  carries them.
 - `min_interval_s` and `suggested_interval_s` are the values in force, so the browser's existing
   rule (never faster than `min_interval_s`) applies the back-off with no new client logic.
 
