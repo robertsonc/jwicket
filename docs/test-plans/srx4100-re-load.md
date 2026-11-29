@@ -1,6 +1,6 @@
 # Test plan: routing-engine load on the lab SRX4100 (Q-LOAD-02 and Q-LOAD-04)
 
-**Draft, 2026-11-27. Nothing in this plan has run.** No step runs against the SRX4100 until its
+**Draft, 2026-11-27, revised 2026-11-29. Nothing in this plan has run.** No step runs against the SRX4100 until its
 owner gives the go for that phase, in writing, in the pull request or the lab record. Every
 budget it checks against is written into [governance](../governance.md) before the run (D9); a run
 without budgets records numbers and cannot pass ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
@@ -9,8 +9,9 @@ What it settles:
 
 - **Q-LOAD-02**: the cost of a session list at 1k, 2k, 5k, 10k and 20k sessions, and whether
   `MAX_UNFILTERED = 5000` stands on this platform class ([Spec 004, 7.4](../specs/004-live-sessions-and-logs.md#74-cost-of-listing-and-the-refusal-threshold)).
-- **Q-LOAD-04** (proposed): what the routing-engine CPU windows measure, what a sample costs, and
-  the values P1 to P12 of [Spec 004, 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy).
+- **Q-LOAD-04** (proposed): whether J-Wicket's daemon can read CPU locally on the device, whether
+  that figure matches `show chassis routing-engine`, what the RPC's CPU windows measure, what a
+  sample costs, and the values P1 to P14 of [Spec 004, 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy).
 - Numbers toward **Q-LOAD-01** and **Q-LOAD-03**, which keep their own methods.
 
 What it cannot settle: anything about another platform or release, a chassis cluster, a multi-SPU
@@ -41,7 +42,8 @@ Each row is a reason to stop and ask before the phase that carries it.
 
 ## 3. Setup
 
-- **Builds.** Phases 0 to 3 need no new J-Wicket code: they run on a published lab pre-release
+- **Builds.** Phases 0 to 3 need no new J-Wicket code, apart from phase 0's probe, which gains
+  `ctypes` and three CPU reads in a pull request of its own before the run. They run on a published lab pre-release
   (0.1.0.dev4 or later), installed by its documented procedure, unchanged ([evidence rule 2](../governance.md#6-evidence-rules)).
   Phase 4 needs [Spec 004 section 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy)
   built, with its thresholds settable, and runs on that build's own release.
@@ -72,8 +74,8 @@ Each row is a reason to stop and ask before the phase that carries it.
 
 | Phase | What | J-Wicket build | Settles |
 | --- | --- | --- | --- |
-| 0 | **Baseline.** 30 min with nobody signed in to J-Wicket and the generator off; then 30 min with the collector at 5 s; then 10 min at 1 s, to see the collector's own cost | Installed, idle | Resting routing-engine CPU and mgd; the cost of one `get-route-engine-information` (the sampling cost P10 rests on) |
-| 1 | **Window semantics.** With the collector at 1 s, run one 60 s burst of list pulls at the current table size, then stop. Record, side by side, the XML (`cpu-idle`, `cpu-idle1` to `-3`) and the CLI text of `show chassis routing-engine` at the same moments | Installed, idle | What each window measures (Spec 004 open question 21): which set reacts in seconds, which over about a minute, which over 5 and 15 minutes |
+| 0 | **Baseline and on-box sources.** 30 min with nobody signed in to J-Wicket and the generator off; then 30 min with the collector at 5 s; then 10 min at 1 s, to see the collector's own cost. Then the runtime probe of 2026-11-24, extended with `ctypes` in its module list and one `kern.cp_time` read each way (`sysctlbyname`, and `/sbin/sysctl -n kern.cp_time` as an argument list) plus `os.getloadavg()`, run by the same procedure | Installed, idle; the extended probe | Resting routing-engine CPU and mgd; the cost of one `get-route-engine-information` (the `rpc` fallback); which local sources work for an on-box process (Spec 004 5.8.2, Q-INST-05, open question 16) |
+| 1 | **Window semantics and the local figure.** With the collector at 1 s, run one 60 s burst of list pulls at the current table size, then stop. Record, side by side, the XML (`cpu-idle`, `cpu-idle1` to `-3`), the CLI text of `show chassis routing-engine`, and the CPU and load-average header of `show system processes extensive` (which reports the same kernel counters the local sampler reads, **inferred**) at the same moments | Installed, idle | What each window measures (Spec 004 open question 21); whether the local figure tracks the CLI's (B6); how far the load average lags a burst |
 | 2 | **Session-table sweep.** At 0, 1k, 2k, 5k, 6k, 10k and 20k sessions, hold each 10 min. At each size: one operator on Sessions at 5 s, unfiltered and then filtered to about 100 matches; then four operators (the default `max_sessions`) at once; then, at 10k and 20k only, single direct list pulls from the collector account (J-Wicket refuses them above 5,000) | Pre-release | Q-LOAD-02: summary and list cost per size; whether 5,000 stands; that 6k is refused before any list RPC (AC-004-02 on a device); the four-operator total that the per-session floors do not bound |
 | 3 | **Load without J-Wicket's lists.** Raise routing-engine busy in steps to about 50, 70 and 85 % (short window), holding each 5 min, using list pulls and configuration reads from the collector account only. Record summary-read latency from J-Wicket's gauge (`rows=none`) at each step | Pre-release | The latency signal P3: how summary latency moves with CPU; whether mgd saturates before the all-core figure says so |
 | 4 | **Back-off.** Repeat phase 3's steps with section 5.8 built: once with its provisional thresholds, once with P1, P2, P4 and P5 lowered by 30 points so `high` is reached at about 55 to 65 % real busy. Four operators on Sessions, Logs and the Overview. Then hold a steady load at each level boundary for 10 min | Section 5.8 build | AC-004-37; the values for AC-004-38 |
@@ -81,6 +83,13 @@ Each row is a reason to stop and ask before the phase that carries it.
 
 Phase 2's 10k and 20k direct pulls and phase 3's 85 % step are the two moments most likely to
 disturb the device. Each needs its own go on the day, after phase 0 and 1 results are in.
+
+Phase 0's probe is the one step that changes the device's configuration: like the run of
+2026-11-24 it needs a `system extensions extension-service application` statement for the probe
+file, committed before and deleted after, with `show | compare rollback` shown both times. It
+sends no traffic and touches no data-plane state, but it is a commit on a device treated as live,
+so it needs its own go. If the statement of 2026-11-24 is still committed, the probe file is
+replaced and nothing is committed.
 
 ## 5. Abort criteria (any one stops the phase, generator and pulls off at once)
 
@@ -106,13 +115,15 @@ After an abort: wait for phase-0 levels, record what happened, and ask before re
 | Per-read latency, reply size, status, `meta` | Driver | 2 to 4 |
 | RPCs per minute J-Wicket sends, by RPC | Device `UI_NETCONF_CMD` lines for the J-Wicket accounts (Q-LOAD-03) | 2 to 4 |
 | J-Wicket's resident memory and CPU | `show system processes extensive`, the J-Wicket process | 2 to 4 |
-| Level, level changes, `reasons`, samples per minute | Driver (`meta.pressure`), audit `read_pressure` | 4 |
+| Level, level changes, `reasons`, `source`, 429 `pressure` answers | Driver (`meta.pressure`, status and `Retry-After`), audit `read_pressure` | 4 |
+| CPU and load-average header of `show system processes extensive` | Collector, every 30 s (every 1 s in phase 1) | 0, 1 |
 | Canary loss and latency; CLI timings | Canary | All |
 
 ## 7. Pass and fail, per criterion
 
-Budgets B1 to B6 are written into governance (Q-LOAD-02, Q-LOAD-04) by the owner before phase 2;
-the values in brackets are this plan's suggestions, not budgets.
+The owner accepted the values in brackets as budgets B1 to B6 on 2026-11-29 (D22); they are
+written into [governance, Q-LOAD-04](../governance.md#q-load-04-read-pressure-back-off), and B1 and
+B2 also into Q-LOAD-02.
 
 | Criterion | Pass | Fail |
 | --- | --- | --- |
@@ -120,15 +131,17 @@ the values in brackets are this plan's suggestions, not budgets.
 | `MAX_UNFILTERED` per platform class | The largest tested size that passes B1 is recorded; 5,000 stands if it is that size or larger | Recorded size below 5,000: the cap changes in a pull request with this evidence |
 | Four operators | Four operators at 5,000 add at most B2 [30 points] | More: Spec 004 open question 18 (one list in flight daemon-wide) is answered yes |
 | Refusal above the cap (AC-004-02 on a device) | At 6k J-Wicket answers `refused` and the device logs no list RPC for that request | Any list RPC logged |
-| Sampling cost (AC-004-37, part) | One `get-route-engine-information` per 10 s adds at most B3 [1 point] of sustained busy and no measurable mgd time | More: P10 is raised, or sampling is dropped and ADR 0016 is reopened ("Would be proven wrong by") |
+| Local sources (Spec 004 5.8.2) | Phase 0 names which of `cp_time` by `ctypes`, `cp_time` by `sysctl` and `loadavg` work for an on-box process | None works: the `rpc` fallback is the design on this platform, and its cost row below applies |
+| Local figure agrees (AC-004-37, part) | The local busy figure is within B6 [5 points] of `show chassis routing-engine` at every phase-1 sample, in both windows | Outside B6: that source is unqualified here; the next source is tried, or the `rpc` fallback |
+| Sampling cost (AC-004-37, part) | The local sampler at 5 s adds at most B3 [0.5 point] of sustained busy; the `rpc` fallback, one `get-route-engine-information` per 10 s, at most B3 [1 point] and no measurable mgd time | More: P10 is raised, or sampling is dropped and ADR 0016 is reopened ("Would be proven wrong by") |
 | Window semantics (open question 21) | Each window's behaviour in phase 1 is named and matches the CLI text | Ambiguous: section 5.8 keeps the latency signal only until Q-REL-01 records more |
-| Level entry (AC-004-37, part) | Each level is reached within two sampling intervals (20 s) of the device crossing its threshold | Slower, or a level is missed |
-| Back-off effect (AC-004-37, part) | J-Wicket's RPCs per minute at `elevated` and `high` fall as Spec 004 5.8.3's table says (within 10 %), and at `high` no list RPC is logged | Any list RPC at `high`, or the rates do not fall |
+| Level entry (AC-004-37, part) | Each level is reached within P8 sampling intervals plus one (20 s at the defaults) of the device crossing its threshold | Slower, or a level is missed |
+| Back-off effect (AC-004-37, part) | J-Wicket's RPCs per minute at `elevated` and `high` fall as Spec 004 5.8.3's table says (within 10 %); at `high` every unfiltered list and whole-file log request is answered 429 `pressure` with `Retry-After`, no list RPC is logged except for lists filtered to at most P14 matches, and the count and gauge keep updating in the browser | Any list RPC at `high`, a frozen gauge, or the rates do not fall |
 | No flapping (AC-004-37, part) | At a steady load at each boundary, at most 2 level changes in 10 minutes | More: P7, P8 or P9 are raised and phase 4 repeats |
 | J-Wicket's share at `high` | J-Wicket's own reads add at most B4 [5 points] at `high` with four operators | More: section 5.8.3's `high` column is tightened |
 | Recovery | The level steps down within B5 [3 min] of load returning to phase-0 levels, one step at a time | Stuck, or straight to `normal` |
 | Cleanup | Configuration equals the pre-run commit; session table back to phase-0 size; canary clean for 10 min | Anything left |
-| Thresholds recorded (AC-004-38) | P1 to P12 written into Spec 004 5.8 with this platform class, each from a measured number | Any left provisional for this class |
+| Thresholds recorded (AC-004-38) | P1 to P14 written into Spec 004 5.8 with this platform class and CPU source, each from a measured number | Any left provisional for this class |
 
 ## 8. Evidence
 
