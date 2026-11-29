@@ -11,7 +11,7 @@ What it settles:
   `MAX_UNFILTERED = 5000` stands on this platform class ([Spec 004, 7.4](../specs/004-live-sessions-and-logs.md#74-cost-of-listing-and-the-refusal-threshold)).
 - **Q-LOAD-04** (proposed): whether J-Wicket's daemon can read CPU locally on the device, whether
   that figure matches `show chassis routing-engine`, what the RPC's CPU windows measure, what a
-  sample costs, and the values P1 to P13 of [Spec 004, 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy).
+  sample costs, and the values P1 to P14 of [Spec 004, 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy).
 - Numbers toward **Q-LOAD-01** and **Q-LOAD-03**, which keep their own methods.
 
 What it cannot settle: anything about another platform or release, a chassis cluster, a multi-SPU
@@ -121,8 +121,9 @@ After an abort: wait for phase-0 levels, record what happened, and ask before re
 
 ## 7. Pass and fail, per criterion
 
-Budgets B1 to B6 are written into governance (Q-LOAD-02, Q-LOAD-04) by the owner before phase 2;
-the values in brackets are this plan's suggestions, not budgets.
+The owner accepted the values in brackets as budgets B1 to B6 on 2026-11-29 (D22); they are
+written into [governance, Q-LOAD-04](../governance.md#q-load-04-read-pressure-back-off), and B1 and
+B2 also into Q-LOAD-02.
 
 | Criterion | Pass | Fail |
 | --- | --- | --- |
@@ -135,12 +136,12 @@ the values in brackets are this plan's suggestions, not budgets.
 | Sampling cost (AC-004-37, part) | The local sampler at 5 s adds at most B3 [0.5 point] of sustained busy; the `rpc` fallback, one `get-route-engine-information` per 10 s, at most B3 [1 point] and no measurable mgd time | More: P10 is raised, or sampling is dropped and ADR 0016 is reopened ("Would be proven wrong by") |
 | Window semantics (open question 21) | Each window's behaviour in phase 1 is named and matches the CLI text | Ambiguous: section 5.8 keeps the latency signal only until Q-REL-01 records more |
 | Level entry (AC-004-37, part) | Each level is reached within P8 sampling intervals plus one (20 s at the defaults) of the device crossing its threshold | Slower, or a level is missed |
-| Back-off effect (AC-004-37, part) | J-Wicket's RPCs per minute at `elevated` and `high` fall as Spec 004 5.8.3's table says (within 10 %); at `high` every list and whole-file log request is answered 429 `pressure` with `Retry-After`, no list RPC is logged, and the count and gauge keep updating in the browser | Any list RPC at `high`, a frozen gauge, or the rates do not fall |
+| Back-off effect (AC-004-37, part) | J-Wicket's RPCs per minute at `elevated` and `high` fall as Spec 004 5.8.3's table says (within 10 %); at `high` every unfiltered list and whole-file log request is answered 429 `pressure` with `Retry-After`, no list RPC is logged except for lists filtered to at most P14 matches, and the count and gauge keep updating in the browser | Any list RPC at `high`, a frozen gauge, or the rates do not fall |
 | No flapping (AC-004-37, part) | At a steady load at each boundary, at most 2 level changes in 10 minutes | More: P7, P8 or P9 are raised and phase 4 repeats |
 | J-Wicket's share at `high` | J-Wicket's own reads add at most B4 [5 points] at `high` with four operators | More: section 5.8.3's `high` column is tightened |
 | Recovery | The level steps down within B5 [3 min] of load returning to phase-0 levels, one step at a time | Stuck, or straight to `normal` |
 | Cleanup | Configuration equals the pre-run commit; session table back to phase-0 size; canary clean for 10 min | Anything left |
-| Thresholds recorded (AC-004-38) | P1 to P13 written into Spec 004 5.8 with this platform class and CPU source, each from a measured number | Any left provisional for this class |
+| Thresholds recorded (AC-004-38) | P1 to P14 written into Spec 004 5.8 with this platform class and CPU source, each from a measured number | Any left provisional for this class |
 
 ## 8. Evidence
 

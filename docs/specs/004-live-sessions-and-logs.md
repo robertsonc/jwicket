@@ -8,7 +8,7 @@
 | Decides scope | Project owner. G1 sign-off: the named security reviewer |
 | Code | [`live.py`](../../src/jwicket/live.py), [`junos/sessions.py`](../../src/jwicket/junos/sessions.py), [`junos/logs.py`](../../src/jwicket/junos/logs.py), [`junos/session.py`](../../src/jwicket/junos/session.py) (allowlist, `LOGS_FILTER`), [`api.py`](../../src/jwicket/api.py) (401 and 429 bodies, reuse of a read just made), [`auth/sessions.py`](../../src/jwicket/auth/sessions.py) (idle clock, why a session ended), browser engines [`static/js/query.js`](../../src/jwicket/static/js/query.js) and [`static/js/logparse.js`](../../src/jwicket/static/js/logparse.js) |
 | Tests | [`test_live.py`](../../tests/test_live.py), [`test_http_server.py`](../../tests/test_http_server.py) and [`test_auth.py`](../../tests/test_auth.py) (web sessions, reuse), [`tests/js/query.test.mjs`](../../tests/js/query.test.mjs), [`tests/js/logparse.test.mjs`](../../tests/js/logparse.test.mjs), corpus [`tests/fixtures/log-samples/`](../../tests/fixtures/log-samples/README.md) |
-| Decisions it rests on | [ADR 0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md); Spec 001 for policy and zone context. Proposed for section 5.8: [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md) (not accepted, not built) |
+| Decisions it rests on | [ADR 0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md); Spec 001 for policy and zone context. For section 5.8: [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md) (accepted 2026-11-29, not built) |
 
 ## 1. Status
 
@@ -31,7 +31,7 @@ the element names both show as **verified**. The parser reads `state` (the HA st
 | Query language and pushdown planner (`query.js`) | Implemented | `tests/js/query.test.mjs`: pass (2026-11-24) |
 | Log tokeniser, parser, decoder, self-read detection (`logparse.js`) | Implemented | `tests/js/logparse.test.mjs`: pass (2026-11-24) on 46 verbatim documentation lines and the development-server corpus |
 | Sessions view, Logs view, flow diagram, histogram, query bar widget | **Built and committed; exercised by hand on the development server** (AC-004-20 not signed off). The UI follow-up of 2026-11-25 built the states of section 8 marked "Built (fixtures)" | None yet: no browser acceptance check has been signed off |
-| Read pressure back-off (5.8): reads slow down, and the session list is refused with 429, when the routing engine is busy | **Draft amendment (2026-11-27, revised 2026-11-29: on-box CPU sample, 429 at `high`, Junos ceilings), not accepted (D22), not built.** Every threshold provisional until Q-LOAD-04 | None: AC-004-29 to AC-004-40 not met |
+| Read pressure back-off (5.8): reads slow down, and the session list is refused with 429, when the routing engine is busy | **Accepted by the owner 2026-11-29 (D22), not built** (amendment of 2026-11-27, revised 2026-11-29: on-box CPU sample, 429 at `high`, Junos ceilings). Every threshold provisional until Q-LOAD-04 | None: AC-004-29 to AC-004-41 not met |
 | On a device | **Read once, not checked.** On a lab SRX4100 (Junos 25.2R1-S1.4) a super-user account read the session table and the `messages` file through J-Wicket; no reply was recorded and no criterion was checked. That build predates the 2026-11-25 changes in this spec, which have run on fixtures only. Before that, the spike called `get-flow-session-information` with `summary` on one vSRX as the daemon's account. Replies from a standalone vSRX, Junos 24.4R2-S3.5, are now recorded (filtered list, both summaries, `get-log` allowed and denied) and replayed through the parsers by [`test_recorded_vsrx.py`](../../tests/test_recorded_vsrx.py); no criterion was checked in a browser | [SRX4100 lab evidence](../evidence/2026-11-24-srx4100-lab/README.md), [vSRX lab evidence](../evidence/2026-11-26-vsrx-vlab/README.md#synthetic-policy-and-log-reply-capture), [spike report](../evidence/2026-11-23-vsrx-spike/docs/J-Wicket-spike-report-and-product-plan.md) |
 
 In parity-ledger terms the 26 rows this backend covers stay `specified` until AC-004-20 passes:
@@ -488,7 +488,7 @@ the reply carries `security-logs-disabled`.
 
 The browser polls at `suggested_interval_s` (5 s) by default, offers 2, 5, 10 and 30 s, and never
 goes below `meta.min_interval_s`. These floors and costs are the same at any routing-engine load;
-the draft section 5.8 (not built) would raise them, and refuse the list with 429, when the routing
+section 5.8 (accepted, not built) will raise them, and refuse the list with 429, when the routing
 engine is busy. The Overview reads its session gauge with `rows=none` every 30 s
 and the list (for top policies) every 120 s while it is shown: 3 session RPCs a minute, which is
 owner decision OD-10's default (the owner may veto it; a faster gauge costs one RPC per read). The
@@ -577,8 +577,9 @@ device did not report, except busy CPU and the mean over SPUs.
 
 ### 5.8 Read pressure: backing off when the routing engine is busy
 
-**Draft amendment, 2026-11-27, revised 2026-11-29. Not built, not accepted (governance D22).**
-Proposed with [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md). Every number in
+**Amendment of 2026-11-27, revised 2026-11-29. Accepted by the owner on 2026-11-29 (governance
+D22); not built.** The owner's answers to open questions 15 to 19 of the same day are written into
+this section; open question 15 still needs the security reviewer (D1). Recorded with [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md). Every number in
 this section marked P*n* is a provisional default, chosen without device data, and stays
 provisional until Q-LOAD-04 measures it on a qualified platform and the owner writes the result
 here. Until this section is built, J-Wicket behaves as sections 5.2 to 5.5 say, which is the same
@@ -616,7 +617,7 @@ replies are already slow.
 | `normal` | No sign of pressure | Start; or a step down from `elevated` | n/a |
 | `elevated` | The routing engine is working hard; expensive reads slow down | From `normal`: sustained busy at or above P1 (70 %) on one sample; short-window busy at or above P2 (85 %) on P8 (3) consecutive samples; or summary latency at or above P3 (3 times its normal baseline and at least 1.0 s) on two consecutive gated reads. From `high`: the step down below | Sustained busy at or below P1 minus P7 (15 points, so 55 %) on P8 consecutive samples, latency back under P3, and at least P9 (60 s) at the level: one step down, to `normal` |
 | `high` | Expensive reads would compete with the device's own work; they are refused | From `elevated` or `normal`: sustained busy at or above P4 (85 %); short-window busy at or above P5 (95 %) on P8 consecutive samples; or a sample that times out or takes longer than P6 (2 s) | Sustained busy at or below P4 minus P7 (70 %) on P8 consecutive samples and at least P9 at the level: one step down, to `elevated`, never straight to `normal` |
-| `unknown` | No CPU source works on this device (5.8.2) | Every source failed its start-up check, or the fallback RPC sample is denied and no operator's sample is younger than P11 (60 s) | A good sample: the level it gives |
+| `unknown` | No CPU source works on this device (5.8.2). J-Wicket reads as at `elevated` (open question 16, decided) | Every source failed its start-up check, or the fallback RPC sample is denied and no operator's sample is younger than P11 (60 s) | A good sample: the level it gives |
 
 - **Busy** is the share of CPU time not idle, over all CPUs the daemon's operating system sees.
   **Short window** is busy over the last sampling interval (P10); **sustained window** is an
@@ -687,9 +688,9 @@ Ranked by what each read costs the routing engine against what it gives the oper
 not in the table: they are browser-side downloads of what the tab already holds
 ([ADR 0007](../adr/0007-offline-capable-meaning.md)) and cost the device nothing.
 
-| Read | `normal` (today) | `elevated` | `high` |
+| Read | `normal` | `elevated` (and `unknown`) | `high` |
 | --- | --- | --- | --- |
-| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (5,000), floor 1.5 s, suggested 5 s | Cap P12 (1,000); floor 3 s; suggested 10 s; at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429) | **429 `pressure`**, `Retry-After` P13 (30 s). No RPC is sent, not even the counted summary; the view polls `rows=none` meanwhile |
+| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (5,000), floor 1.5 s, suggested 5 s; at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (1,000); floor 3 s; suggested 10 s; the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
 | Counted summary and gauge (`rows=none`) | As 5.2 | As 5.2 | Floor 5 s; the gauge's cache 30 s for summary-only reads too. Never refused for pressure |
 | Overview background list (top policies, every 120 s) | As 5.5 | **429 `pressure`**; the tile says the list is paused | **429 `pressure`** |
 | Log file (`get-log`, whole file) | Floor 1.5 s, suggested 5 s | Floor 10 s, suggested 15 s | **429 `pressure`**, `Retry-After` P13 |
@@ -708,12 +709,14 @@ not in the table: they are browser-side downloads of what the tab already holds
 - A pressure 429 is not a failure in the view's sense: the last rows stay, dimmed, with their age,
   and the red line of 5.8.4 shows. A rate 429 inside a raised floor is unchanged: `reason: "rate"`,
   `interval_s` set to the floor in force, plus `pressure_level`.
-- Floors stay per web session as today; what bounds the total at `elevated` and `high` is the
-  daemon-wide single list slot and the refusals. P12 sits below the 5,000 cap so that a list at
+- Floors stay per web session as today; what bounds the total is the daemon-wide single list slot,
+  at every level, and the refusals at `elevated` and `high`. The owner expects two operators at
+  most in practice (one SOC, one administrator; 2026-11-29); the slot still bounds the default
+  `max_sessions` of four. P12 sits below the 5,000 cap so that a list at
   `elevated` costs at most a fifth of the worst normal list; Q-LOAD-02 and Q-LOAD-04 replace it.
 - A pressure refusal is audited once per level change (`read_pressure`), not per request.
-- Spec 001's reads are not changed by this section. Its configuration read is the other read whose
-  cost grows with the device (a large configuration); open question 19.
+- Spec 001's reads are not changed by this section (open question 19, decided: left out until
+  Q-LOAD-01 shows its configuration read is heavy).
 
 #### 5.8.4 What the API and the operator see
 
@@ -746,12 +749,13 @@ In the browser, on Sessions, Logs and the Overview's health tile, per
 - `elevated`: an amber line, "The routing engine is busy (91 % over the last minute). J-Wicket is
   reading less often to leave it room: sessions every 10 s, at most 1,000 listed." The figure only
   when the payload carries it.
-- `high`: a red line, "The routing engine is very busy, so J-Wicket has paused the session list.
-  The count and the gauge still update. To see sessions anyway, the CLI command is
-  `show security flow session summary`, then a narrow `show security flow session` filter." The
+- `high`: a red line, "The routing engine is very busy, so J-Wicket has paused the full session
+  list. The count and the gauge still update. Narrow the filter to 100 sessions or fewer to list
+  them here." With the CLI command alongside (ADR 0010): `show security flow session summary`,
+  then a narrow `show security flow session` filter. The
   last rows stay on screen, dimmed, with their age ("as of 05:40:58"), held in the tab's memory only.
 - `unknown`: a grey line, "J-Wicket cannot read the routing engine's load on this device, so it is
-  reading at its normal rate."
+  reading less often, as if the routing engine were busy."
 - The line never says J-Wicket caused the load, and the state is announced once to assistive
   technology, not on every poll.
 
@@ -762,13 +766,13 @@ In the browser, on Sessions, Logs and the Overview's health tile, per
 | The local figure does not match `show chassis routing-engine` (guest counters, a different formula) | Thresholds act on the wrong number | Q-LOAD-04 phase 1 pairs them (B6); until then the source is unqualified on that platform |
 | `ctypes` is missing and veriexec or the login class stops `/sbin/sysctl` | No `cp_time` | `loadavg`, then `rpc` (5.8.2); the source in use is logged and in `meta` |
 | Load average lags a burst (it is a one-minute smoothed run-queue count) | `loadavg` reacts late | No short window on that source; the latency signal; Q-LOAD-04 phase 1 measures the lag |
-| The sampler thread stops or hangs | The level goes stale | A sample older than P11 makes the level `unknown`, reads continue as `normal`, and the daemon logs it |
+| The sampler thread stops or hangs | The level goes stale | A sample older than P11 makes the level `unknown`, reads slow as at `elevated`, and the daemon logs it |
 | J-Wicket's own list pull trips the short window | The level flips every poll | P8 consecutive samples; the sustained window; P7 margin; P9 dwell; one step at a time. AC-004-37 counts level changes at a steady load |
 | One saturated CPU under a low all-CPU average (mgd, **inferred**) | CPU says `normal` while mgd is slow | The latency signal |
 | A sample times out | No figure | Counts as `high` (5.8.2) |
-| `rpc` source only, and the sample is denied | No figure | `unknown`, read at the normal rate, said so (open question 16) |
+| `rpc` source only, and the sample is denied | No figure | `unknown`, read as at `elevated`, said so (open question 16, decided) |
 | Load from elsewhere (another administrator, a routing event) | J-Wicket backs off for load it did not cause | Intended; the banner names the load, not a cause |
-| `high` during an incident | The operator loses the list when they need it most | Count, gauge, health and bounded log reads stay; the CLI command is shown; open question 17 |
+| `high` during an incident | The operator loses the full list when they need it most | Count, gauge, health and bounded log reads stay; a list filtered to at most P14 matching sessions still runs; the CLI command is shown (open question 17, decided) |
 | The browser holds back `rows=none` after a pressure 429 | Count and gauge freeze for P13 | The 429 key includes `rows` (5.8.3, AC-004-39) |
 | Daemon restart | Level and baseline lost | Starts `normal`; the first samples arrive within P10 |
 
@@ -1173,7 +1177,7 @@ per poll under about 8 ms for 2,000 rows on a laptop.
   parameter checked before any device read; one RPC at a time per operator, waiting at most 5 s;
   session cap; a second tab asking for the same read moments later gets that read, not another RPC
   (section 5.5). The refusal fails closed when the count is unknown (section 5.2). None of these
-  looks at routing-engine load; the draft section 5.8 (not built, ADR 0016 Proposed) would add a
+  looks at routing-engine load; section 5.8 (accepted, not built, ADR 0016) will add a
   device-wide pressure level, sampled by the daemon from the operating system it runs on, that
   slows expensive reads and refuses lists with 429, and shares that level, but no figure, across
   login classes (open question 15). Running `/sbin/sysctl` from the daemon, if `ctypes` is not
@@ -1272,16 +1276,17 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-28 | The System health tile shows the figures and the two charts with a legend, a crosshair readout on hover and from the keyboard, and a table view, in every colour scheme, night and day | Browser check against the development server | Exercised by hand (HPE day, Obsidian and Nordic night); not signed off. Part of AC-004-20 |
 | AC-004-29 | Pressure levels (5.8.1): each entry condition enters its level; a short-window entry needs P8 consecutive samples; leaving needs the margin P7 on P8 consecutive samples and the dwell P9; down is one step at a time; the latency signal is off until 20 baseline turns exist; on the `loadavg` source P2 and P5 never apply | Planned: `PressureLevelTests` on a fake clock and scripted samples | **Not met** (not built) |
 | AC-004-30 | Sampling (5.8.2): one sampler thread every P10; the first source that passes its start-up check is used and named in the log and `meta.pressure.source`; `cp_time` and `loadavg` send no RPC; `sysctl` runs as an argument list with a fixed path, no shell and a P6 timeout, and output other than five non-negative integers is a failed sample; the `rpc` fallback sends at most one `get-route-engine-information` per P10 daemon-wide, on the requesting operator's session | Planned: `PressureSamplingTests` with fake sources, counting RPCs on the fixture backend | **Not met** (not built) |
-| AC-004-31 | At `high` a session list (`rows=list`) or whole-file log request gets HTTP 429 with `reason: "pressure"`, a `Retry-After` of P13 and `meta`-style `pressure` in the body, and no RPC is sent; `rows=none`, the gauge, bounded log reads and `/api/health` are still answered | Planned: `PressureGuardTests.test_high_refuses_with_429` | **Not met** (not built) |
-| AC-004-32 | At `elevated` the list cap is P12, the floors and suggested intervals are those of 5.8.3, and a second list request daemon-wide while one is in flight waits at most 5 s, then gets the busy 429 | Planned: `PressureGuardTests` | **Not met** (not built) |
-| AC-004-33 | A sample that times out or takes longer than P6, on a source that passed its start-up check, makes the level `high`; a sample older than P11 makes it `unknown`; on the `rpc` source a denied sample with no fresh sample elsewhere makes it `unknown`; at `unknown` reads continue as `normal`, and no device or `sysctl` error text reaches the browser | Planned: `PressureFailureTests` | **Not met** (not built) |
+| AC-004-31 | At `high` an unfiltered session list or a whole-file log request gets HTTP 429 with `reason: "pressure"`, a `Retry-After` of P13 and `pressure` in the body, and no RPC is sent; `rows=none`, the gauge, bounded log reads and `/api/health` are still answered | Planned: `PressureGuardTests.test_high_refuses_with_429` | **Not met** (not built) |
+| AC-004-32 | At every level at most one session-list RPC is in flight for the whole daemon, and a second list request waits at most 5 s, then gets the busy 429; at `elevated` and `unknown` the list cap is P12 and the floors and suggested intervals are those of 5.8.3 | Planned: `PressureGuardTests` | **Not met** (not built) |
+| AC-004-33 | A sample that times out or takes longer than P6, on a source that passed its start-up check, makes the level `high`; a sample older than P11 makes it `unknown`; on the `rpc` source a denied sample with no fresh sample elsewhere makes it `unknown`; at `unknown` reads follow the `elevated` column, and no device or `sysctl` error text reaches the browser | Planned: `PressureFailureTests` | **Not met** (not built) |
 | AC-004-34 | Every web session gets `meta.pressure.level`, `since`, `reasons` and `source`; `re_busy` figures only reach a web session whose own `/api/health` read returned routing-engine CPU within P11; a pressure 429 body never carries them | Planned: `PressureSharingTests` with two classes, one denied the health RPC | **Not met** (not built) |
 | AC-004-35 | One `read_pressure` audit record per level change (from, to, reasons), not per sample | Planned: `PressureAuditTests` | **Not met** (not built) |
 | AC-004-36 | The `elevated`, `high` and `unknown` lines of 5.8.4 show on Sessions, Logs and the health tile; at `high` the last rows stay dimmed with their age; the state is announced once | Browser check against the development server with a fixture that scripts the level; part of AC-004-20 | **Not met** (not built) |
 | AC-004-37 | On a qualified platform under generated routing-engine load (Q-LOAD-04): the local source's busy figure agrees with `show chassis routing-engine` within B6; J-Wicket reaches each level within two sampling intervals of the device crossing its threshold; its read RPCs per minute fall as 5.8.3 says; at a steady load it changes level at most twice in 10 minutes; and the sampling's own cost is within B3 (D9) | Q-LOAD-04 | **Not met** |
-| AC-004-38 | Every P*n* in 5.8 (P1 to P13) is replaced by a value measured in Q-LOAD-04 (or confirmed by it) and recorded here, with the platform class and CPU source it holds for | Q-LOAD-04, Q-LOAD-02 | **Not met**: all provisional |
+| AC-004-38 | Every P*n* in 5.8 (P1 to P14) is replaced by a value measured in Q-LOAD-04 (or confirmed by it) and recorded here, with the platform class and CPU source it holds for | Q-LOAD-04, Q-LOAD-02 | **Not met**: all provisional |
 | AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | Planned: browser unit test of `api.js` `bucket`, plus the AC-004-36 browser check | **Not met** (not built) |
 | AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
+| AC-004-41 | At `high` a session list with a device-side filter runs the filtered counted summary first and lists only when `matching` is at most P14; above P14 it gets the pressure 429 and no list RPC is sent | Planned: `PressureGuardTests.test_high_allows_a_narrow_list` | **Not met** (not built) |
 
 ## 11. Qualification needed
 
@@ -1293,7 +1298,7 @@ Definitions, methods and pass criteria are in [governance.md](../governance.md).
 | Q-LOAD-02 | List cost at 1k, 5k and 20k sessions; whether `MAX_UNFILTERED = 5000` stands, per platform class |
 | Q-LOAD-01 | Sustained polling of sessions and of `get-log` on a 1 MB and a larger file: RE CPU, memory, mgd |
 | Q-LOAD-03 | `UI_NETCONF_CMD` lines per minute per open view at 2, 5, 10, 30 s |
-| Q-LOAD-04 (proposed) | Section 5.8: whether `ctypes` and `/sbin/sysctl` work for the daemon on the device; whether the local busy figure matches `show chassis routing-engine`; what the `cpu-idle` windows measure (for the `rpc` fallback); the sampling's own cost; J-Wicket's share of routing-engine CPU per read; the values of P1 to P13; whether the levels hold without flapping. Plan: [SRX4100 routing-engine load test plan](../test-plans/srx4100-re-load.md) |
+| Q-LOAD-04 (adopted 2026-11-29, D22) | Section 5.8: whether `ctypes` and `/sbin/sysctl` work for the daemon on the device; whether the local busy figure matches `show chassis routing-engine`; what the `cpu-idle` windows measure (for the `rpc` fallback); the sampling's own cost; J-Wicket's share of routing-engine CPU per read; the values of P1 to P14; whether the levels hold without flapping; budgets B1 to B6 in governance. Plan: [SRX4100 routing-engine load test plan](../test-plans/srx4100-re-load.md) |
 | Q-LOG-01 | Log source matrix per security log mode and platform: effective default mode, what lands in the buffer, report availability (including SRX5000 and event mode), which report types accept `expression`, `count` ordering with and without `descending`, time zone |
 | Q-AUTH-03 | `read-only` class on `get-log` (denied, and how) while it can read the log configuration; `view`-only class on the report RPCs and on `get-security-log-information` |
 | Q-AUTH-01 | Reads run as the signed-in operator, so the permission results above are the operator's |
@@ -1319,11 +1324,11 @@ Definitions, methods and pass criteria are in [governance.md](../governance.md).
 | 12 | vSRX default mode: event per the mode page, stream per the general statement. Show which on the lab vSRX | Lab owner | Q-LOG-01 |
 | 13 | Single-session drill-down through `get-flow-session-by-identifier` (named in the XML API Explorer 25.4 catalog) instead of the full list | Owner | Q-REL-01 |
 | 14 | Saved queries (UI-004-05) keep query text in `localStorage`, and that text can name addresses, policies and users. Acceptable on shared workstations, with Spec 001 open question 13 (query state in the URL hash)? Architecture section 11 and ADR 0007 allow it only as operator-saved query text, never device replies | Security reviewer | Q-SEC-01 |
-| 15 | Share the pressure level daemon-wide (5.8.2, proposed), so back-off bounds total load, or keep it per web session? With the local sampler the level is J-Wicket's own admission state, read outside any login class, and only the coarse level and reasons cross web sessions; busy figures still follow the operator's own health read. Is the shared level acceptable as J-Wicket state rather than device data? | Owner, security reviewer | Q-SEC-01, Q-LOAD-04 |
-| 16 | `unknown` (no CPU source works): read at the normal rate and say so (proposed), or behave as `elevated`? With the local sampler this arises only where neither `cp_time` nor `loadavg` works and the `rpc` fallback is denied, or the sampler stops | Owner | Q-LOAD-04 phase 0 |
-| 17 | An override at `high`: none (proposed), or one audited list read for some classes, once per few minutes, answered instead of the pressure 429? During an incident the list is what the operator came for | Owner, security reviewer | Q-LOAD-04 |
-| 18 | One session list in flight for the whole daemon only at `elevated` and above (proposed), or always? Always would bound the worst case of four operators listing at once at `normal` too | Owner | Q-LOAD-02, Q-LOAD-04 |
-| 19 | Spec 001's configuration read under pressure: serve its cached inventory with its age at `high`, or leave Spec 001 out? A large configuration makes that read mgd-heavy (**inferred**) | Owner | Q-LOAD-01, Q-LOAD-04 |
-| 20 | The provisional values P1 to P13, whether they differ by platform class (an SRX300 routing engine against an SRX4100 one), and whether the `loadavg` source needs its own P1 and P4 | Owner, after Q-LOAD-04 (D9, D22) | Q-LOAD-04, Q-HW-01 |
+| 15 | **Decided** (owner, 2026-11-29: "15 - A"): share the pressure level daemon-wide. Only the coarse level, reasons and source cross web sessions, as J-Wicket's own admission state; busy figures still follow the operator's own health read (5.8.2). **The security reviewer still has to agree** that the shared level is J-Wicket state, not device data | Security reviewer | Q-SEC-01 |
+| 16 | **Decided** (owner, 2026-11-29: "16 - B"): at `unknown` (no CPU source works, or the sampler stopped) J-Wicket reads as at `elevated` and says so: a broken guard fails closed | n/a | Q-LOAD-04 phase 0 |
+| 17 | **Decided** (owner, 2026-11-29: "17 - C"): no override at `high`, but a list with a device-side filter whose counted summary is at most P14 (100) matching sessions still runs. Reason: without it the operator goes to the CLI, where `show security flow session` costs mgd as much and has no cap | n/a | Q-LOAD-04 (P14) |
+| 18 | **Decided** (owner, 2026-11-29: "18 - B"): one session list in flight for the whole daemon at every level. The owner expects two operators at most in practice (one SOC, one administrator); the slot also bounds the default four | n/a | Q-LOAD-02 (B2) |
+| 19 | **Decided** (owner, 2026-11-29: "19 - A"): Spec 001's reads are left out of section 5.8, to be revisited if Q-LOAD-01 shows its configuration read is heavy on a large configuration | n/a | Q-LOAD-01 |
+| 20 | The values P1 to P14, and whether one default set serves every platform class. **Proposed** (2026-11-29, the owner asked for a safe common default that is not greedy): one set for all platforms. The percentages and timings (P1 to P11, P13) do not depend on routing-engine size; the absolute caps (P12, P14 and `MAX_UNFILTERED`) do, so their common default is the value measured on the weakest qualified platform. A platform class may loosen a value only with its own Q-LOAD-04 evidence, never tighten J-Wicket's share past B1, B2 and B4 | Owner, after Q-LOAD-04 (D9, D22) | Q-LOAD-04, Q-HW-01 |
 | 21 | What `cpu-idle` and `cpu-idle1` to `cpu-idle3` measure in `get-route-engine-information`, on which releases. Needed only for the `rpc` fallback and to pair figures in Q-LOAD-04 | Contributors | Q-LOAD-04 phase 1, Q-REL-01 |
 | 22 | Does Junos offer load-aware RPC admission in mgd, or CPU and memory limits for an on-box JET application, on the qualified releases? None was found (5.8.6). If either exists, does it replace part of layer 2, and does an lo0 filter see the daemon's NETCONF to a loopback address? | Contributors, then owner | Q-REL-01 |

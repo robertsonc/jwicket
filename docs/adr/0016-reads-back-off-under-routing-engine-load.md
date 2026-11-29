@@ -1,8 +1,9 @@
 # ADR 0016: Reads back off when the routing engine is busy
 
-Status: Proposed (2026-11-27, revised 2026-11-29). Written by a contributor; the owner has not
-accepted it (governance D22). Nothing in it is built, and every number in it is provisional until
-Q-LOAD-04 measures it.
+Status: Accepted (2026-11-29, owner decision D22, in the owner's words: "D22 - Accepted"; written
+by a contributor, revised the same day from the owner's requests). Nothing in it is built, and
+every number in it is provisional until Q-LOAD-04 measures it. Decision 6, sharing the level
+across login classes, still needs the security reviewer (D1, Spec 004 open question 15).
 
 ## Context
 
@@ -68,7 +69,9 @@ revision below does that, and records which limits Junos itself already offers.
 5. **Degrade by cost; refuse with 429.** `elevated` lowers the list cap, raises floors, refuses the
    Overview's background list and allows one session list in flight for the whole daemon. `high`
    answers the session list, whole-file log reads and an uncached log-sources read with HTTP 429,
-   `reason: "pressure"` and `Retry-After`, sending no RPC. 429 rather than 503 because J-Wicket is
+   `reason: "pressure"` and `Retry-After`, sending no RPC, except a session list whose device-side
+   filter matches at most a small cap (100 by default), which still runs. One session list is in
+   flight for the whole daemon at every level, not only under pressure. 429 rather than 503 because J-Wicket is
    up and answering the cheap reads, and because the browser already holds a request back until its
    `Retry-After`. The browser's hold-off key gains `rows` for `/api/sessions`, so a refused list
    does not also silence the count and gauge. The exact table is in
@@ -78,22 +81,24 @@ revision below does that, and records which limits Junos itself already offers.
    reads outside any login class, reach only a web session whose own `/api/health` read returned
    routing-engine CPU, so a class denied that RPC learns a coarse level, never a number.
 7. **Failing.** A local sample that times out or takes longer than its limit counts as `high`. A
-   sampler that stops, or a device where no source works, gives `unknown`, which behaves as `normal`
-   and says so. Every threshold is a setting with a provisional default.
+   sampler that stops, or a device where no source works, gives `unknown`, which reads as at
+   `elevated` and says so: a broken guard fails closed. Every threshold is a setting with a provisional default.
 
 ## Consequences
 
-- During the incidents J-Wicket is for, a busy routing engine refuses the session list. The
-  operator still gets the matching count, the gauge, health and bounded log reads, and the page says
-  why the list is paused and what to run instead (`show security flow session summary`). There is
-  no override; Spec 004 open question 17 asks whether there should be one.
+- During the incidents J-Wicket is for, a busy routing engine refuses the full session list. The
+  operator still gets the matching count, the gauge, health, bounded log reads and a list narrowed
+  to at most 100 matching sessions, and the page says why the full list is paused and what to run
+  instead (`show security flow session summary`). There is no other override.
+- With one list slot at every level, a second operator listing at the same moment waits up to 5 s,
+  then gets the busy 429. The owner expects two operators at most (one SOC, one administrator).
 - Sampling costs no RPC and no mgd time on the local sources, and runs whether or not anyone is
   signed in. With `sysctl` it is 12 short processes a minute. The `rpc` fallback costs what the
   first draft said (at most 6 RPCs a minute, each a `UI_NETCONF_CMD` line).
 - The daemon now reads a device figure outside the operator's login class for the first time.
   That is why figures stay tied to the operator's own health read, and why the security reviewer
   still has to agree that the shared coarse level is J-Wicket's state (D1, Spec 004 open question
-  15). The case of a class that cannot read CPU (open question 16) mostly goes away.
+  15). The case of a class that cannot read CPU mostly goes away.
 - The local figure is the guest operating system's view. Whether it matches
   `show chassis routing-engine` on a virtualized routing engine such as the SRX4100's is unknown;
   Q-LOAD-04 phase 1 pairs them before any threshold is set.
@@ -107,7 +112,7 @@ revision below does that, and records which limits Junos itself already offers.
 
 ## Would be proven wrong by
 
-Q-LOAD-04 (proposed, governance section 4.12), on the lab SRX4100 first:
+Q-LOAD-04 (adopted 2026-11-29, governance section 4.12), on the lab SRX4100 first:
 
 - if J-Wicket's own reads are not a measurable share of routing-engine CPU even at the largest list
   it allows, the mechanism costs more (complexity, refused lists) than it saves;
