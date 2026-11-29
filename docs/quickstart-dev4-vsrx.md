@@ -145,7 +145,9 @@ If the preview specifically reports that NETCONF does not answer and prints boot
 
 ## 5. Restrict access, then apply
 
-Before any apply, verify a management ingress rule allows **TCP 9443 to the vSRX's management IP only from your approved operator or jump-host sources** and blocks other sources. Cover hosts on the same management subnet too; they can bypass an upstream routed firewall. Do not apply if you cannot enforce this rule and test both paths. See the [dev4 management filter requirement](https://github.com/robertsonc/jwicket/blob/v0.1.0.dev4/docs/install.md#L79-L86).
+Before any apply, verify that your management ingress rule allows **TCP 9443 to the vSRX's management IP only from approved sources**. Include the installer workstation (it runs the HTTPS health check) and the approved browser host if different. Cover the same management subnet too: those hosts can bypass an upstream routed firewall.
+
+Verify the rule before starting the listener. For example, if the enforcement point has counters or logs, record the allow and deny counts, try `nc -vz -w 3 MGMT_IP 9443` once from each source, and check that each attempt hits its expected rule. A connection failure alone proves nothing while no process is listening. Verify that your existing SSH access still works and rerun the preview if NETCONF was already enabled. Do not apply if you cannot verify the restriction. See the [dev4 management filter requirement](https://github.com/robertsonc/jwicket/blob/v0.1.0.dev4/docs/install.md#L79-L86).
 
 If the normal preview passed and you did not already apply via the NETCONF bootstrap, run on the **workstation**:
 
