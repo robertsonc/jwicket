@@ -67,7 +67,11 @@ ssh -o IdentitiesOnly=yes -i "$KEY" "$LAB_USER@$MGMT_IP"
 ssh -o PubkeyAuthentication=no -o PreferredAuthentications=keyboard-interactive,password "$LAB_USER@$MGMT_IP"
 ```
 
-On the first connection, compare the presented fingerprint before accepting it. At the Junos `>` prompt, run `show cli authorization` and verify the login class is `super-user`. If you staged new accounts in step 1, confirm them in the separate administrator session now. If you created a test account, check its login and its permitted and denied operations so you know what to expect later.
+On the first connection, compare the presented fingerprint before accepting it. At the Junos `>` prompt, run `show cli authorization` and verify the login class is `super-user`.
+
+If you staged new accounts in step 1, confirm that commit in the separate administrator session now. After confirmation succeeds, type `exit` in that session and check that the prompt changes from `#` to `>`. This releases the configuration lock so the installer can apply its own changes. You can leave the administrator session connected at `>`.
+
+If you created a test account, check its login and its permitted and denied operations so you know what to expect later.
 
 On the **vSRX**, use an existing root console or run `start shell user root` from the Junos operational prompt. Enter the root password **only in that trusted device session**, if prompted. Run `id -u` and continue only if it prints `0`. Check `ls -ld /var/db/jwicket`. If it does not exist, create it with the named installer account as owner:
 
