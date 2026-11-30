@@ -79,3 +79,10 @@ was not recorded). It lists `system` scripts, services, extensions; `scripts` op
 op` file before allow-url-for-python; an extension-service `file` checksum, daemonize,
 respawn-on-normal-exit, username, as 23.2R1 does; but `system services` lists netconf before ssh, where
 23.2R1 lists ssh first. The JSON above is still 23.2R1's.
+
+`srx4100-25.2R1-S1.4-jet-status.xml` is the normalized XML returned by
+PyEZ's fixed `show extension-service status jwicket.py` command on the lab
+SRX4100 during the dev4 runtime confirmation window on 2026-11-30. The
+native `jet-application-status` RPC returned a syntax error despite the
+device reporting it as the CLI mapping. The fixture contains no device or
+account identifiers.

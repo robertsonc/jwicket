@@ -42,6 +42,7 @@ import importlib
 import io
 import ipaddress
 import logging
+import re
 import socket
 import ssl
 from dataclasses import dataclass, field
@@ -97,6 +98,9 @@ class RpcSpec:
     status: str
 
 
+# The only CLI command the installer may send through NETCONF. Never takes operator input.
+JET_STATUS_COMMAND = "show extension-service status jwicket.py"
+
 INSTALL_RPCS: Mapping[str, RpcSpec] = {
     # Facts and production signs (spec 8.2, 8.3).
     "get-software-information": RpcSpec(
@@ -130,6 +134,7 @@ INSTALL_RPCS: Mapping[str, RpcSpec] = {
         "yang:junos-es-rpc-extension-service",
         "verified to exist (YANG 23.2R1); as 'show extension-service status' inferred",
     ),
+    "command": RpcSpec(frozenset(), "read", "pyez", "fixed JET status fallback; verified on SRX4100 25.2R1-S1.4"),
     # Files only, never the state directory (revision R4): root makes /var/db/jwicket once, because a
     # super-user-class account's 'file make-directory' was refused there (verified on SRX4100), so no
     # directory RPC is in this list and none can be sent. Never 'recurse' (spec 12) either.
@@ -360,6 +365,14 @@ def check_rpc(name: str, args: Mapping[str, ArgValue], kind: str) -> RpcSpec:
     return spec
 
 
+def read_jet_status(read: Callable[..., Reply]) -> Reply:
+    """Use the native RPC first. Some Junos versions reject its CLI-mapped argument with a syntax error."""
+    reply = read("jet-application-status", **{"application-name": plan.DAEMON_FILE})
+    if isinstance(reply, state.RpcErrorReply) and re.search(r"\bsyntax error\b", reply.message, re.IGNORECASE):
+        return read("command")
+    return reply
+
+
 # ------------------------------------------------------------------------------------------------
 # What the executor needs from a session (the real adapters below and tests/fakes_junos.py implement it)
 # ------------------------------------------------------------------------------------------------
@@ -524,10 +537,13 @@ class PyezNetconf:
     def _invoke(self, name: str, args: Mapping[str, ArgValue], kind: str, timeout: int) -> Reply:
         check_rpc(name, args, kind)
         errors = self._errors
-        method = getattr(self._dev.rpc, name.replace("-", "_"))
         kwargs = {key.replace("-", "_"): value for key, value in args.items()}
         try:
-            reply = method(dev_timeout=timeout, **kwargs)
+            if name == "command":
+                reply = self._dev.rpc.cli(JET_STATUS_COMMAND, format="xml")
+            else:
+                method = getattr(self._dev.rpc, name.replace("-", "_"))
+                reply = method(dev_timeout=timeout, **kwargs)
         except errors.RpcTimeoutError as exc:
             if kind == "read":
                 raise ReadTimeout(f"{name} timed out after {timeout} s") from exc

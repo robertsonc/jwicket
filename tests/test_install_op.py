@@ -476,6 +476,13 @@ class BootstrapTests(unittest.TestCase):
 
 
 class ApplyTests(unittest.TestCase):
+    def test_c7_uses_fixed_status_fallback_on_native_syntax_error(self) -> None:
+        box = f.FakeBox()
+        box.inject.jet_status_syntax_error = True
+        box, harness = f.installed_box(box)
+        self.assertIn("C7 pass: the same process", harness.output)
+        self.assertTrue(any(call[0] == "rpc" and call[1:3] == ("command", {}) for call in box.calls))
+
     def test_install_from_the_release_url(self) -> None:
         box, harness = f.installed_box()
         bundle = harness.bundle

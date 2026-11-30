@@ -550,6 +550,21 @@ class ApplyOrderTests(Base):
 class ConfirmTests(Base):
     """AC-006-17: commit confirmed N with a comment; the confirm only with 60 s to spare."""
 
+    def test_srx4100_status_fallback_checks_same_pid_before_runtime_confirm(self) -> None:
+        self.device.inject.jet_status_syntax_error = True
+        code, console = self.install()
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        self.assertIn("C7 pass: the same process", console.text())
+        status_reads = [
+            (call[1], call[2])
+            for call in self.device.calls
+            if call[0] == "rpc" and call[1] in ("jet-application-status", "command")
+        ]
+        self.assertEqual(
+            status_reads[:4], [("jet-application-status", {"application-name": "jwicket.py"}), ("command", {})] * 2
+        )
+        self.assertTrue(any(call[1].endswith("runtime confirmed") for call in commits(self.device)))
+
     def test_commit_confirmed_carries_minutes_and_comment(self) -> None:
         code, _ = self.install(opts=f.options(confirm_minutes=7))
         self.assertEqual(code, 0)

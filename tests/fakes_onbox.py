@@ -214,6 +214,7 @@ class Injections:
     refuse_overwrite: bool = False
     refuse_start: bool = False
     restart_loop: bool = False
+    jet_status_syntax_error: bool = False
     stop_ignored: bool = False
     https_refused: bool = False
     lock_refused: bool = False
@@ -598,7 +599,16 @@ class FakeBox:
                 raise FakeErrors.RpcError(f"{args['filename']}: No such file or directory")
             return f"<rpc-reply><file-content>{escape(info.data.decode('utf-8', 'replace'))}</file-content></rpc-reply>"
         if name == "jet-application-status":
+            if self.inject.jet_status_syntax_error:
+                raise FakeErrors.RpcError("syntax error")
             return self.status_output()
+        if name == "command":
+            if self.daemon is None:
+                return "<output>warning: No active extension-services</output>"
+            return (
+                "<jet-script-results><name>jwicket</name>"
+                f"<process-id>{self.daemon.pid}</process-id></jet-script-results>"
+            )
         return self._write(name, args)
 
     def _write(self, name: str, args: Mapping[str, Any]) -> str:
@@ -668,6 +678,11 @@ class FakeRpc:
             return self._device.box.rpc(name, args, self._device.session)
 
         return call
+
+    def cli(self, command: str, format: str) -> str:  # noqa: A002 - match the PyEZ signature
+        assert command == "show extension-service status jwicket.py"
+        assert format == "xml"
+        return self._device.box.rpc("command", {}, self._device.session)
 
     def get_config(self, filter_xml: Any = None, options: Optional[Mapping[str, str]] = None, **kwargs: Any) -> str:
         device = self._device

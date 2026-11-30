@@ -357,6 +357,32 @@ class HealthUnitTests(unittest.TestCase):
         self.assertFalse(health.stable(1, 2).ok)
         self.assertFalse(health.stable(None, None).ok)
 
+    def test_process_id_from_srx4100_reply(self) -> None:
+        path = Path(__file__).parent / "fixtures" / "install_rpc" / "srx4100-25.2R1-S1.4-jet-status.xml"
+        xml = path.read_text(encoding="utf-8")
+        for reply in (xml, f'<rpc-reply xmlns="urn:netconf">{xml}</rpc-reply>'):
+            self.assertEqual(health.process_id_from_reply(reply), 60818)
+        for xml_invalid in (
+            xml.replace("<name>jwicket</name>", "<name>other</name>"),
+            xml.replace("<process-id>60818</process-id>", "<process-id>0</process-id>"),
+            xml.replace("<process-id>60818</process-id>", "<process-id>60818</process-id><process-id>1</process-id>"),
+            f"<rpc-reply>{xml}{xml}</rpc-reply>",
+            "<jet-script-results>",
+            "<output>warning: No active extension-services</output>",
+        ):
+            self.assertIsNone(health.process_id_from_reply(xml_invalid))
+        self.assertEqual(health.process_id_from_reply("<output>Name : jwicket.py\nProcess-id: 4242</output>"), 4242)
+
+    def test_status_fallback_does_not_retry_permission_errors(self) -> None:
+        error = transport.state.RpcErrorReply("permission denied")
+
+        def read(name: str, **args: object) -> transport.Reply:
+            self.assertEqual(name, "jet-application-status")
+            self.assertEqual(args, {"application-name": "jwicket.py"})
+            return error
+
+        self.assertIs(transport.read_jet_status(read), error)
+
     def test_api_session_over_pinned_https(self) -> None:
         body = b'{"version": "0.1.0.dev1", "build": "2e2e2e2e2e2e2e2e"}'
         raw = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n" + body

@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-from . import plan
+from . import plan, state
 
 PASS = "pass"  # noqa: S105 - a check status, not a password
 FAIL = "fail"
@@ -209,6 +209,31 @@ def process_id(output: Optional[str]) -> Optional[int]:
         return None
     match = _PID_RE.search(output)
     return int(match.group(1)) if match else None
+
+
+def process_id_from_reply(reply: state.ReplyInput) -> Optional[int]:
+    """Read the JET status XML (SRX4100 25.2R1-S1.4), or the legacy text output."""
+    if reply is None or isinstance(reply, state.RpcErrorReply):
+        return None
+    try:
+        root = state.parse_xml(reply)
+    except state.ReplyError:
+        return None
+    results = (
+        [root] if state._local(root.tag) == "jet-script-results" else list(state._kids(root, "jet-script-results"))
+    )
+    if results:
+        if len(results) != 1:
+            return None
+        result = results[0]
+        names = list(state._kids(result, "name"))
+        pids = list(state._kids(result, "process-id"))
+        if len(names) != 1 or len(pids) != 1 or state._text(names[0]) not in ("jwicket", plan.DAEMON_FILE):
+            return None
+        pid = state._text(pids[0])
+        return int(pid) if pid and re.fullmatch(r"[1-9][0-9]{0,8}", pid) else None
+    output = root if state._local(root.tag) == "output" else state._kid(root, "output")
+    return process_id(state._text(output))
 
 
 def stable(first: Optional[int], second: Optional[int]) -> Result:
