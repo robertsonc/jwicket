@@ -24,7 +24,10 @@ count as partial vSRX statuses for that proof build only, each labelled as such;
 about J-Wicket's own bundle, which has not run on a vSRX. Every other reply the tests parse is
 synthetic. G1 remains open.
 None of these results is certified, and nothing is qualified
-([section 3.2](#32-what-qualified-platform-means)).
+([section 3.2](#32-what-qualified-platform-means)). While the owner is the only active
+contributor, pre-releases, hardware runs on the owner's lab hardware and a read-only alpha
+proceed under the sole-maintainer interim ([section 2.6](#26-interim-sole-maintainer),
+[ADR 0017](adr/0017-sole-maintainer-interim.md)): results are **owner-verified**, never certified, and no gate moves.
 The installers of [Spec 006](specs/006-installation.md) are built against fakes only, are
 lab-gated until G1, and have not run on any device ([section 3](#3-gates-g0-to-g5)).
 
@@ -56,13 +59,15 @@ On this page:
 | Role | Who | What the role decides |
 | --- | --- | --- |
 | Project owner | Corey Robertson | Scope, priorities, the reference release, gate approvals and `out-of-scope` rows. Anything this table does not assign |
-| Security reviewer | **Not yet named** ([D1](#25-decisions-pending)) | Signs off G1 and G4. Runs the internal review (Q-SEC-01). Reviews changes that touch a security control |
-| Qualification lab owner | **Not yet named** ([D2](#25-decisions-pending)) | Certifies qualification evidence. Owns the lab equipment and [deploy-lab.md](deploy-lab.md) |
+| Security reviewer | **Not yet named** ([D1](#25-decisions-pending)); the owner self-reviews in the interim ([2.6](#26-interim-sole-maintainer)) | Signs off G1 and G4. Runs the internal review (Q-SEC-01). Reviews changes that touch a security control |
+| Qualification lab owner | **Not yet named** ([D2](#25-decisions-pending)); the owner holds the duties for the lab/dev and alpha lanes in the interim ([2.6](#26-interim-sole-maintainer)) | Certifies qualification evidence. Owns the lab equipment and [deploy-lab.md](deploy-lab.md) |
 | Product sponsor | **None yet** | Required before G4. Represents the product organization, whose answer the signed-package and support positions need |
 | Contributors | Anyone with a pull request | Propose through specs and ADRs in pull requests. Run tests and record evidence |
 
 An approval counts only when the person holding the role gives it in the pull request or in a
-recorded ADR. A contributor's or a tool's approval never stands in for one of these roles.
+recorded ADR. A contributor's or a tool's approval never stands in for one of these roles. The
+owner's interim self-review and verification ([2.6](#26-interim-sole-maintainer)) are recorded as
+such and do not stand in for these roles at a gate.
 
 ### Who decides what
 
@@ -242,8 +247,8 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 
 | ID | Decision | Blocks | Raised in |
 | --- | --- | --- | --- |
-| D1 | Name the security reviewer | Q-SEC-01, G1 sign-off | This page |
-| D2 | Name the qualification lab owner, and give them lab equipment | Every certified result; the first lab run ([section 8](#8-what-ships-next)) | This page |
+| D1 | Name the security reviewer. **Deferred** until more people collaborate (owner, 2026-11-29); the owner self-reviews in the interim ([2.6](#26-interim-sole-maintainer)) | Q-SEC-01, G1 sign-off | This page |
+| D2 | Name the qualification lab owner, and give them lab equipment. **Deferred** until more people collaborate (owner, 2026-11-29); the owner verifies results as owner-verified in the interim ([2.6](#26-interim-sole-maintainer)) | Every certified result. No longer the first lab run, which proceeds in the interim ([section 8](#8-what-ships-next)) | This page |
 | D3 | Confirm the platform and release list (the [matrix](#5-qualification-matrix) is a proposal), the release set for Q-REL-01, and whether chassis cluster and MNHA are required at G2 or can follow | Q-REL-01, G2 | [Charter, open question 2](charter.md#9-open-questions-for-the-owner) |
 | D4 | Side project, or a proposal to the product team? A side project can stop at G3 with no device writes | Whether G4 and G5 are pursued | [Charter, open question 3](charter.md#9-open-questions-for-the-owner) |
 | D5 | Does preview-only mode (a load into the operator's private copy and a commit check) count as "no device writes" for G3? If not, Spec 003 at G3 uses J-Wicket's local model only. Owner with the security reviewer | G3 scope | [Spec 002, open question 2](specs/002-change-protocol.md#20-open-questions) |
@@ -253,7 +258,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D9 | Set the budgets for Q-HW-01 and Q-LOAD-01 to Q-LOAD-03 before they run | Those tests | This page |
 | D10 | Adopt the J-Web 24.4 reference observation as a qualification item ([4.12](#412-proposed-additions)), and the installer tests Q-INST-01 to Q-INST-06 that Spec 006 proposes | Spec 002 open question 16; catalog unknowns; every device step of the installers | [Catalog, unknowns](catalog.md#unknowns-and-what-settles-them); [Spec 006, section 18](specs/006-installation.md#18-qualification-needed) |
 | D11 | Accept, amend or reject ADRs 0001 to 0009. A contributor wrote and committed them on 2026-11-24 as "Accepted", but no owner acceptance is recorded, so they read "Proposed" ([2.1](#21-architecture-decision-records)). Also ADR 0012, Spec 006's installer design, with the security reviewer. [ADR 0015](adr/0015-verified-installer-profiles.md), verified installer profiles, and the adaptive preflight it points to, [Spec 006 section 7.12](specs/006-installation.md#712-adaptive-preflight), were accepted by the owner on 2026-11-26 ("Accept"; see D19); the security reviewer's review of them is still pending (D1), and nothing in them is built | Any ADR-based claim that a decision is settled | [ADR index](adr/README.md) |
-| D12 | Approve a hardware variant of the lab procedure. [deploy-lab.md](deploy-lab.md) is written for a disposable virtual SRX, or lab hardware whose owner approves the run, with a loopback bind and an SSH tunnel and a TLS-on-fxp0 variant; it was followed on the owner's lab SRX4100 (24 and 25 November 2026) at the owner's direction, with its deviations recorded. It is not a hardware procedure: the hardware runs and the revenue-zone part of Q-NET-01 need their own. Lab owner, with the security reviewer | Every further hardware run; Q-NET-01 | [Section 4](#4-qualification-test-catalogue) |
+| D12 | Approve a hardware variant of the lab procedure. **Interim** (2026-11-29, [2.6](#26-interim-sole-maintainer)): the owner approves runs on the owner's own lab hardware with a written plan; what remains blocked is a listener in a revenue zone. [deploy-lab.md](deploy-lab.md) is written for a disposable virtual SRX, or lab hardware whose owner approves the run, with a loopback bind and an SSH tunnel and a TLS-on-fxp0 variant; it was followed on the owner's lab SRX4100 (24 and 25 November 2026) at the owner's direction, with its deviations recorded. It is not a hardware procedure: the hardware runs and the revenue-zone part of Q-NET-01 need their own. Lab owner, with the security reviewer | Certified hardware results; the revenue-zone part of Q-NET-01 | [Section 4](#4-qualification-test-catalogue) |
 | D13 | What replaces the installers' lab gate between G1, when the owner's decision lifts it, and G5, before which production installs stay out: the typed host name, R-MODEL, the production signs and the "LAB ONLY" wording. Proposed: the typed name kept as a neutral change confirmation, production refused in words until G5 | Lifting the installer gate at G1 | [Spec 006, open question 1](specs/006-installation.md#21-open-questions-owner-decisions); [ADR 0011](adr/0011-owner-decisions-lab-gated-install.md) |
 | D14 | The release repository settings required before the first pre-release (immutable releases; a tag ruleset letting only the owner create `v*` tags; branch protection with review on `main`; environment `lab-prerelease`; variable `JWICKET_IMMUTABLE_RELEASES=true`), the tag and attestation rules (open question 8), and the go for the first tag, `v0.1.0.dev1`, which only the owner gives | The first pre-release | [Spec 006, section 11.2](specs/006-installation.md#112-repository-settings-required-before-the-first-pre-release); [ADR 0012](adr/0012-installer-design.md) |
 | D15 | Keep or veto the R-PENDING exception for the installer's own unconfirmed bootstrap (built as designed, cut C5; open question 10). Whether the security reviewer must review the installers, and the lab owner approve the [deploy-lab.md](deploy-lab.md) changes, before their first lab run (open question 9). Owner, with the security reviewer | The installers' first lab run (Q-INST-06) | [Spec 006, section 7.7](specs/006-installation.md#77-the-bootstrap) |
@@ -265,6 +270,34 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D21 | **Decided** (owner, 2026-11-26, in the owner's words: "yes"): a native Junos confirmed-commit timeout, observed with no J-Wicket write path, counts toward Q-CHG-03. Applied to the one the vSRX lab follow-up recorded, which makes Q-CHG-03 **partial** on vSRX 24.4R2-S3.5 ([4.11](#411-change-protocol-q-chg-01-to-q-chg-16); [Spec 002, Q-CHG-03](specs/002-change-protocol.md#q-chg-03-rollback-correctness)). It does not stand in for the J-Wicket protocol, the other undo modes or certification (lab owner, D2) | Nothing now (decided) | [Section 4.11](#411-change-protocol-q-chg-01-to-q-chg-16) |
 | D22 | **Decided** (owner, 2026-11-29, in the owner's words: "D22 - Accepted"; open questions 15 A, 16 B, 17 C, 18 B, 19 A, 20 one common default set; "Budgets - Yes, as written"). The read-pressure back-off is accepted, not built; Q-LOAD-04 is adopted as a test with budgets B1 to B6 ([Q-LOAD-04](#q-load-04-read-pressure-back-off)); open question 15 still needs the security reviewer. Was: accept, change or reject the read-pressure back-off: [Spec 004 section 5.8](specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy) and [ADR 0016](adr/0016-reads-back-off-under-routing-engine-load.md), drafted 2026-11-27 and revised 2026-11-29 (on-box CPU sample, 429 at `high`, Junos ceilings) by a contributor and **not accepted**; Spec 004 open questions 15 to 20 and 22 within it (15 with the security reviewer); adopt Q-LOAD-04 as a test ([4.12](#412-proposed-additions)); and write its budgets B1 to B6 with D9 before it runs. Its thresholds P1 to P14 are provisional and set nothing until Q-LOAD-04 measures them | Building section 5.8; Q-LOAD-04 | [Spec 004, section 5.8](specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy) |
 | D23 | Accept, change or reject [Spec 007](specs/007-site-setup-wizard.md), the site setup wizard (profiles P-SOHO, P-BRANCH, P-BRANCH-VPN; preview only until G4), and its open questions: the narrow `system services dhcp-local-server` exception to Spec 002 check 9 (open question 1), replacing recognized factory-default elements (3), failback (5). Whether Q-WIZ-01 to Q-WIZ-06 become tests (with D10). Owner, with the security reviewer | Spec 007 acceptance; the `site.setup` change kind at G4 | [Spec 007, section 16](specs/007-site-setup-wizard.md#16-open-questions) |
+
+### 2.6 Interim: sole maintainer
+
+**Proposed, 2026-11-29** ([ADR 0017](adr/0017-sole-maintainer-interim.md)), at the owner's direction: "D1 and D2 will not happen until
+we have more collaboration ... we cannot stall the project progression." Until the owner names a
+security reviewer (D1) or lab owner (D2), and while the owner is the only active contributor:
+
+| Normally | In the interim | Still not allowed |
+| --- | --- | --- |
+| The lab owner certifies a result | The owner checks it against the written method and pass criterion and marks it **owner-verified**, with the date | Writing it as certified or qualified; counting it toward a gate |
+| D12 approves each hardware run | The owner approves runs on lab hardware the owner owns (the SRX4100; the SRX380 when it arrives), each with a written plan ([3.4](#run-a-labdev-experiment), step 1) or a test plan | A listener in a revenue zone (the rest of Q-NET-01); J-Wicket configuration writes; a public listener |
+| The lab owner verifies Alpha Exit evidence | The owner verifies it; testers are the owner and anyone the owner names in the Alpha Exit record | Any other relaxation of [Alpha Exit](#alpha-exit) |
+| The security reviewer reviews a security-relevant change | The owner's dated self-review in the pull request, CI green; the change joins the queue below. An automated or AI review is input, not approval | Weakening a control (bind, TLS, file trust, throttles, installer refusals); a write RPC; signing G1 or G4 |
+| A second reviewer for every pull request and for tooling pins | The owner merges with CI green | n/a: returns with a second active contributor |
+
+The interim ends for each role when the owner names someone to it. That person first works this
+queue (D1) or re-checks the owner-verified results (D2); an owner-verified result becomes
+certified only by that check, or is re-run. A queued change the reviewer rejects is fixed or
+reverted before G1 is logged.
+
+**Review queue for the security reviewer** (append a row with each self-reviewed change):
+
+| Item | What the reviewer is asked | Raised |
+| --- | --- | --- |
+| [ADR 0017](adr/0017-sole-maintainer-interim.md) | Whether the interim's limits are enough | 2026-11-29 |
+| [ADR 0015](adr/0015-verified-installer-profiles.md), [Spec 006 section 7.12](specs/006-installation.md#712-adaptive-preflight) | The changed trust rules for installer profiles | 2026-11-26 |
+| [ADR 0016](adr/0016-reads-back-off-under-routing-engine-load.md) decision 6, [Spec 004 open question 15](specs/004-live-sessions-and-logs.md#12-open-questions) | The shared pressure level across login classes | 2026-11-29 |
+| Every row of [2.5](#25-decisions-pending) and every open question that names the security reviewer | As each row says | Before 2026-11-29 |
 
 ## 3. Gates G0 to G5
 
@@ -347,7 +380,8 @@ The ledger's `qualified` status needs "a qualified platform". **Proposed** defin
 
 - A gate is passed only by an entry in the [gate log](#24-gate-log). Passing tests do not pass a
   gate by themselves.
-- Evidence that is not certified does not count ([section 6](#6-evidence-rules)).
+- Evidence that is not certified does not count ([section 6](#6-evidence-rules)). Owner-verified
+  evidence ([2.6](#26-interim-sole-maintainer)) is not certified.
 - A failed test is a result. It is recorded the same way as a pass, and it may change the plan:
   the charter and the risk register say what each failure would mean.
 - A gate's exit criteria change only by owner decision, recorded on this page with the date.
@@ -385,7 +419,9 @@ evidence to imply production support. G0 to G5 and their current pass criteria r
 #### Alpha Exit
 
 This is a proposed, separate release decision, not G1 sign-off. The project owner authorizes
-the candidate and named testers. The lab owner verifies the evidence. Any change to device
+the candidate and named testers. The lab owner verifies the evidence; in the sole-maintainer
+interim the owner does ([2.6](#26-interim-sole-maintainer)), and the candidate is an existing
+`.dev<N>` pre-release tag with an Alpha Exit record. Any change to device
 security posture still needs the review specified in [Who decides what](#who-decides-what).
 
 - Name the candidate tag and digest, one standalone SRX platform and exact Junos release, and
@@ -1509,7 +1545,10 @@ What counts as qualification evidence:
    spike record. Recorded replies go under `tests/fixtures/recorded-<platform>-<release>/` with a
    `SOURCE.md`. [CONTRIBUTING.md](../CONTRIBUTING.md#add-a-qualification-result) gives the layout.
 6. **Certified.** The lab owner checks the evidence against the method and the pass criterion in
-   the pull request that adds it. Only then does this page's status change to certified.
+   the pull request that adds it. Only then does this page's status change to certified. In the
+   sole-maintainer interim the owner makes the same check and the status reads **owner-verified**,
+   with the date; it changes to certified only when a named lab owner re-checks it
+   ([2.6](#26-interim-sole-maintainer)).
 7. **Never edited.** Evidence directories are not edited after they merge, as with the spike
    packet. Corrections are dated notes added beside them.
 
@@ -1594,7 +1633,7 @@ open.
 | R-05 | Reply formats differ from the synthetic fixtures, or between releases | Parsers misread device data, possibly without an error | Local-name matching; unknown configuration listed, never dropped; explicit states; release in every snapshot | Q-REL-01 | Contributors |
 | R-06 | A hand-written web server on the routing engine has J-Web-class vulnerabilities | A firewall compromised through its management UI | Controls and tests per advisory class ([SECURITY.md](../SECURITY.md)); loopback default; no upload route; RPC allowlist | Q-SEC-01 (G1), Q-SEC-02 (G4) | Security reviewer |
 | R-07 | Polling loads the routing engine or mgd, or floods syslog | Control-plane impact; real events rotate out of logs sooner | Poll floors; one RPC at a time per operator; session cap; the 5,000-session refusal | Q-LOAD-01, Q-LOAD-02, Q-LOAD-03 | Contributors |
-| R-08 | No security reviewer or lab owner is named | Gates cannot be signed; no result can be certified | Listed as D1 and D2 | Owner decision | Owner |
+| R-08 | No security reviewer or lab owner is named | Gates cannot be signed; no result can be certified; self-checked work misses what a second person would catch | Listed as D1 and D2; the sole-maintainer interim keeps work moving with owner-verified results, a review queue and limits on self-review ([2.6](#26-interim-sole-maintainer)) | Owner decision | Owner |
 | R-09 | No lab equipment: the vLabs sandbox expires; AWS could not subscribe to the vSRX listing; no SRX300-class device found | Qualification stalls at G1 or G2 | The lab procedure assumes only a disposable vSRX | D2 | Owner, lab owner |
 | R-10 | No signing path and no support position for unsigned on-box Python | G4 and G5 cannot be reached; the project stops at G3 | Lab-only procedure; reproducible bundle with a published checksum; nobody asked to install it in production | Owner and product decisions at G4 and G5 (D4) | Owner |
 | R-11 | Synthetic fixtures give false confidence | Something "passes" that has never met a device | Every status says "on fixtures"; `implemented` is not `qualified`; fixtures labelled synthetic | Q-REL-01 and the qualified-platform rule ([3.2](#32-what-qualified-platform-means)) | Everyone |

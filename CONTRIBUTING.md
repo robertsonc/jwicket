@@ -396,7 +396,10 @@ The rules for what counts are in [governance, section 6](docs/governance.md#6-ev
    follow [docs/deploy-lab.md](docs/deploy-lab.md), and make every configuration change with
    `commit confirmed 5`. deploy-lab.md covers a disposable virtual SRX only; a hardware run, or
    anything that binds off loopback (Q-NET-01), waits for the hardware variant the lab owner and
-   the security reviewer approve ([governance, D12](docs/governance.md#25-decisions-pending)).
+   the security reviewer approve ([governance, D12](docs/governance.md#25-decisions-pending)). In
+   the sole-maintainer interim the owner approves runs on the owner's own lab hardware with a
+   written plan, loopback or the management interface only
+   ([governance, section 2.6](docs/governance.md#26-interim-sole-maintainer)).
 2. **Pin the build.** Record the commit, the bundle's SHA-256 and the `payload_sha256` printed by
    `python3 -I dist/jwicket.py --bundle-self-test`.
 3. **Run the method as written.** Write down every deviation.
@@ -420,7 +423,8 @@ The rules for what counts are in [governance, section 6](docs/governance.md#6-ev
    that run the parsers against them (for Spec 001 and 004, AC-001-22 and AC-004-21).
 6. **Update the records** in the same pull request: the test's status line in governance section
    4, the cell in the [qualification matrix](docs/governance.md#5-qualification-matrix), and any
-   spec claim the result confirms or contradicts. Do not mark a result certified yourself.
+   spec claim the result confirms or contradicts. Do not mark a result certified yourself; in the
+   interim the owner marks it owner-verified.
 7. **The lab owner certifies** in review, by checking the evidence against the method and the pass
    criterion. Then the status becomes certified.
 8. **A failed result is filed the same way.** If it contradicts an ADR's assumptions, open a
@@ -468,7 +472,11 @@ Work on a branch and open the pull request against `main`. CI must pass. The des
 
 Until the security reviewer and the lab owner are named
 ([governance, section 2.5](docs/governance.md#25-decisions-pending)), changes that need them can be
-reviewed and merged as documents or code on fixtures, but do not count toward a gate.
+reviewed and merged as documents or code on fixtures, but do not count toward a gate. While the
+owner is the only active contributor, the sole-maintainer interim applies
+([governance, section 2.6](docs/governance.md#26-interim-sole-maintainer)): the owner merges with
+CI green, self-reviews security-relevant changes and adds them to the review queue, and marks
+results owner-verified. Self-review never merges a change that weakens a control.
 
 ## Documentation rules
 
