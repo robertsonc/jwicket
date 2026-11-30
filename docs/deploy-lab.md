@@ -31,7 +31,9 @@ the project owner's lab SRX4100 (hardware, Junos 25.2R1-S1.4), at the owner's di
 ([evidence](evidence/2026-11-24-srx4100-lab/README.md)). That run is the source of every "verified on SRX4100" mark below, and it
 added the [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused), because the SSH
 tunnel was refused on 25.2. The separate hardware procedure that governance asks for (D12) is still
-not written: on hardware, the lab owner decides.
+not written: on hardware, the lab owner decides, and in the sole-maintainer interim the owner
+approves runs on the owner's own lab hardware with a written plan
+([governance, section 2.6](governance.md#26-interim-sole-maintainer)).
 
 This procedure puts one build of `dist/jwicket.py` on a lab SRX so that qualification tests can be
 run against a real Junos: the interpreter and module probe (Q-RT-01), the per-operator NETCONF
@@ -39,6 +41,8 @@ sign-in (Q-AUTH-01) and the read-only policy inventory. It does not cover TLS (Q
 off loopback, a security-zone change or configuration writes; J-Wicket has no write path. It does
 not cover SRX hardware either: hardware runs need a separate procedure, approved by the lab owner
 and the security reviewer, which is not written yet ([governance, D12](governance.md#25-decisions-pending)).
+Until then, the interim of [governance section 2.6](governance.md#26-interim-sole-maintainer)
+applies.
 
 What the procedure changes on the lab box, and nothing else:
 
