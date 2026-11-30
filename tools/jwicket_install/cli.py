@@ -1015,6 +1015,18 @@ def setup_logging(verbose: int) -> None:
         logging.getLogger(name).setLevel(logging.WARNING)  # they can log replies and key material (INV-08)
 
 
+NOT_POSIX = (
+    "jwicket-install: this workstation is not POSIX. The installer checks the owner of its record and "
+    "host-key files with os.geteuid, which Windows Python lacks. On Windows, run it inside WSL2 (Ubuntu); "
+    "otherwise use Linux or macOS (docs/install.md, Before you start)."
+)
+
+
+def posix_workstation() -> bool:
+    """The record and host-key checks need os.geteuid (absent on native Windows)."""
+    return hasattr(os, "geteuid")
+
+
 def main(
     argv: Optional[Sequence[str]] = None,
     *,
@@ -1031,6 +1043,9 @@ def main(
     else:
         console.json_mode = bool(getattr(args, "json", False))
     _FACTORY = executor_factory
+    if not posix_workstation():
+        console.say(NOT_POSIX)
+        return plan.EXIT_INPUT
     if args.command != "bootstrap":  # the bootstrap units open with it themselves
         console.say(plan.DEVICE_STATUS)  # UI-006-04: every run starts with it (standard error with --json)
         console.status_shown = True
