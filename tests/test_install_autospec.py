@@ -291,6 +291,23 @@ class AutospecTests(unittest.TestCase):
         dev.rpc.file_list.side_effect = self.ez.RpcError(rsp=None)
         self.assertIsInstance(session.read("file-list", detail=True, path="/x"), transport.state.RpcErrorReply)
 
+    def test_status_fallback_can_only_send_the_fixed_read_only_command(self) -> None:
+        from jnpr.junos import Device
+        from jnpr.junos.rpcmeta import _RpcMetaExec
+        from lxml import etree
+
+        dev = create_autospec(Device, instance=True)
+        dev.rpc = create_autospec(_RpcMetaExec, instance=True)
+        dev.rpc.cli.return_value = etree.XML("<jet-script-results/>")
+        session, _ = self.adapter(dev)
+        self.assertEqual(session.read("command"), "<jet-script-results/>")
+        dev.rpc.cli.assert_called_once_with("show extension-service status jwicket.py", format="xml")
+        with self.assertRaises(ValueError):
+            session.read("command", command="show configuration")
+        with self.assertRaises(ValueError):
+            session.write("command")
+        self.assertEqual(dev.rpc.cli.call_count, 1)
+
     def test_raw_replies_never_reach_the_logs(self) -> None:
         """SC-13, spec 8.10: the real adapter logs RPC names and sizes at DEBUG, never a reply's text."""
         import logging

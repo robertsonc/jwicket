@@ -251,6 +251,7 @@ class Injections:
     refuse_start: bool = False
     restart_loop: bool = False
     pid_changes: bool = False
+    jet_status_syntax_error: bool = False
     stop_ignored: bool = False
     https_refused: bool = False  # nothing answers on the listen address (C8)
     https_timeout: bool = False  # the TLS connection times out (C8)
@@ -754,7 +755,15 @@ class FakeNetconf:
             text = escape(info.data.decode("utf-8", "replace"))
             return f'<rpc-reply><file-content filename="x">{text}</file-content></rpc-reply>'
         if name == "jet-application-status":
+            if d.inject.jet_status_syntax_error:
+                return state.RpcErrorReply("RpcError(bad_element: jwicket.py, message: syntax error)")
             return d.status_output()
+        if name == "command":
+            if d.daemon is None:
+                return "<output>warning: No active extension-services</output>"
+            return (
+                f"<jet-script-results><name>jwicket</name><process-id>{d.daemon.pid}</process-id></jet-script-results>"
+            )
         raise AssertionError(f"unhandled read {name}")
 
     def write(self, name: str, **args: transport.ArgValue) -> transport.Reply:
@@ -1079,9 +1088,7 @@ class Harness:
         """The executor's pair maker: a real one where cryptography works, else ``fixture_tls_pair``; a copy
         with the key is kept here so a test can look for the key in every output."""
         pair = transport.make_tls_pair(address) if cryptography_works() else fixture_tls_pair(address)
-        self.tls_pairs.append(
-            transport.TlsPair(pair.cert_pem, bytes(pair.key_pem), pair.cert_sha256, pair.not_after)
-        )
+        self.tls_pairs.append(transport.TlsPair(pair.cert_pem, bytes(pair.key_pem), pair.cert_sha256, pair.not_after))
         return pair
 
     def executor(

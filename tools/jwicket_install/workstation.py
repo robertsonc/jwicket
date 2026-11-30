@@ -1389,9 +1389,9 @@ class Executor:
                 return Result("C6", health.FAIL, f"J-Wicket refused to start: {text}")
             return Result("C6", health.PASS, "no startup-refused.txt")
         if cid == "C7":
-            first = health.process_id(self._status_text())
+            first = self._status_pid()
             self.clock.sleep(int(expect.get("interval_s", "30")))
-            second = health.process_id(self._status_text())
+            second = self._status_pid()
             result = health.stable(first, second)
             if result.ok and "c4" in context:
                 again = self._log_result(context["c4"], context)
@@ -1473,9 +1473,8 @@ class Executor:
             answer.data, expect, connected=answer.connected, pinned=answer.pinned, reason=answer.reason
         )
 
-    def _status_text(self) -> Optional[str]:
-        reply = self._read("jet-application-status", **{"application-name": plan.DAEMON_FILE})
-        return transport.output_text(reply)
+    def _status_pid(self) -> Optional[int]:
+        return health.process_id_from_reply(transport.read_jet_status(self._read))
 
     def _log_result(self, check: plan.Check, context: Dict[str, Any]) -> Result:
         data = (self._file_text(plan.LOG_PATH) or "").encode("utf-8")
@@ -1809,7 +1808,7 @@ class Executor:
             if check.id in ("C4", "C5"):
                 continue  # 'exactly one new line' needs a commit; status shows the last lines instead
             if check.id == "C7":
-                pid = health.process_id(self._status_text())
+                pid = self._status_pid()
                 result = Result(
                     "C7", health.PASS if pid else health.FAIL, f"process {pid}" if pid else "no J-Wicket process"
                 )
@@ -1900,7 +1899,7 @@ class Executor:
                 f"Commit history and the workstation receipt {'agree' if agree else 'disagree'} about what "
                 "this installer added."
             )
-        pid = health.process_id(self._status_text())
+        pid = self._status_pid()
         self.say(f"Process: {pid if pid else 'not listed'}")
         log = self._file_text(plan.LOG_PATH) if plan.LOG_PATH in prior.files else None
         for line in receipt.safe_lines(log)[-10:]:
@@ -2107,7 +2106,7 @@ class Executor:
 
     def _process_gone(self, stage: Stage) -> int:
         """C13 (9.5 step 6): no J-Wicket process before any file is deleted; one stop request, then exit 8."""
-        pid = health.process_id(self._status_text())
+        pid = self._status_pid()
         if pid is None:
             return plan.EXIT_OK
         self.say(
@@ -2119,7 +2118,7 @@ class Executor:
         except DeviceRefused as exc:
             self.say(f"  the stop request was refused: {exc}")
         self.clock.sleep(STOP_WAIT_S)
-        pid = health.process_id(self._status_text())
+        pid = self._status_pid()
         if pid is None:
             return plan.EXIT_OK
         self.say(
