@@ -1,0 +1,8 @@
+Dec  6 15:19:11  LAB_HOST mgd[49751]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: lab Q-LOAD-04 phase 0 cpu_source_probe delete)
+Dec  6 15:19:14  LAB_HOST mgd[49751]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  6 17:02:02  LAB_HOST mgd[704]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: lab Q-LOAD-04 phase 0 cpu_source_probe add run 2)
+Dec  6 17:02:05  LAB_HOST mgd[704]: UI_COMMIT_CONFIRMED_REMINDER: 'commit confirmed' must be confirmed within 5 minutes
+Dec  6 17:02:05  LAB_HOST mgd[704]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  6 17:02:16  LAB_HOST mgd[1338]: UI_EXTENSION_SERVICE_SIGNALED: Extension-service application 'cpu_source_probe.py' (PID: 1339) exited with return: 0
+Dec  6 17:02:16  LAB_HOST mgd[704]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: lab Q-LOAD-04 phase 0 cpu_source_probe delete run 2)
+Dec  6 17:02:19  LAB_HOST mgd[704]: UI_COMMIT_COMPLETED:  : commit complete
