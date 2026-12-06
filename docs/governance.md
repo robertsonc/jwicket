@@ -297,6 +297,7 @@ reverted before G1 is logged.
 | [ADR 0017](adr/0017-sole-maintainer-interim.md) | Whether the interim's limits are enough | 2026-11-29 |
 | [ADR 0015](adr/0015-verified-installer-profiles.md), [Spec 006 section 7.12](specs/006-installation.md#712-adaptive-preflight) | The changed trust rules for installer profiles | 2026-11-26 |
 | [ADR 0016](adr/0016-reads-back-off-under-routing-engine-load.md) decision 6, [Spec 004 open question 15](specs/004-live-sessions-and-logs.md#12-open-questions) | The shared pressure level across login classes | 2026-11-29 |
+| [Spec 004 section 5.8.2](specs/004-live-sessions-and-logs.md#582-sampling), the `sysctl` path | The daemon would run `/sbin/sysctl -n kern.cp_time`, a subprocess; [SECURITY.md](../SECURITY.md#threat-summary) says the bundle runs none (environment-manipulation class). Accept the fixed-path, no-shell, empty-environment form, or drop the path for `ctypes` and `loadavg` only. Until then Q-LOAD-04 phase 0 checks it with a lab-only script outside the bundle ([`tools/lab/cpu_source_probe.py`](../tools/lab/cpu_source_probe.py)) | 2026-11-29 |
 | Every row of [2.5](#25-decisions-pending) and every open question that names the security reviewer | As each row says | Before 2026-11-29 |
 
 ## 3. Gates G0 to G5

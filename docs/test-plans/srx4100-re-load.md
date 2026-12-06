@@ -42,9 +42,19 @@ Each row is a reason to stop and ask before the phase that carries it.
 
 ## 3. Setup
 
-- **Builds.** Phases 0 to 3 need no new J-Wicket code, apart from phase 0's probe, which gains
-  `ctypes` and three CPU reads in a pull request of its own before the run. They run on a published lab pre-release
+- **Builds.** Phases 0 to 3 need no new J-Wicket code. They run on a published lab pre-release
   (0.1.0.dev4 or later), installed by its documented procedure, unchanged ([evidence rule 2](../governance.md#6-evidence-rules)).
+  Phase 0's CPU-source check is **not** a change to the bundle's probe, as this plan first said:
+  the `sysctl` path runs a subprocess, and [SECURITY.md](../../SECURITY.md#threat-summary) says the
+  bundle runs none, a control the owner's self-review may not weaken
+  ([ADR 0017](../adr/0017-sole-maintainer-interim.md), decision 6). It is a lab-only script,
+  [`tools/lab/cpu_source_probe.py`](../../tools/lab/cpu_source_probe.py), outside the bundle,
+  started once by the same extension-service procedure as the runtime probe (a lab/dev
+  experiment artifact, [governance 3.4](../governance.md#run-a-labdev-experiment)). It reports
+  `ctypes` import, `kern.cp_time` through `sysctlbyname`, `/sbin/sysctl -n kern.cp_time` as an
+  argument list (no shell, empty environment, 2 s timeout), and `os.getloadavg()`, each sampled
+  twice. Whether the daemon itself may run `/sbin/sysctl` (Spec 004 5.8.2) is for the security
+  reviewer.
   Phase 4 needs [Spec 004 section 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy)
   built, with its thresholds settable, and runs on that build's own release.
 - **Accounts.** The lab accounts of 2026-11-25 (`jw-ro`, `jw-op`, `jw-su`, Q-AUTH-01) for
@@ -74,7 +84,7 @@ Each row is a reason to stop and ask before the phase that carries it.
 
 | Phase | What | J-Wicket build | Settles |
 | --- | --- | --- | --- |
-| 0 | **Baseline and on-box sources.** 30 min with nobody signed in to J-Wicket and the generator off; then 30 min with the collector at 5 s; then 10 min at 1 s, to see the collector's own cost. Then the runtime probe of 2026-11-24, extended with `ctypes` in its module list and one `kern.cp_time` read each way (`sysctlbyname`, and `/sbin/sysctl -n kern.cp_time` as an argument list) plus `os.getloadavg()`, run by the same procedure | Installed, idle; the extended probe | Resting routing-engine CPU and mgd; the cost of one `get-route-engine-information` (the `rpc` fallback); which local sources work for an on-box process (Spec 004 5.8.2, Q-INST-05, open question 16) |
+| 0 | **Baseline and on-box sources.** 30 min with nobody signed in to J-Wicket and the generator off; then 30 min with the collector at 5 s; then 10 min at 1 s, to see the collector's own cost. Then the lab-only CPU-source probe ([`tools/lab/cpu_source_probe.py`](../../tools/lab/cpu_source_probe.py): `ctypes`, one `kern.cp_time` read each way, `sysctlbyname` and `/sbin/sysctl -n kern.cp_time` as an argument list, plus `os.getloadavg()`), run by the same procedure as the runtime probe of 2026-11-24 | Installed, idle; the lab-only CPU-source probe | Resting routing-engine CPU and mgd; the cost of one `get-route-engine-information` (the `rpc` fallback); which local sources work for an on-box process (Spec 004 5.8.2, Q-INST-05, open question 16) |
 | 1 | **Window semantics and the local figure.** With the collector at 1 s, run one 60 s burst of list pulls at the current table size, then stop. Record, side by side, the XML (`cpu-idle`, `cpu-idle1` to `-3`), the CLI text of `show chassis routing-engine`, and the CPU and load-average header of `show system processes extensive` (which reports the same kernel counters the local sampler reads, **inferred**) at the same moments | Installed, idle | What each window measures (Spec 004 open question 21); whether the local figure tracks the CLI's (B6); how far the load average lags a burst |
 | 2 | **Session-table sweep.** At 0, 1k, 2k, 5k, 6k, 10k and 20k sessions, hold each 10 min. At each size: one operator on Sessions at 5 s, unfiltered and then filtered to about 100 matches; then four operators (the default `max_sessions`) at once; then, at 10k and 20k only, single direct list pulls from the collector account (J-Wicket refuses them above 5,000) | Pre-release | Q-LOAD-02: summary and list cost per size; whether 5,000 stands; that 6k is refused before any list RPC (AC-004-02 on a device); the four-operator total that the per-session floors do not bound |
 | 3 | **Load without J-Wicket's lists.** Raise routing-engine busy in steps to about 50, 70 and 85 % (short window), holding each 5 min, using list pulls and configuration reads from the collector account only. Record summary-read latency from J-Wicket's gauge (`rows=none`) at each step | Pre-release | The latency signal P3: how summary latency moves with CPU; whether mgd saturates before the all-core figure says so |
