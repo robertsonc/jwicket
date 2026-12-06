@@ -215,6 +215,9 @@ class Injections:
     refuse_start: bool = False
     restart_loop: bool = False
     jet_status_syntax_error: bool = False
+    # JET status replies scripted in order, consumed one per status read (native or CLI fallback); an entry
+    # starting "RPCERROR:" is a refused read with that message. Empty: the device answers as modelled.
+    status_replies: List[str] = field(default_factory=list)
     stop_ignored: bool = False
     https_refused: bool = False
     lock_refused: bool = False
@@ -598,6 +601,11 @@ class FakeBox:
             if info is None or info.is_dir:
                 raise FakeErrors.RpcError(f"{args['filename']}: No such file or directory")
             return f"<rpc-reply><file-content>{escape(info.data.decode('utf-8', 'replace'))}</file-content></rpc-reply>"
+        if name in ("jet-application-status", "command") and self.inject.status_replies:
+            scripted = self.inject.status_replies.pop(0)
+            if scripted.startswith("RPCERROR:"):
+                raise FakeErrors.RpcError(scripted[len("RPCERROR:") :])
+            return scripted
         if name == "jet-application-status":
             if self.inject.jet_status_syntax_error:
                 raise FakeErrors.RpcError("syntax error")

@@ -1154,6 +1154,25 @@ class UninstallTests(unittest.TestCase):
         self.assertIn(plan.DAEMON_PATH, box.files)
         self.assertIn("exit 8, incomplete", harness.output)
 
+    def test_c13_an_unclear_status_read_keeps_the_files(self) -> None:
+        box, harness = f.installed_box()
+        box.inject.status_replies = ["RPCERROR:permission denied"] * 2
+        self.assertEqual(
+            harness.run(op_template.UNINSTALL_ANSWER, f.HOST), plan.EXIT_UNINSTALL_INCOMPLETE, harness.output
+        )
+        self.assertIn(plan.DAEMON_PATH, box.files)
+        self.assertIn("Could not tell whether J-Wicket still runs", harness.output)
+
+    def test_c13_a_process_back_at_the_second_read_keeps_the_files(self) -> None:
+        box, harness = f.installed_box()
+        exited = install_support.recorded_install_rpc("srx4100-25.2R1-S1.4-jet-status-exited-cli.xml")
+        running = install_support.recorded_install_rpc("srx4100-25.2R1-S1.4-jet-status.xml")
+        box.inject.status_replies = [exited, running]
+        self.assertEqual(
+            harness.run(op_template.UNINSTALL_ANSWER, f.HOST), plan.EXIT_UNINSTALL_INCOMPLETE, harness.output
+        )
+        self.assertIn(plan.DAEMON_PATH, box.files)
+
     def test_uninstall_cli_txt_ends_with_roots_rmdir(self) -> None:
         box, _ = f.installed_box()
         text = box.files[plan.UNINSTALL_CLI_PATH].data.decode("utf-8")

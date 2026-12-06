@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
 import fakes_junos as f
+import install_support
 from install_support import plan
 
 from jwicket_install import receipt, tunnel
@@ -836,6 +837,34 @@ class UninstallTests(Base):
         self.assertIn(plan.DAEMON_PATH, self.device.files)
         self.assertIn("extension-service-stop", self.device.names())
         self.assertIn("kill", console.text())
+
+    def test_c13_an_unclear_status_read_keeps_the_files(self) -> None:
+        # Before this fix any reply without a PID read as "gone", and the files were deleted.
+        self.device.inject.status_replies = ["RPCERROR:permission denied"] * 2
+        code, console = self.uninstall()
+        self.assertEqual(code, plan.EXIT_UNINSTALL_INCOMPLETE, console.text())
+        self.assertIn(plan.DAEMON_PATH, self.device.files)
+        self.assertIn("Could not tell whether J-Wicket still runs", console.text())
+
+    def test_c13_the_recorded_exit_reply_at_both_reads_removes_the_files(self) -> None:
+        exited = install_support.recorded_install_rpc("srx4100-25.2R1-S1.4-jet-status-exited-cli.xml")
+        self.device.daemon = None
+        self.device.inject.status_replies = [exited, exited]
+        code, console = self.uninstall()
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        self.assertNotIn(plan.DAEMON_PATH, self.device.files)
+        self.assertIn("C13 pass:", console.text())
+        self.assertIn("has already exited", console.text())
+
+    def test_c13_a_process_back_at_the_second_read_keeps_the_files(self) -> None:
+        # Junos respawned a stopped daemon within 3 s on the SRX4100 (2026-11-30 evidence).
+        exited = install_support.recorded_install_rpc("srx4100-25.2R1-S1.4-jet-status-exited-cli.xml")
+        running = install_support.recorded_install_rpc("srx4100-25.2R1-S1.4-jet-status.xml")
+        self.device.inject.status_replies = [exited, running]
+        code, console = self.uninstall()
+        self.assertEqual(code, plan.EXIT_UNINSTALL_INCOMPLETE, console.text())
+        self.assertIn(plan.DAEMON_PATH, self.device.files)
+        self.assertIn("still runs", console.text())
 
     def test_unknown_files_keep_the_directory(self) -> None:
         self.device.files[plan.STATE_DIR + "/notes.txt"] = f.FakeFile(b"mine", owner=f.USER, mode=0o600)

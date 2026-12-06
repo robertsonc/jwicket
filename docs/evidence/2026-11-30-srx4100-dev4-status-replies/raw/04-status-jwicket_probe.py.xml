@@ -1,0 +1,10 @@
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <xnm:error xmlns:xnm="http://xml.juniper.net/xnm/1.1/xnm">
+        
+        <source-daemon>extension-service</source-daemon>
+        <message>Application: 'jwicket_probe' has already exited</message>
+    </xnm:error>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>

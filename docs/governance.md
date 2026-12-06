@@ -297,6 +297,9 @@ reverted before G1 is logged.
 | [ADR 0017](adr/0017-sole-maintainer-interim.md) | Whether the interim's limits are enough | 2026-11-29 |
 | [ADR 0015](adr/0015-verified-installer-profiles.md), [Spec 006 section 7.12](specs/006-installation.md#712-adaptive-preflight) | The changed trust rules for installer profiles | 2026-11-26 |
 | [ADR 0016](adr/0016-reads-back-off-under-routing-engine-load.md) decision 6, [Spec 004 open question 15](specs/004-live-sessions-and-logs.md#12-open-questions) | The shared pressure level across login classes | 2026-11-29 |
+| The installer's status read falls back to the CLI command `show extension-service status jwicket.py` (PR 39, `transport.read_jet_status`) | Whether the CLI read needs the same RPC timeout as the native read; it runs without one today | 2026-12-06 |
+| C13 fails closed ([lab record](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)): uninstall deletes files only when two status reads 10 s apart both say no J-Wicket process | Whether the three "not running" replies are matched narrowly enough | 2026-12-06 |
+| The lab gate (host name, then `lab only`) was typed by Claude Code on the owner's instruction in chat, for four installer runs on the lab SRX4100 on 2026-12-06 | Whether a gate typed by an agent, on the owner's instruction, counts as the operator's confirmation | 2026-12-06 |
 | Every row of [2.5](#25-decisions-pending) and every open question that names the security reviewer | As each row says | Before 2026-11-29 |
 
 ## 3. Gates G0 to G5

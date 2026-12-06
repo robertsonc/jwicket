@@ -1,0 +1,5 @@
+Dec  6 13:27:02  LAB_HOSTNAME mgd[78056]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: jwicket uninstall lab-install)
+Dec  6 13:27:04  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 84567) terminate signal 15 sent
+Dec  6 13:27:04  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 84567) exited with status=0 Normal Exit
+Dec  6 13:27:05  LAB_HOSTNAME mgd[78056]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: jwicket uninstall confirmed)
+---(more 100%)---                                        

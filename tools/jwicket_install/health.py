@@ -211,29 +211,98 @@ def process_id(output: Optional[str]) -> Optional[int]:
     return int(match.group(1)) if match else None
 
 
-def process_id_from_reply(reply: state.ReplyInput) -> Optional[int]:
-    """Read the JET status XML (SRX4100 25.2R1-S1.4), or the legacy text output."""
-    if reply is None or isinstance(reply, state.RpcErrorReply):
-        return None
+RUNNING = "running"
+ABSENT = "absent"
+UNKNOWN = "unknown"
+
+_DAEMON_STEM = plan.DAEMON_FILE.rsplit(".", 1)[0]
+# Replies that mean "no J-Wicket process", and only these. Each is recorded or documented:
+# - "Application: 'jwicket' has already exited": the CLI fallback for a configured app that is not
+#   running, through PyEZ an <error> element (verified, SRX4100 25.2R1-S1.4, 2026-11-30 evidence);
+# - "invalid script name: jwicket.py": the same read for a name Junos does not know (verified there
+#   for a name with no file and no stanza; with the file present and the stanza removed, as at C13,
+#   the reply is recorded by the uninstall run of the same evidence);
+# - "No active extension-services": no app running at all (deploy-lab, Juniper's documentation).
+_EXITED_RE = re.compile(r"^Application: '([A-Za-z0-9_.-]{1,64})' has already exited$")
+_UNLISTED_RE = re.compile(r"^invalid script name: ([A-Za-z0-9_.-]{1,64})$")
+_NONE_ACTIVE_RE = re.compile(r"^(?:warning:\s*)?No active extension-services$", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class ProcessState:
+    """What a JET status read says about J-Wicket's process. ``unknown`` is never read as absent."""
+
+    kind: str
+    pid: Optional[int] = None
+    detail: str = ""
+
+
+_PYEZ_MESSAGE_RE = re.compile(r"\bmessage: (.*?)\)?$")
+
+
+def _absent_message(message: str) -> bool:
+    text = " ".join(message.split())
+    wrapped = _PYEZ_MESSAGE_RE.search(text) if text.startswith("RpcError(") else None
+    if wrapped:  # PyEZ's str(RpcError): "RpcError(severity: error, bad_element: x, message: <text>)"
+        text = wrapped.group(1).strip()
+    exited = _EXITED_RE.match(text)
+    if exited:
+        return exited.group(1) in (_DAEMON_STEM, plan.DAEMON_FILE)
+    unlisted = _UNLISTED_RE.match(text)
+    if unlisted:
+        return unlisted.group(1) == plan.DAEMON_FILE
+    return bool(_NONE_ACTIVE_RE.match(text))
+
+
+def process_state(reply: state.ReplyInput) -> ProcessState:
+    """Running with a PID, absent, or unknown, from the JET status reply (native RPC or CLI fallback)."""
+    if reply is None:
+        return ProcessState(UNKNOWN, detail="no reply")
+    if isinstance(reply, state.RpcErrorReply):
+        if _absent_message(reply.message):
+            return ProcessState(ABSENT, detail=plan.sanitize_display(reply.message, 120))
+        return ProcessState(UNKNOWN, detail=plan.sanitize_display(reply.message, 200))
     try:
         root = state.parse_xml(reply)
     except state.ReplyError:
-        return None
+        return ProcessState(UNKNOWN, detail="the reply does not parse")
     results = (
         [root] if state._local(root.tag) == "jet-script-results" else list(state._kids(root, "jet-script-results"))
     )
     if results:
         if len(results) != 1:
-            return None
+            return ProcessState(UNKNOWN, detail=f"{len(results)} applications listed")
         result = results[0]
         names = list(state._kids(result, "name"))
         pids = list(state._kids(result, "process-id"))
-        if len(names) != 1 or len(pids) != 1 or state._text(names[0]) not in ("jwicket", plan.DAEMON_FILE):
-            return None
+        if len(names) != 1 or len(pids) != 1 or state._text(names[0]) not in (_DAEMON_STEM, plan.DAEMON_FILE):
+            return ProcessState(UNKNOWN, detail="the listed application is not J-Wicket's, or has no single PID")
         pid = state._text(pids[0])
-        return int(pid) if pid and re.fullmatch(r"[1-9][0-9]{0,8}", pid) else None
+        if pid and re.fullmatch(r"[1-9][0-9]{0,8}", pid):
+            return ProcessState(RUNNING, pid=int(pid))
+        return ProcessState(UNKNOWN, detail="the process id is not a number")
+    errors = [root] if state._local(root.tag) == "error" else list(state._kids(root, "error"))
+    if errors:
+        messages = [state._text(state._kid(e, "message")) or "" for e in errors]
+        if len(messages) == 1 and _absent_message(messages[0]):
+            return ProcessState(ABSENT, detail=plan.sanitize_display(messages[0], 120))
+        return ProcessState(UNKNOWN, detail=plan.sanitize_display("; ".join(messages), 200))
     output = root if state._local(root.tag) == "output" else state._kid(root, "output")
-    return process_id(state._text(output))
+    text = state._text(output)
+    if text is None:
+        return ProcessState(UNKNOWN, detail="the reply has no status")
+    pid_found = process_id(text)
+    if pid_found is not None:
+        return ProcessState(RUNNING, pid=pid_found)
+    if _absent_message(text):
+        return ProcessState(ABSENT, detail=plan.sanitize_display(text, 120))
+    return ProcessState(UNKNOWN, detail=plan.sanitize_display(text, 200))
+
+
+def process_id_from_reply(reply: state.ReplyInput) -> Optional[int]:
+    """The PID when J-Wicket's process is listed (C7); None otherwise. C13 uses process_state()."""
+    found = process_state(reply)
+    return found.pid if found.kind == RUNNING else None
 
 
 def stable(first: Optional[int], second: Optional[int]) -> Result:

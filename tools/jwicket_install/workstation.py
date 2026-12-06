@@ -1476,6 +1476,9 @@ class Executor:
     def _status_pid(self) -> Optional[int]:
         return health.process_id_from_reply(transport.read_jet_status(self._read))
 
+    def _status_state(self) -> health.ProcessState:
+        return health.process_state(transport.read_jet_status(self._read))
+
     def _log_result(self, check: plan.Check, context: Dict[str, Any]) -> Result:
         data = (self._file_text(plan.LOG_PATH) or "").encode("utf-8")
         return health.start_line(data, int(context["offsets"].get(plan.LOG_PATH, 0)), check.expect, context["since"])
@@ -2105,27 +2108,45 @@ class Executor:
         self.say(render.units_to_text(units))
 
     def _process_gone(self, stage: Stage) -> int:
-        """C13 (9.5 step 6): no J-Wicket process before any file is deleted; one stop request, then exit 8."""
-        pid = self._status_pid()
-        if pid is None:
-            return plan.EXIT_OK
-        self.say(
-            f"J-Wicket process {pid} is still listed; asking Junos to stop it (same as "
-            f"'request extension-service stop {plan.DAEMON_FILE}'; its effect on a daemonized app is unknown)."
-        )
-        try:
-            self.nc.write("extension-service-stop", **{"application-name": plan.DAEMON_FILE})
-        except DeviceRefused as exc:
-            self.say(f"  the stop request was refused: {exc}")
-        self.clock.sleep(STOP_WAIT_S)
-        pid = self._status_pid()
-        if pid is None:
-            return plan.EXIT_OK
-        self.say(
-            f"J-Wicket process {pid} still runs, so its files are kept (exit 8, incomplete). Stop it by hand "
-            f"(deploy-lab step 9: in the shell, 'kill {pid}'), then run 'jwicket-install uninstall --apply' again "
-            "to remove the files."
-        )
+        """C13 (9.5 step 4): no J-Wicket process before any file is deleted, read twice STOP_WAIT_S apart.
+
+        Only a reply that says no process is listed counts as gone; a read that cannot tell keeps the
+        files (exit 8). A listed process gets one stop request first.
+        """
+        found = self._status_state()
+        if found.kind == health.RUNNING:
+            self.say(
+                f"J-Wicket process {found.pid} is still listed; asking Junos to stop it (same as "
+                f"'request extension-service stop {plan.DAEMON_FILE}')."
+            )
+            try:
+                self.nc.write("extension-service-stop", **{"application-name": plan.DAEMON_FILE})
+            except DeviceRefused as exc:
+                self.say(f"  the stop request was refused: {exc}")
+            self.clock.sleep(STOP_WAIT_S)
+            found = self._status_state()
+        if found.kind == health.ABSENT:
+            first = found.detail
+            self.clock.sleep(STOP_WAIT_S)
+            found = self._status_state()
+            if found.kind == health.ABSENT:
+                self.say(
+                    f"C13 pass: no J-Wicket process at two reads {STOP_WAIT_S} s apart (Junos said: {first!r}, "
+                    f"then {found.detail!r})"
+                )
+                return plan.EXIT_OK
+        if found.kind == health.RUNNING:
+            self.say(
+                f"J-Wicket process {found.pid} still runs, so its files are kept (exit 8, incomplete). Stop it by "
+                f"hand (deploy-lab step 9: in the shell, 'kill {found.pid}'), then run "
+                "'jwicket-install uninstall --apply' again to remove the files."
+            )
+        else:
+            self.say(
+                f"Could not tell whether J-Wicket still runs ({found.detail}), so its files are kept (exit 8, "
+                f"incomplete). Check 'show extension-service status {plan.DAEMON_FILE}', then run "
+                "'jwicket-install uninstall --apply' again to remove the files."
+            )
         return plan.EXIT_UNINSTALL_INCOMPLETE
 
     def _fetch_evidence(self, prior: plan.PriorState) -> None:

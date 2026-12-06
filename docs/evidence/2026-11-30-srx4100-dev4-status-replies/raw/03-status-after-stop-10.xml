@@ -1,0 +1,12 @@
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <jet-script-results>
+        
+        <name>jwicket</name>
+        <process-id>84567</process-id>
+        <stack-segment-size>16777216B</stack-segment-size>
+        <data-segment-size>34359738368B</data-segment-size>
+    </jet-script-results>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
