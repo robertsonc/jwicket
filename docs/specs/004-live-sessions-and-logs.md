@@ -31,7 +31,7 @@ the element names both show as **verified**. The parser reads `state` (the HA st
 | Query language and pushdown planner (`query.js`) | Implemented | `tests/js/query.test.mjs`: pass (2026-11-24) |
 | Log tokeniser, parser, decoder, self-read detection (`logparse.js`) | Implemented | `tests/js/logparse.test.mjs`: pass (2026-11-24) on 46 verbatim documentation lines and the development-server corpus |
 | Sessions view, Logs view, flow diagram, histogram, query bar widget | **Built and committed; exercised by hand on the development server** (AC-004-20 not signed off). The UI follow-up of 2026-11-25 built the states of section 8 marked "Built (fixtures)" | None yet: no browser acceptance check has been signed off |
-| Read pressure back-off (5.8): reads slow down, and the session list is refused with 429, when the routing engine is busy | **Accepted by the owner 2026-11-29 (D22), not built** (amendment of 2026-11-27, revised 2026-11-29: on-box CPU sample, 429 at `high`, Junos ceilings). Every threshold provisional until Q-LOAD-04 | None: AC-004-29 to AC-004-41 not met |
+| Read pressure back-off (5.8): reads slow down, and the session list is refused with 429, when the routing engine is busy | **Accepted by the owner 2026-11-29 (D22). Partly built:** the sampler and the level (5.8.1, 5.8.2) are in [`pressure.py`](../../src/jwicket/pressure.py), not yet consulted by any read (amendment of 2026-11-27, revised 2026-11-29: on-box CPU sample, 429 at `high`, Junos ceilings). Every threshold provisional until Q-LOAD-04 | None: AC-004-29 to AC-004-41 not met |
 | On a device | **Read once, not checked.** On a lab SRX4100 (Junos 25.2R1-S1.4) a super-user account read the session table and the `messages` file through J-Wicket; no reply was recorded and no criterion was checked. That build predates the 2026-11-25 changes in this spec, which have run on fixtures only. Before that, the spike called `get-flow-session-information` with `summary` on one vSRX as the daemon's account. Replies from a standalone vSRX, Junos 24.4R2-S3.5, are now recorded (filtered list, both summaries, `get-log` allowed and denied) and replayed through the parsers by [`test_recorded_vsrx.py`](../../tests/test_recorded_vsrx.py); no criterion was checked in a browser | [SRX4100 lab evidence](../evidence/2026-11-24-srx4100-lab/README.md), [vSRX lab evidence](../evidence/2026-11-26-vsrx-vlab/README.md#synthetic-policy-and-log-reply-capture), [spike report](../evidence/2026-11-23-vsrx-spike/docs/J-Wicket-spike-report-and-product-plan.md) |
 
 In parity-ledger terms the 26 rows this backend covers stay `specified` until AC-004-20 passes:
@@ -650,7 +650,10 @@ replies are already slow.
      the command. The output must be exactly five non-negative integers; anything else is a failed
      sample. Neither path is shown to work on a device yet: the on-box probe of 2026-11-24 did not
      test `ctypes`, and running `sysctl` from an on-box process is Q-INST-05. Q-LOAD-04 phase 0
-     checks both.
+     checks both. **Phase 0 (2026-12-06, owner-verified) found both work** on the SRX4100, and
+     that through `ctypes` the counters are 32 bits wide and wrap; the build differences them modulo
+     that width, and leaves the `sysctl` path out (no subprocess; governance review queue).
+     [Phase 0 record](../evidence/2026-12-06-srx4100-re-load-phase0/README.md).
   2. **`loadavg`**: `os.getloadavg()`, the one-minute load average, divided by `os.cpu_count()` and
      capped at 100 %. Python's standard library, no subprocess. It counts runnable processes, not
      busy time, so it serves as the sustained window only; there is no short window, and P2 and P5
