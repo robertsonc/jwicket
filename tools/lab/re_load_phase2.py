@@ -328,6 +328,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--step", type=float, default=150.0)
     ap.add_argument("--settle", type=float, default=60.0)
     ap.add_argument("--direct-pulls", action="store_true", help="allow the direct list pulls at 10k and 20k")
+    ap.add_argument("--no-four", action="store_true", help="skip the four-operator step")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args(argv)
     names = operator_names(args.operators)
@@ -468,7 +469,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     log.write({"kind": "start", "host": "LAB_MGMT_IP", "user": args.user, "sizes": sizes, "hold": args.hold,
                "step": args.step, "operators": names, "direct_pulls": args.direct_pulls,
-               "emulate": args.emulate})
+               "emulate": args.emulate, "no_four": args.no_four})
     watcher = threading.Thread(target=collect, name="collector", daemon=True)
     watcher.start()
     try:
@@ -495,7 +496,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 break
             operators_step(f"{size}:one", "", names[:1])
             operators_step(f"{size}:filtered", "?dport=9001", names[:1])
-            operators_step(f"{size}:four", "", names)
+            if not args.no_four:
+                operators_step(f"{size}:four", "", names)
             log.write({"kind": "count", "size": size, "valid": count()})
             if args.direct_pulls and size in BIG:
                 for k in range(MAX_PULLS):
