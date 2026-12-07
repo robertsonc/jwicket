@@ -306,6 +306,7 @@ reverted before G1 is logged.
 | C13 fails closed ([lab record](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)): uninstall deletes files only when two status reads 10 s apart both say no J-Wicket process | Whether the three "not running" replies are matched narrowly enough | 2026-12-06 |
 | The lab gate (host name, then `lab only`) was typed by Claude Code on the owner's instruction in chat, for four installer runs on the lab SRX4100 on 2026-12-06 and three on 2026-12-07 (Q-INST-06 steps 3 to 5) | Whether a gate typed by an agent, on the owner's instruction, counts as the operator's confirmation | 2026-12-06 |
 | Installer check C4 ends at once on a new `startup-refused.txt` ([Spec 006, 7.6](specs/006-installation.md#76-stages-and-checks)). After an install with the `netconf` backend, the summary prints example statements for sign-in accounts (UI-006-06) | C4: whether ending on the refusal file can fail a stage that would otherwise pass. It is gated on the stage's own delete before the commit, and J-Wicket never removes the file, so C6 would fail on it anyway. Accounts: whether the example classes (`read-only`, a `security-admin` class with `configure` and `security-control`, `super-user`) should be printed at all, or only `read-only` | 2026-12-07 |
+| The lab tool [`tools/lab/signin_matrix.py`](../tools/lab/signin_matrix.py) reads lab passwords from a mode-0600 env file and sends them only to a J-Wicket whose certificate matches a pinned SHA-256; its record holds no names, passwords, cookies or tokens. In the [sign-in matrix run](evidence/2026-12-07-srx4100-signin-matrix/README.md#findings), the log-sources read and a log read refused from the cached sources failure wrote no audit line, as [Spec 004, 5.6](specs/004-live-sessions-and-logs.md) allows | Whether the tool's handling of lab passwords is acceptable. Whether a refusal answered without a device read, and the log-sources configuration read, should be audited | 2026-12-07 |
 | Every row of [2.5](#25-decisions-pending) and every open question that names the security reviewer | As each row says | Before 2026-11-29 |
 
 ## 3. Gates G0 to G5
@@ -522,9 +523,9 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 | [Q-RT-03](#q-rt-03-sibling-module-imports) | Sibling-module imports | G1 | **Works** on SRX4100 25.2R1-S1.4 (`/var/db/scripts/jet` is first on `sys.path`) |
 | [Q-RT-04](#q-rt-04-survives-reboot) | Survives reboot | G2 (proposed) | Not run |
 | [Q-RT-05](#q-rt-05-survives-a-junos-upgrade) | Survives a Junos upgrade | G5 | Not run |
-| [Q-AUTH-01](#q-auth-01-per-operator-netconf-to-loopback) | Per-operator NETCONF to loopback | G1 | **Met except the SSH-key case** on SRX4100 25.2R1-S1.4 (read-only, operator and super-user accounts; RPCs attributed to the operator; sign-out, replacement and cap checked); **partial** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): loopback NETCONF on TCP 830 did not answer, and a pinned sign-in to an interface address, outside this test's loopback method, was observed ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
+| [Q-AUTH-01](#q-auth-01-per-operator-netconf-to-loopback) | Per-operator NETCONF to loopback | G1 | **Met except the SSH-key case** on SRX4100 25.2R1-S1.4 (read-only, operator and super-user accounts; RPCs attributed to the operator; sign-out, replacement and cap checked); attribution repeated on dev4 over TLS with read-only, custom and super-user password accounts, owner-verified ([2026-12-07](evidence/2026-12-07-srx4100-signin-matrix/README.md)); **partial** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): loopback NETCONF on TCP 830 did not answer, and a pinned sign-in to an interface address, outside this test's loopback method, was observed ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-AUTH-02](#q-auth-02-radius-and-tacacs-template-users) | RADIUS and TACACS+ template users | G1 | Not run |
-| [Q-AUTH-03](#q-auth-03-least-privilege) | Least privilege | G1 | **Partial, not certified.** Predefined-class observations and a [dev3 restricted-class trial](evidence/2026-11-26-srx4100-dev3/README.md) on SRX4100 25.2R1-S1.4; **partial, not certified,** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): restricted-class log denial, sign-out and attribution observed ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
+| [Q-AUTH-03](#q-auth-03-least-privilege) | Least privilege | G1 | **Partial, not certified.** Predefined-class observations, a [dev3 restricted-class trial](evidence/2026-11-26-srx4100-dev3/README.md) and an owner-verified [dev4 three-class sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md) on SRX4100 25.2R1-S1.4; **partial, not certified,** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): restricted-class log denial, sign-out and attribution observed ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-AUTH-04](#q-auth-04-junos-lockout-and-j-wickets-throttle) | Junos lockout and J-Wicket's throttle | G2 (proposed) | Not run |
 | [Q-TLS-01](#q-tls-01-on-box-tls) | On-box TLS | G1 | **Met except a provisioning path** on SRX4100 25.2R1-S1.4 (1.2 and 1.3 served, 1.0 and 1.1 refused, `__Host-` Secure cookie, HSTS, bad key mode refused); **partial** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): certificate-verified HTTPS to an internal lab client on fxp0 observed, the method's checks not run ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-NET-01](#q-net-01-reachability-through-fxp0-and-a-revenue-zone) | Reachability through fxp0 and a revenue zone | G2 (proposed) | **fxp0 part met** on SRX4100 25.2R1-S1.4 (TLS, through `mgmt_junos`); **vSRX part spike-equivalent partial** (`wicket_spike.py`: clear text, one port checked); vSRX part also **partial** on 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): TLS on the fxp0 address reached from an internal lab client, outside the method's hardware set-up ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20); revenue zone on hardware not run |
@@ -738,6 +739,12 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   timeout observed on the device. Evidence: [SRX4100 lab record](evidence/2026-11-24-srx4100-lab/README.md). The spike's reads ran as the daemon's
   account (`jcluser`, class `j-super-user`) through a no-argument local `Device()` session; that is
   not this test.
+- **Status, dev4 over TLS (7 December 2026):** owner-verified ([ADR 0017](adr/0017-sole-maintainer-interim.md)),
+  not certified. Password accounts in the `read-only` class, a custom class and `super-user` each
+  signed in to `v0.1.0.dev4` over TLS, read and signed out. `sshd` accepted each password from
+  `127.0.0.1`; the device logged every RPC and the `close-session` under that account and class, and
+  J-Wicket's own account ran nothing; each old cookie was refused (401). Still not run: the SSH-key
+  case and the idle timeout. Evidence: [sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md).
 - **Status, vSRX 24.4R2-S3.5, proof build (26 November 2026):** **partial**, counted toward the
   vSRX status by owner decision D20 (2026-11-26), and largely outside this test's method, which
   signs in to loopback. It is the proof build: uncommitted, lab-only, derived from dev3, not
@@ -767,7 +774,12 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Pass:** each user's J-Wicket reads equal their CLI reads; regexps behave over NETCONF as on the
   CLI, or the difference is recorded; the fallback behaves as documented.
 - **Platforms:** lab vSRX on each release.
-- **Status:** not run.
+- **Configuration map and test plan:** [remote authentication and RBAC](test-plans/remote-auth-rbac.md)
+  (draft, 2026-12-07). It adds directory users through a RADIUS or TACACS+ server, since
+  `authentication-order` on the lab SRX4100 (25.2R1-S1.4) offers no LDAP or LDAPS option, plus
+  multi-factor, accounting volume and directory lockout.
+- **Status:** not run. On the roadmap after the next three deliverables ([section 8](#8-what-ships-next));
+  no lab RADIUS or TACACS+ server has been chosen (owner, 2026-12-07).
 
 #### Q-AUTH-03 Least privilege
 
@@ -798,6 +810,14 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   (AC-004-06). These are **partial, uncertified observations**. The complete custom-class
   and CLI comparison, raw replies, regexp-limited classes, and both scope-bound classes
   remain open.
+  The [dev4 sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md) on 7 December (owner-verified, not certified) added:
+  - `read-only`: device facts, health and the session summary and list read `ok`; configuration,
+    clock, management, log sources and `messages` showed `denied`, and Junos logged a denial for
+    each configuration hierarchy asked for.
+  - A custom class with `configure security-control view view-configuration`: everything `ok`
+    except the `messages` contents (`denied`). The permission `get-log` needs is not determined.
+  - `super-user`: everything `ok`.
+  No raw replies were captured, so omit-or-refuse is not settled by this run.
 - **Status, vSRX 24.4R2-S3.5, proof build (26 November 2026):** **partial, not certified**,
   counted toward the vSRX status by owner decision D20 (2026-11-26). It is the proof build:
   uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; the lab record
@@ -1626,6 +1646,31 @@ flowchart TB
 `P4` rows (later, or maybe) have no roadmap phase. A `P4` row can be `planned` once its shape is
 known; work on it starts only when the owner raises its priority.
 
+**Ideas, not on the roadmap.** Recorded so they are not lost. None is planned, and none starts
+until the owner raises it.
+
+- **Hosted J-Wicket over outbound SSH** (owner, 2026-12-06). J-Wicket runs as a hosted service
+  (for example `jwicket.harnessed.cloud`). Each SRX opens the connection itself with a second
+  `system services outbound-ssh client` stanza (`services netconf`), alongside any Security
+  Director Cloud client, and the service runs NETCONF over that socket (PyEZ
+  `Device(sock_fd=...)`, **unverified**). That removes the on-box limits (ADR 0001: Python 3.7,
+  no dependencies, no subprocess) and the install, and one service can serve many devices. It
+  would need an ADR superseding ADR 0001 and changes to ADRs 0002, 0003, 0005 and 0007. Open
+  questions:
+  1. Sign-in: one outbound connection signs in as one Junos account, so per-operator Junos sign-in
+     (ADR 0002) falls. The service would need its own sign-in, and its own record of who did what
+     carried into commit comments (ADR 0005).
+  2. Concurrency: whether one outbound connection carries more than one NETCONF channel.
+  3. Credential custody: the service holds a key that can commit to customers' firewalls. That
+     calls for a read-only class for reads, a vault or HSM, host-key pinning from the
+     connection header, and a per-device secret.
+  4. Device egress from the management instance to the service.
+  5. Positioning next to Security Director Cloud and Mist (ADR 0009).
+
+  Routing-engine cost does not change: a read costs the device the same whoever sends it
+  ([phase 1](evidence/2026-12-06-srx4100-re-load-phase1/README.md)). First step, if raised: a lab
+  spike with a desk-host listener and one outbound-ssh stanza under `commit confirmed`.
+
 The spike report's five phases map onto these: its phase 1 is phase 1, its "See everything" is
 phase 2, its "Change safely" is phase 4, and its "Operate and set up" is phase 5. The preview-only
 builder (phase 3) and production (phase 6) are new, and the hardware gate moved to G2
@@ -1644,8 +1689,9 @@ Three deliverables, in order. Each is read-only. None asks anyone to change a pr
 Not in the next three: any write path, building Spec 003, and non-loopback listeners on hardware. Spec 003's
 review, the expansion of the parity ledger and [Spec 005](specs/005-explain-junos-in-place.md),
 explaining Junos in place (read-only, [ADR 0010](adr/0010-usable-without-knowing-junos.md)),
-continue in parallel, as documents. After these three: SRX300-class hardware (Q-HW-01) and a
-second and third release for Q-REL-01.
+continue in parallel, as documents. After these three: SRX300-class hardware (Q-HW-01), a
+second and third release for Q-REL-01, and remote authentication and RBAC (Q-AUTH-02, a G1 test),
+which waits until a lab RADIUS or TACACS+ server is chosen ([plan](test-plans/remote-auth-rbac.md)).
 
 ## 9. Risk register
 

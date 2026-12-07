@@ -1,0 +1,92 @@
+Dec  7 14:29:48  LAB_HOSTNAME mgd[9546]: UI_CMDLINE_READ_LINE: User 'root', command 'show configuration system login | display set | match "user (ACCOUNT_RO|ACCOUNT_RW|ACCOUNT_ROOT) class|class CLASS_RW permissions" '
+Dec  7 14:30:46  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'show system login user ACCOUNT_RO | display set | no-more '
+Dec  7 14:30:46  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'show system login user ACCOUNT_RW | display set | no-more '
+Dec  7 14:30:46  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'show system login user ACCOUNT_ROOT | display set | no-more '
+Dec  7 14:30:46  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'set system login user ACCOUNT_RO class read-only '
+Dec  7 14:30:46  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'set system login user ACCOUNT_RO authentication encrypted-password /* SECRET-DATA */ '
+Dec  7 14:30:46  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'set system login user ACCOUNT_RW class CLASS_RW '
+Dec  7 14:30:46  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'set system login user ACCOUNT_RW authentication encrypted-password /* SECRET-DATA */ '
+Dec  7 14:30:47  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'set system login user ACCOUNT_ROOT class super-user '
+Dec  7 14:30:47  LAB_HOSTNAME mgd[10186]: UI_CMDLINE_READ_LINE: User 'root', command 'set system login user ACCOUNT_ROOT authentication encrypted-password /* SECRET-DATA */ '
+Dec  7 14:30:52  LAB_HOSTNAME mgd[10859]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RO' assigned to class 'j-read-only'
+Dec  7 14:30:52  LAB_HOSTNAME mgd[10859]: UI_LOGIN_EVENT: User 'ACCOUNT_RO' login, class 'j-read-only' [10859], ssh-connection 'LAB_SERVER_IP 42198 LAB_MGMT_IP 22', client-mode 'cli'
+Dec  7 14:30:52  LAB_HOSTNAME mgd[10859]: UI_CMDLINE_READ_LINE: User 'ACCOUNT_RO', command 'show version | match Model '
+Dec  7 14:30:53  LAB_HOSTNAME mgd[10859]: UI_LOGOUT_EVENT: User 'ACCOUNT_RO' logout
+Dec  7 14:30:53  LAB_HOSTNAME mgd[11026]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RW' assigned to class 'j-CLASS_RW'
+Dec  7 14:30:53  LAB_HOSTNAME mgd[11026]: UI_LOGIN_EVENT: User 'ACCOUNT_RW' login, class 'j-CLASS_RW' [11026], ssh-connection 'LAB_SERVER_IP 42208 LAB_MGMT_IP 22', client-mode 'cli'
+Dec  7 14:30:53  LAB_HOSTNAME mgd[11026]: UI_CMDLINE_READ_LINE: User 'ACCOUNT_RW', command 'show version | match Model '
+Dec  7 14:30:54  LAB_HOSTNAME mgd[11026]: UI_LOGOUT_EVENT: User 'ACCOUNT_RW' logout
+Dec  7 14:30:54  LAB_HOSTNAME mgd[11192]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_ROOT' assigned to class 'j-super-user'
+Dec  7 14:30:54  LAB_HOSTNAME mgd[11192]: UI_LOGIN_EVENT: User 'ACCOUNT_ROOT' login, class 'j-super-user' [11192], ssh-connection 'LAB_SERVER_IP 42222 LAB_MGMT_IP 22', client-mode 'cli'
+Dec  7 14:30:54  LAB_HOSTNAME mgd[11192]: UI_CMDLINE_READ_LINE: User 'ACCOUNT_ROOT', command 'show version | match Model '
+Dec  7 14:30:55  LAB_HOSTNAME mgd[11192]: UI_LOGOUT_EVENT: User 'ACCOUNT_ROOT' logout
+Dec  7 14:56:26  LAB_HOSTNAME mgd[24068]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RO' assigned to class 'j-read-only'
+Dec  7 14:56:26  LAB_HOSTNAME mgd[24068]: UI_LOGIN_EVENT: User 'ACCOUNT_RO' login, class 'j-read-only' [24068], ssh-connection '127.0.0.1 49920 127.0.0.1 830', client-mode 'cli'
+Dec  7 14:56:26  LAB_HOSTNAME mgd[24068]: UI_CMDLINE_READ_LINE: User 'ACCOUNT_RO', command 'xml-mode netconf need-trailer '
+Dec  7 14:56:26  LAB_HOSTNAME mgd[24068]: UI_LOGOUT_EVENT: User 'ACCOUNT_RO' logout
+Dec  7 14:56:27  LAB_HOSTNAME mgd[24067]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RO' assigned to class 'j-read-only'
+Dec  7 14:56:27  LAB_HOSTNAME mgd[24067]: UI_LOGIN_EVENT: User 'ACCOUNT_RO' login, class 'j-read-only' [24067], ssh-connection '127.0.0.1 49920 127.0.0.1 830', client-mode 'netconf'
+Dec  7 14:56:30  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-software-information'
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'applications' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'logical-systems' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'applications' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'tenants' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'applications' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'system' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'services' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'services' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'chassis' is denied
+Dec  7 14:56:31  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-chassis-cluster-status'
+Dec  7 14:56:34  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-route-engine-information'
+Dec  7 14:56:34  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-performance-summary-information'
+Dec  7 14:56:37  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information level=summary'
+Dec  7 14:56:41  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp level=summary'
+Dec  7 14:56:41  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp'
+Dec  7 14:56:44  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-software-information'
+Dec  7 14:56:45  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 14:56:45  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'system' is denied
+Dec  7 14:56:45  LAB_HOSTNAME mgd[24067]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec  7 14:56:48  LAB_HOSTNAME mgd[24067]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'close-session'
+Dec  7 14:56:48  LAB_HOSTNAME mgd[24067]: UI_LOGOUT_EVENT: User 'ACCOUNT_RO' logout
+Dec  7 14:56:52  LAB_HOSTNAME mgd[24579]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RW' assigned to class 'j-CLASS_RW'
+Dec  7 14:56:52  LAB_HOSTNAME mgd[24579]: UI_LOGIN_EVENT: User 'ACCOUNT_RW' login, class 'j-CLASS_RW' [24579], ssh-connection '127.0.0.1 65259 127.0.0.1 830', client-mode 'cli'
+Dec  7 14:56:52  LAB_HOSTNAME mgd[24579]: UI_CMDLINE_READ_LINE: User 'ACCOUNT_RW', command 'xml-mode netconf need-trailer '
+Dec  7 14:56:52  LAB_HOSTNAME mgd[24579]: UI_LOGOUT_EVENT: User 'ACCOUNT_RW' logout
+Dec  7 14:56:53  LAB_HOSTNAME mgd[24578]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RW' assigned to class 'j-CLASS_RW'
+Dec  7 14:56:53  LAB_HOSTNAME mgd[24578]: UI_LOGIN_EVENT: User 'ACCOUNT_RW' login, class 'j-CLASS_RW' [24578], ssh-connection '127.0.0.1 65259 127.0.0.1 830', client-mode 'netconf'
+Dec  7 14:56:56  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-software-information'
+Dec  7 14:56:57  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 14:56:57  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-chassis-cluster-status'
+Dec  7 14:57:00  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-route-engine-information'
+Dec  7 14:57:00  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-performance-summary-information'
+Dec  7 14:57:03  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-flow-session-information level=summary'
+Dec  7 14:57:07  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp level=summary'
+Dec  7 14:57:07  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp'
+Dec  7 14:57:11  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-software-information'
+Dec  7 14:57:11  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 14:57:14  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'get-log filename=messages'
+Dec  7 14:57:15  LAB_HOSTNAME mgd[24578]: UI_NETCONF_CMD: User 'ACCOUNT_RW' used NETCONF client to run command 'close-session'
+Dec  7 14:57:15  LAB_HOSTNAME mgd[24578]: UI_LOGOUT_EVENT: User 'ACCOUNT_RW' logout
+Dec  7 14:57:19  LAB_HOSTNAME mgd[25118]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_ROOT' assigned to class 'j-super-user'
+Dec  7 14:57:19  LAB_HOSTNAME mgd[25118]: UI_LOGIN_EVENT: User 'ACCOUNT_ROOT' login, class 'j-super-user' [25118], ssh-connection '127.0.0.1 58258 127.0.0.1 830', client-mode 'cli'
+Dec  7 14:57:19  LAB_HOSTNAME mgd[25118]: UI_CMDLINE_READ_LINE: User 'ACCOUNT_ROOT', command 'xml-mode netconf need-trailer '
+Dec  7 14:57:19  LAB_HOSTNAME mgd[25118]: UI_LOGOUT_EVENT: User 'ACCOUNT_ROOT' logout
+Dec  7 14:57:19  LAB_HOSTNAME mgd[25117]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_ROOT' assigned to class 'j-super-user'
+Dec  7 14:57:19  LAB_HOSTNAME mgd[25117]: UI_LOGIN_EVENT: User 'ACCOUNT_ROOT' login, class 'j-super-user' [25117], ssh-connection '127.0.0.1 58258 127.0.0.1 830', client-mode 'netconf'
+Dec  7 14:57:22  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-software-information'
+Dec  7 14:57:23  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 14:57:23  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-chassis-cluster-status'
+Dec  7 14:57:26  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-route-engine-information'
+Dec  7 14:57:26  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-performance-summary-information'
+Dec  7 14:57:30  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-flow-session-information level=summary'
+Dec  7 14:57:33  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp level=summary'
+Dec  7 14:57:34  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp'
+Dec  7 14:57:37  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-software-information'
+Dec  7 14:57:38  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 14:57:41  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'get-log filename=messages'
+Dec  7 14:57:41  LAB_HOSTNAME mgd[25117]: UI_NETCONF_CMD: User 'ACCOUNT_ROOT' used NETCONF client to run command 'close-session'
+Dec  7 14:57:41  LAB_HOSTNAME mgd[25117]: UI_LOGOUT_EVENT: User 'ACCOUNT_ROOT' logout
