@@ -1,0 +1,31 @@
+Step 6: TCP 9443 to the SRX from the lab server's containers in zones inet-sim-1 and inet-sim-2, and from the desk on the management network. Connection attempts only, no device change. Run from the desk over SSH to the lab server, 2026-12-07 after step 5.
+Per container: its address and default gateway (the SRX), 2 pings to the gateway, then 'nc -z -w 4' to gateway:9443, LAB_MGMT_IP:9443 and gateway:22.
+
+=== srxload-gen 198.51.100.100/25 gw=198.51.100.1
+2 packets transmitted, 0 received, 100% packet loss, time 1053ms
+tcp 198.51.100.1:9443: closed/no-answer
+tcp LAB_MGMT_IP:9443: closed/no-answer
+tcp 198.51.100.1:22: closed/no-answer
+=== srxload-sink 198.51.100.200/25 gw=198.51.100.129
+2 packets transmitted, 0 received, 100% packet loss, time 1048ms
+tcp 198.51.100.129:9443: closed/no-answer
+tcp LAB_MGMT_IP:9443: closed/no-answer
+tcp 198.51.100.129:22: closed/no-answer
+desk -> LAB_MGMT_IP:9443 200
+
+Layer 2 to the gateway ('arping -c 2 -w 3', then 'ip neigh show'):
+=== srxload-gen
+Sent 2 probes (1 broadcast(s))
+Received 2 response(s)
+198.51.100.1 dev eth0 lladdr SRX_MAC REACHABLE
+=== srxload-sink
+Sent 2 probes (1 broadcast(s))
+Received 2 response(s)
+198.51.100.129 dev eth0 lladdr SRX_MAC REACHABLE
+
+The zones' host-inbound settings ('show configuration security zones | display set | match "inet-sim-[12] " | match "host-inbound|interfaces"'):
+set security zones security-zone inet-sim-1 host-inbound-traffic system-services dhcpv6
+set security zones security-zone inet-sim-1 host-inbound-traffic system-services dhcp
+set security zones security-zone inet-sim-1 interfaces ae0.1985
+set security zones security-zone inet-sim-2 host-inbound-traffic system-services dhcp
+set security zones security-zone inet-sim-2 interfaces ae0.1986

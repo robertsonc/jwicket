@@ -1,6 +1,6 @@
 # SRX4100 installer runs toward Q-INST-06 (re-run, failure and revert, uninstall, port check)
 
-**Status: plan, awaiting the owner's go for the device steps.** These are the steps of [Q-INST-06](../governance.md#q-inst-06-end-to-end-per-method) that the lab SRX4100 can cover today with the workstation installer (M1) and no new accounts. They follow the [dev4 install and uninstall runs](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md) of 2026-12-06. Results will be owner-verified ([ADR 0017](../adr/0017-sole-maintainer-interim.md)), never certified.
+**Status: run on 2026-12-07 with the owner's go; every step ended as expected. Record: [evidence/2026-12-07-srx4100-installer-q-inst-06](../evidence/2026-12-07-srx4100-installer-q-inst-06/README.md).** The plan below is as approved. These are the steps of [Q-INST-06](../governance.md#q-inst-06-end-to-end-per-method) that the lab SRX4100 can cover today with the workstation installer (M1) and no new accounts. They follow the [dev4 install and uninstall runs](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md) of 2026-12-06. Results will be owner-verified ([ADR 0017](../adr/0017-sole-maintainer-interim.md)), never certified.
 
 ## Scope
 

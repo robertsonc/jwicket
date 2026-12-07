@@ -350,7 +350,7 @@ except three defaults the owner accepted on 2026-11-25 (ADR 0011, decision 4): T
 address by default, root's one-time step for `/var/db/jwicket` printed and checked, never run by an
 installer, and lab hardware only with `--lab-hardware` and a typed `lab only`. They are built
 against fakes. Only the workstation installer (M1) has run on a device: dev4 installed and uninstalled twice on one
-lab SRX4100 on 2026-12-06, owner-verified and not certified ([record](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)). Every device step is unverified until Q-INST-06
+lab SRX4100 on 2026-12-06, then re-run, failed an induced health check and reverted, and uninstalled and reinstalled on 2026-12-07, owner-verified and not certified ([2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md), [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). Every device step is unverified until Q-INST-06
 ([4.12](#412-proposed-additions)). The owner decided the lab gate lifts when G1 passes; that does not
 make J-Wicket installable on a production SRX, which stays out until G5. What the lab gate becomes
 between G1 and G5 is D13. CI pre-releases are lab-only and unsupported. `v0.1.0.dev2` to `v0.1.0.dev4` are published as
@@ -1455,7 +1455,10 @@ installer's transcript, so that installer faults cannot mix with runtime results
   by the lab owner.
 - **Platforms:** lab vSRX 24.4; lab hardware only with `--lab-hardware` and the lab owner's
   approval, since the hardware procedure (D12) is not written.
-- **Status:** proposed (D10); not run. Needs a lab owner (D2) and a decision on D15.
+- **Status:** proposed (D10); not run. Needs a lab owner (D2) and a decision on D15. Owner-verified
+  lab evidence toward it, M1 on one SRX4100 only: [2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)
+  (install and uninstall) and [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)
+  (re-run, induced failure and revert, uninstall, reinstall, port 9443 from the data plane).
 
 **Proposed site wizard tests (Spec 007).** [Spec 007](specs/007-site-setup-wizard.md#15-qualification-needed)
 marks which of its Junos facts are verified from documentation and YANG only, and names the test that

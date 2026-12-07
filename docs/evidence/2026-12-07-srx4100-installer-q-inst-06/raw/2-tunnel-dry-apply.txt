@@ -1,0 +1,51 @@
+Step 2: tunnel access dry run, no --apply. Gate answers typed by the agent on the owner's instruction in chat (2026-12-07: "Yes").
+spawn env PYTHONPATH=tools SCRATCH/instvenv2/bin/python -m jwicket_install install --release v0.1.0.dev4 --host LAB_MGMT_IP --user jwicket --identity-file ~/.ssh/jwicket-lab-srx --access tunnel --lab-hardware --ack-managed
+This installer has not yet run on any device. Every device step is unverified until lab test Q-INST-06 is certified.
+Downloading https://github.com/robertsonc/jwicket/releases/download/v0.1.0.dev4/jwicket.py and its SHA256SUMS.
+Provenance P-A: passed (gh release verify-asset v0.1.0.dev4)
+Bundle 0.1.0.dev4, SHA-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e, payload 96503930ac5041e36cf7670ee24b5a266af03454b4cdd78d9cb7abadd090f182.
+Host key SHA256:xpfD0CMrAB/QGHSFVdPHH+XgvHJ+UAMmq9w645ympwY (ssh-ed25519) verified on port(s) 22.
+Device: model srx4100, release 25.2R1-S1.4, serial SERIAL
+
+LAB ONLY. 'set system scripts language python3' is already set on this device; this install relies on it. It lets any unsigned Python script owned by a super-user-class account run on this device's routing engine, not only J-Wicket: a change to the device's security posture that someone made before. J-Wicket is not qualified for production (gate G1 has not passed). Continue only on a disposable lab device you are allowed to change.
+With --access tunnel, J-Wicket listens on 127.0.0.1 only and is reached through 'ssh -L', which needs SSH TCP forwarding on the device. On a lab SRX4100 running Junos 25.2R1-S1.4 the tunnel was refused ('administratively prohibited') and 'set system services ssh tcp-forwarding' is a syntax error there (verified, docs/evidence/2026-11-24-srx4100-lab). The SRX configuration schema at 23.2R1 marks tcp-forwarding deprecated and names 'set system services ssh allow-tcp-forwarding'; that statement was not tried (unverified, Q-NET-03). Health check C8 is not available with this mode. --access tls is the alternative.
+--lab-hardware: this device is not a vSRX ('show version' reports its model). J-Wicket has run on one lab SRX4100 by hand (docs/deploy-lab.md); this installer has run on no hardware, and the hardware procedure of governance decision D12 is not written: the lab owner decides. The production signs below are what a production firewall would show. After the host name, the installer asks you to type 'lab only'.
+Outbound-SSH clients are configured ('show configuration system services outbound-ssh'), so a central manager probably manages this device. This change is made on the box, out of band to the manager, which may report it or overwrite it.
+J-Wicket reads its settings, TLS key and certificate only when it starts, and this run commits no runtime change: a running J-Wicket keeps the old ones (and serves the old certificate) until it restarts. Restart it in the shell with 'kill <pid>' ('show extension-service status jwicket.py' shows the pid; after SIGTERM it restarted by itself on SRX4100, verified, docs/evidence/2026-11-24-srx4100-lab), then run 'jwicket-install status'. Until then the read checks after this run fail C8.
+
+Shown, not judged (a production device would show these):
+  model: srx4100
+  release: 25.2R1-S1.4
+  serial: SERIAL
+  active flow sessions: 50
+  outbound-ssh clients: 1
+  outbound-ssh client: EMS-srx.sdcloud.juniperclouds.net
+  distinct committers in history: 3
+  committers: ADMIN_A, jwicket, root
+  last commit: 2026-12-07 13:51:13 CST
+
+Refusals:
+  R-MODEL (overridden by --lab-hardware): This installer changes vSRX lab devices unless told otherwise. This device does not report a vSRX product model ('show version'), or it did not answer 'show chassis cluster status' the way an SRX does. --lab-hardware continues on a physical SRX that carries only lab traffic: after the host name you then type 'lab only', recorded. It never applies to a device that is not an SRX or did not answer as one.
+    model: srx4100, a physical SRX
+  R-MANAGED (overridden by --ack-managed): Outbound-SSH clients are configured ('show configuration system services outbound-ssh'), so a central manager probably manages this device, and a change made on the box is out of band to it. --ack-managed continues (recorded).
+    outbound-ssh clients: 1
+
+The plan's change (patch form, from the committed configuration):
+
+
+Files:
+  keep     /var/db/jwicket mode 0700
+  keep     /var/db/scripts/jet/jwicket.py mode 0644 sha256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+  keep     /var/db/scripts/jet/jwicket_selftest.py mode 0644 sha256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+  keep     /var/db/scripts/jet/jwicket_probe.py mode 0644 sha256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+  backup   /var/db/jwicket/jwicket.ini.prev mode 0600 sha256 0ea33eb60e6d1f8034b8b6c8ec8e29a08afc028322d765e273e5d5430cff8674 from /var/db/jwicket/jwicket.ini
+  write    /var/db/jwicket/jwicket.ini mode 0600 sha256 3554c5565deec60863844ca6ed608cf505b9c50138904f797c3a6200641ef914 from workstation
+
+Already present and kept (never removed by this tool):
+  set system scripts language python3
+  set system services netconf ssh
+
+Blast radius: posture: language python3 already set; listener: 127.0.0.1:8443 only, through an SSH tunnel; NETCONF: netconf ssh already set or not needed; account: J-Wicket will run with the rights of jwicket, a super-user-class account that can commit configuration ('username jwicket' under 'system extensions extension-service application file jwicket.py'). A compromise of J-Wicket is a compromise of this device.
+Confirm windows: none (nothing to commit)
+Dry run: nothing was written. Run again with --apply to install.
+installer exit=0

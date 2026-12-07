@@ -1,0 +1,47 @@
+desk UTC 2026-12-07T19:20:38Z
+### show system commit | no-more
+0   2026-12-07 13:53:47 CST by jwicket via netconf
+    jwicket uninstall confirmed
+1   2026-12-07 13:53:45 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket uninstall lab-install
+2   2026-12-07 13:51:13 CST by root via cli
+    Confirm J-Wicket lab operator keys from LAB_SERVER_IP
+3   2026-12-07 13:50:51 CST by root via cli commit confirmed, rollback in 5mins
+    Add key-only J-Wicket lab operators
+4   2026-12-07 12:48:33 CST by jwicket via cli
+    lab Q-LOAD-04 B1 at 500: remove load rig policy and addresses confirmed
+5   2026-12-07 12:48:17 CST by jwicket via cli commit confirmed, rollback in 5mins
+### show configuration system extensions | display set | no-more
+set system extensions extension-service application
+### show configuration system scripts | display set | no-more
+set system scripts language python3
+### show configuration system services | display set | match "netconf|extension-service" | no-more
+set system services netconf ssh rate-limit 32
+set system services netconf rfc-compliant
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net services netconf
+### file list detail /var/db/scripts/jet/
+
+/var/db/scripts/jet/:
+total blocks: 24
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 4
+### file list detail /var/db/jwicket/
+
+/var/db/jwicket/:
+total blocks: 16
+total files: 0
+### show system alarms
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 13:54:06 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 13:54:06 CST  Minor  License for feature IDP-SIG(29) is about to expire
+### show system connections | match 7804
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0
+### https 9443
+000 0.005521s

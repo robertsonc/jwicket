@@ -1,0 +1,80 @@
+Step 3: uninstall, status fallback through execute() (PR 53). Gate answers typed by the agent on the owner's instruction in chat (2026-12-07: "Yes").
+spawn env PYTHONPATH=tools SCRATCH/instvenv2/bin/python -m jwicket_install uninstall --host LAB_MGMT_IP --user jwicket --identity-file ~/.ssh/jwicket-lab-srx --lab-hardware --ack-managed --apply --evidence-dir SCRATCH/qi6/3-uninstall
+This installer has not yet run on any device. Every device step is unverified until lab test Q-INST-06 is certified.
+Host key SHA256:xpfD0CMrAB/QGHSFVdPHH+XgvHJ+UAMmq9w645ympwY (ssh-ed25519) verified on port(s) 22.
+Device: model srx4100, release 25.2R1-S1.4, serial SERIAL
+Shown, not judged (a production device would show these):
+  model: srx4100
+  release: 25.2R1-S1.4
+  serial: SERIAL
+  active flow sessions: 50
+  outbound-ssh clients: 1
+  outbound-ssh client: EMS-srx.sdcloud.juniperclouds.net
+  distinct committers in history: 3
+  committers: ADMIN_A, jwicket, root
+  last commit: 2026-12-07 13:51:13 CST
+--lab-hardware: this device is not a vSRX ('show version' reports its model). J-Wicket has run on one lab SRX4100 by hand (docs/deploy-lab.md); this installer has run on no hardware, and the hardware procedure of governance decision D12 is not written: the lab owner decides. The production signs below are what a production firewall would show. After the host name, the installer asks you to type 'lab only'.
+R-MODEL (overridden): This installer changes vSRX lab devices unless told otherwise. This device does not report a vSRX product model ('show version'), or it did not answer 'show chassis cluster status' the way an SRX does. --lab-hardware continues on a physical SRX that carries only lab traffic: after the host name you then type 'lab only', recorded. It never applies to a device that is not an SRX or did not answer as one.
+R-MANAGED (overridden): Outbound-SSH clients are configured ('show configuration system services outbound-ssh'), so a central manager probably manages this device, and a change made on the box is out of band to it. --ack-managed continues (recorded).
+Stage uninstall: commit confirmed 5:
+  delete system extensions extension-service application file jwicket_selftest.py
+  delete system extensions extension-service application file jwicket_probe.py
+  delete system extensions extension-service application file jwicket.py
+  then delete /var/db/jwicket/audit.jsonl
+  then delete /var/db/jwicket/install-receipt.json
+  then delete /var/db/jwicket/jwicket.ini
+  then delete /var/db/jwicket/jwicket.log
+  then delete /var/db/jwicket/probe-result.json
+  then delete /var/db/jwicket/selftest-result.json
+  then delete /var/db/jwicket/tls.crt
+  then delete /var/db/jwicket/tls.key
+  then delete /var/db/scripts/jet/jwicket.py
+  then delete /var/db/scripts/jet/jwicket_probe.py
+  then delete /var/db/scripts/jet/jwicket_selftest.py
+Stays: S1: present before install (workstation record)
+Stays: S8: present before install (workstation record)
+This installer is for lab devices only. J-Wicket has not passed gate G1. Type the host name of the lab device you intend to change (the name set with 'set system host-name'). Typing it confirms that this device is a disposable lab device you are allowed to change; it does not prove it. Press Enter to stop: LAB_HOSTNAME
+Lab gate passed for LAB_HOSTNAME.
+--lab-hardware: this device is not a vSRX ('show version' reports its model). J-Wicket has run on one lab SRX4100 by hand (docs/deploy-lab.md); this installer has run on no hardware, and the hardware procedure of governance decision D12 is not written: the lab owner decides. The production signs below are what a production firewall would show. After the host name, the installer asks you to type 'lab only'.
+Production signs of this device (shown, not judged):
+  model: srx4100
+  release: 25.2R1-S1.4
+  serial: SERIAL
+  active flow sessions: 50
+  outbound-ssh clients: 1
+  outbound-ssh client: EMS-srx.sdcloud.juniperclouds.net
+  distinct committers in history: 3
+  committers: ADMIN_A, jwicket, root
+  last commit: 2026-12-07 13:51:13 CST
+Type 'lab only' to state that this device carries only lab traffic: no production traffic, user or service depends on it, and its owner approved this run ('show chassis hardware' and 'show configuration system services outbound-ssh' help you check). Your statement is recorded in the install record; it does not prove anything. Press Enter to stop: lab only
+Recorded: you stated that this device carries only lab traffic (--lab-hardware).
+Evidence fetched to SCRATCH/qi6/3-uninstall/evidence-ad029fffd543-20261207T192013Z (deploy-lab step 8).
+
+Stage uninstall: commit confirmed 5 (comment: jwicket uninstall lab-install)
+  loading: delete system extensions extension-service application file jwicket_selftest.py; delete system extensions extension-service application file jwicket_probe.py; delete system extensions extension-service application file jwicket.py
+  Junos's own 'show | compare' for stage uninstall:
+    [edit system extensions extension-service application]
+    -      file jwicket.py {
+    -          checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+    -          daemonize;
+    -          respawn-on-normal-exit;
+    -          username jwicket;
+    -      }
+    -      file jwicket_probe.py {
+    -          checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+    -          username jwicket;
+    -      }
+    -      file jwicket_selftest.py {
+    -          checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+    -          username jwicket;
+    -      }
+  committed (same as 'commit confirmed 5 comment "jwicket uninstall lab-install"'); Junos rolls it back in 5 minutes unless the checks pass and the installer confirms it.
+  C12 pass: the removed statements are absent (297 s left before the deadline)
+  C10 pass: the committed change equals the plan (297 s left before the deadline)
+  C11 pass: the newest commit is this stage's, by this account (297 s left before the deadline)
+Stage uninstall confirmed (same as 'commit comment "jwicket uninstall confirmed"').
+C13 pass: no J-Wicket process at two reads 10 s apart (Junos said: 'RpcError(severity: error, bad_element: None, message: invalid script name: jwicket.py)', then 'RpcError(severity: error, bad_element: None, message: invalid script name: jwicket.py)')
+J-Wicket's files are gone from the script directory.
+The uninstaller leaves /var/db/jwicket itself: its account cannot remove an entry of /var/db, as it could not create one (inferred from the verified refusal). Once 'file list /var/db/jwicket detail' shows nothing of J-Wicket's, in a shell on the lab device as root: 'rmdir /var/db/jwicket' (it refuses a directory that is not empty; unverified).
+Not removed by this tool: lab accounts or login classes created by hand ('system login'), 'system services ssh allow-tcp-forwarding' or 'tcp-forwarding', whichever you added (deploy-lab step 7), and the device's rollback history ('show system rollback'), which still holds the old J-Wicket statements.
+installer exit=0
