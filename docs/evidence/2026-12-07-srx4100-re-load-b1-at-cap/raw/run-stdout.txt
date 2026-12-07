@@ -1,0 +1,5 @@
+SCRATCH/instvenv2/lib/python3.9/site-packages/jnpr/junos/device.py:864: RuntimeWarning: An unknown exception occurred - please report.
+  warnings.warn(
+ABORT: collector read failed: Opening and ending tag mismatch: performance-summary-information line 2 and nc:rpc-reply, line 11, column 16 (<string>, line 11)
+aborted
+exit 3
