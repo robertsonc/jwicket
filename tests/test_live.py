@@ -749,7 +749,7 @@ class SessionGuardTests(LiveHttpBase):
         self.assertEqual(data["sessions"]["status"], "count-unknown")
         table = data["sessions"]
         self.assertEqual((table["reason"], table["summary_status"], table["max_listed"]),
-                         ("summary-failed", "failed", 5000))
+                         ("summary-failed", "failed", 1000))
         self.assertNotIn("active", data["sessions"])
         self.assertEqual(data["sessions"]["rows"], [])
         self.assertIn("took too long", data["sessions"]["message"])
@@ -895,7 +895,7 @@ class SummaryOnlyTests(LiveHttpBase):
         self.assertEqual(data["sessions"], {"status": "not-requested", "rows": []})
         self.assertEqual((data["summary"]["active"], data["summary"]["cached"], data["matching"]), (12, False, 12))
         meta = data["meta"]
-        self.assertEqual((meta["rows"], meta["device_filters"], meta["max_listed"]), ("none", {}, 5000))
+        self.assertEqual((meta["rows"], meta["device_filters"], meta["max_listed"]), ("none", {}, 1000))
         self.assertEqual((meta["limit"], meta["min_interval_s"]), (S.DEFAULT_LIMIT, 1.5))
         # Within 5 s of the stored gauge: no RPC at all.
         self.clock.now += 2

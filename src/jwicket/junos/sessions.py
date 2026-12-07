@@ -44,9 +44,11 @@ Json = Dict[str, Any]
 # so this protects the control plane; the count itself is cheap (filtered summary). Source for the
 # mechanism: a 2015 community-forum reply (https://community.networking.hpe.com/discussion/info-over-logs)
 # by a user with no Juniper support marking, quoting the title of KB28956; the KB itself was not read.
-# 5000 is J-Wicket's own choice, not a Junos number (Spec 004 section 7.4); Q-LOAD-02 decides whether
-# it stands.
-MAX_UNFILTERED = 5000
+# 1000 is J-Wicket's own choice, not a Junos number (Spec 004 section 7.4). It was 5000 until Q-LOAD-04
+# phase 2 (docs/evidence/2026-12-07-srx4100-re-load-phase2): on an SRX4100 a list of about 1,000 rows
+# took 21 to 31 s and about 2,000 rows 30 to 45 s, against the 30 s default rpc_timeout_s. The owner
+# set 1,000 and kept the timeout (2026-12-07): a longer wait is too long for an operator.
+MAX_UNFILTERED = 1000
 DEFAULT_LIMIT = 500
 MAX_LIMIT = 2000
 

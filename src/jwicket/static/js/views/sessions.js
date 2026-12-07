@@ -2354,7 +2354,7 @@ class SessionsView {
     this.ctx.ui.announce(`Filtering ${Object.keys(filters || {}).join(', ')} in the browser; the device reads without ${Object.keys(filters || {}).length === 1 ? 'it' : 'them'}.`);
   }
 
-  /** The most sessions J-Wicket lists in one read (5,000), as the server states it. */
+  /** The most sessions J-Wicket lists in one read (1,000), as the server states it. */
   maxListed(table) {
     const meta = (this.payload && this.payload.meta) || {};
     if (table && Number.isFinite(table.max_listed)) return table.max_listed;
