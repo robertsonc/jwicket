@@ -179,6 +179,17 @@ def start_line(data: bytes, offset: int, expect: Mapping[str, str], since: Optio
     return Result("C4", PASS, "one new start line" + (f", {build}" if build else "") + note)
 
 
+def refused_start(text: str, waited: int) -> Result:
+    """C4 ends at once when J-Wicket wrote startup-refused.txt after the runtime commit. The runtime stage
+    deletes a stale one before its commit, so the file is new; J-Wicket never removes it (app.py), so C6
+    would fail on it anyway and no wait can pass the stage. Without this, C4 polled its full 90 s for a
+    start line that cannot come (SRX4100, 2026-12-07). ``text`` is the file's content, made safe by the
+    caller's sanitizer."""
+    first = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    detail = f"startup-refused.txt: {_short(first)}" if first else "J-Wicket wrote an empty startup-refused.txt"
+    return Result("C4", FAIL, f"{detail} (after {waited} s)")
+
+
 def audit_start(data: bytes, offset: int, expect: Mapping[str, str]) -> Result:
     """C5: exactly one new audit record with event 'start' and this version (and payload with D3)."""
     text, rotated = new_text(data, offset)

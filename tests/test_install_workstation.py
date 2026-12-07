@@ -9,6 +9,7 @@ import datetime
 import hashlib
 import json
 import logging
+import re
 import ssl
 import stat
 import tempfile
@@ -20,7 +21,7 @@ import fakes_junos as f
 import install_support
 from install_support import plan
 
-from jwicket_install import receipt, tunnel
+from jwicket_install import receipt, render, tunnel
 
 LANG = f.LANGUAGE_PAIR
 APP = " ".join(plan.STANZA_KEYS["F-DAEMON"])
@@ -28,6 +29,10 @@ APP = " ".join(plan.STANZA_KEYS["F-DAEMON"])
 
 def commits(device: f.FakeDevice) -> List[Tuple[Any, ...]]:
     return [c for c in device.calls if c[0] == "commit"]
+
+
+# C4 ends on a new startup-refused.txt and quotes it (Q-INST-06, SRX4100, 2026-12-07).
+C4_REFUSED = r"C4 fail: startup-refused\.txt: .*refused to start: settings check failed \(after (\d+) s\)"
 
 
 class Base(unittest.TestCase):
@@ -645,6 +650,37 @@ class RevertTests(Base):
         revert = [c for c in commits(self.device) if " revert " in c[1]]
         self.assertEqual(len(revert), 2)  # its confirmed commit and its confirm
 
+    def test_c4_ends_at_once_when_jwicket_refuses_to_start(self) -> None:
+        """Q-INST-06 on SRX4100 (2026-12-07): J-Wicket wrote startup-refused.txt about 1 s after the runtime
+        commit, yet C4 polled its full 90 s. A new refusal note now ends C4 with its text."""
+        self.device.inject.refuse_start = True
+        code, console = self.install()
+        self.assertEqual(code, plan.EXIT_CHECK_FAILED)
+        text = console.text()
+        found = re.search(C4_REFUSED, text)
+        assert found is not None, text
+        self.assertLess(int(found.group(1)), 90)
+        self.assertNotIn("no new start line", text)
+        self.assertIn("Reverted", text)
+
+    def test_a_stale_refusal_note_that_was_not_removed_does_not_end_c4(self) -> None:
+        """C4 ends early only when the runtime stage's delete before its commit succeeded: otherwise a note
+        left from an earlier run cannot be told from a new one, and C4 waits as before."""
+
+        def refuse(device: f.FakeDevice) -> None:
+            raise f.transport.DeviceRefused("error: Operation not permitted (fake)")
+
+        self.device.on(
+            lambda c: c[0] == "rpc" and c[1] == "file-delete" and c[2].get("path") == plan.STARTUP_REFUSED_PATH,
+            refuse,
+        )
+        self.device.inject.refuse_start = True
+        code, console = self.install()
+        self.assertEqual(code, plan.EXIT_CHECK_FAILED)
+        text = console.text()
+        self.assertIn("could not delete " + plan.STARTUP_REFUSED_PATH, text)
+        self.assertIn("C4 fail: no new start line yet (after 90 s)", text)
+
     def test_keep_partial_skips_the_revert(self) -> None:
         self.device.inject.refuse_start = True
         code, console = self.install(opts=f.options(keep_partial=True))
@@ -1036,6 +1072,16 @@ class BackendAndLayoutTests(Base):
         names = [c[1].split(" ")[3] for c in commits(self.device) if c[1].startswith("jwicket 0")]
         self.assertEqual(names[-2:], ["netconf-removal", "netconf-removal"])
         self.assertEqual(self.device.files[plan.LAB_TOKEN_PATH].mode, 0o600)
+        self.assertNotIn("Sign-in accounts", console.text(), "the lab token signs in; no Junos account")
+
+    def test_a_netconf_install_prints_the_sign_in_account_statements(self) -> None:
+        """UI-006-06: after the install, the example statements; the installer itself never ran them."""
+        code, console = self.install()
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        summary = console.text().split("is installed on", 1)[1]
+        for line in render.render_signin_accounts():
+            self.assertIn(line, summary)
+        self.assertNotIn("system login", " ".join(c[1] for c in commits(self.device)))
 
     def test_group_layout_installs_and_uninstalls(self) -> None:
         code, console = self.install(opts=f.options(layout=plan.Layout.GROUP))

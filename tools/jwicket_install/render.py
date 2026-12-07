@@ -31,6 +31,8 @@ statement table; the no-drift test compares them with ``plan.stage_lines``);
 ``render_tunnel(user, port, *, host=None, ssh_port=22) -> str`` (explicit 127.0.0.1 bind, INV-10; --access
 tunnel only); ``render_open(plan, *, cert_sha256=None) -> Tuple[str, ...]`` (how to reach the UI: the URL
 and the certificate fingerprint to compare with --access tls, the tunnel line with --access tunnel);
+``render_signin_accounts() -> Tuple[str, ...]`` (after an install with the netconf backend: example Junos
+statements an administrator types to add sign-in accounts; no installer creates one or sees a password);
 ``units_to_text(units) -> str``; ``set_lines_of_units(units) -> Tuple[str, ...]``.
 
 Paste-unit rules (AC-006-09, each tested): a unit that contains 'commit confirmed' ends with it, so
@@ -804,6 +806,40 @@ def render_open(plan: InstallPlan, *, cert_sha256: Optional[str] = None) -> Tupl
     return (
         render_tunnel(plan.options.user, plan.options.port, ssh_port=plan.options.ssh_port),
         f"Then browse to http://127.0.0.1:{plan.options.port}/ while the SSH session stays open.",
+    )
+
+
+def render_signin_accounts() -> Tuple[str, ...]:
+    """After an install with the netconf backend: how an administrator adds Junos accounts to sign in with.
+    J-Wicket signs each operator in with their own Junos account and password, and their login class decides
+    what they may read (ADR 0002). No installer creates an account, commits one or sees a password: the
+    administrator types each password at the device's own prompt. The user and class statements committed
+    on the lab SRX4100 (25.2R1-S1.4, 2026-12-07); 'plain-text-password' is Junos's documented prompt, not yet
+    run in the lab. The classes are examples, not a recommended or minimum class (Q-AUTH-03)."""
+    return (
+        "Sign-in accounts: J-Wicket signs each operator in with their own Junos account and password and shows "
+        "what that account's login class may read; a panel it may not read says denied. This installer creates "
+        "no account and never sees a password. An administrator can add accounts at the Junos CLI. The names "
+        "and classes are examples, not a recommended or minimum class:",
+        "  configure exclusive",
+        "  run show system commit | no-more",
+        "  (stop if a commit is pending)",
+        "  set system login user <viewer> class read-only",
+        "  set system login class security-admin permissions view",
+        "  set system login class security-admin permissions view-configuration",
+        "  set system login class security-admin permissions configure",
+        "  set system login class security-admin permissions security-control",
+        "  set system login user <security-user> class security-admin",
+        "  set system login user <admin-user> class super-user",
+        "  set system login user <viewer> authentication plain-text-password",
+        "  (Junos asks for the password twice, at the device's prompt; repeat the last line for each account)",
+        "  show | compare | no-more",
+        '  commit confirmed 5 comment "J-Wicket sign-in accounts"',
+        "read-only sees state but not the configuration; security-admin also reads the configuration and can "
+        "change security settings at the CLI; super-user can do everything. J-Wicket itself changes nothing, "
+        "whatever the class. Give each account a unique, strong password. Sign in to J-Wicket with each, then "
+        "confirm with 'commit'; otherwise Junos rolls the accounts back in 5 minutes. Accounts from RADIUS or "
+        "TACACS+ sign in the same way, with the class their server maps them to (not yet tested in the lab).",
     )
 
 

@@ -29,7 +29,7 @@ from typing import Any, List, Tuple
 import fakes_onbox as f
 import install_support
 
-from jwicket_install import build_op, op_template, plan, transport
+from jwicket_install import build_op, op_template, plan, render, transport
 from jwicket_install.plan import Method
 
 TOOLS = install_support.TOOLS
@@ -45,6 +45,10 @@ def _bundle_file(directory: Path, data: bytes = b"") -> Path:
 
 def _commits_after(box: f.FakeBox, index: int) -> List[Tuple[object, ...]]:
     return [c for c in box.calls[index:] if c[0] == "commit"]
+
+
+# C4 ends on a new startup-refused.txt and quotes it (Q-INST-06, SRX4100, 2026-12-07).
+C4_REFUSED = r"C4 fail: startup-refused\.txt: .*refused to start: settings check failed \(after (\d+) s\)"
 
 
 class BuildTests(unittest.TestCase):
@@ -520,6 +524,8 @@ class ApplyTests(unittest.TestCase):
         self.assertIn("C8 pass: 200, version", harness.output)
         self.assertIn(f"Open it: https://{f.LISTEN}:{plan.DEFAULT_TLS_PORT}/", harness.output)
         self.assertIn(plan.fingerprint_display(f.CERT_SHA), harness.output.split("is installed on")[1])
+        for line in render.render_signin_accounts():  # UI-006-06, printed only
+            self.assertIn(line, harness.output.split("is installed on")[1])
 
     def test_the_operators_tls_pair_is_checked_never_written_and_the_key_never_read(self) -> None:
         box, harness = f.installed_box()
@@ -1021,6 +1027,19 @@ class RevertTests(unittest.TestCase):
         self.assertIsNone(box.pending)
         revert = [c for c in box.calls if c[0] == "commit" and "revert" in str(c[1])]
         self.assertEqual([c[2] for c in revert], [5, None], "the revert is a confirmed commit, then its confirm")
+
+    def test_c4_ends_at_once_when_jwicket_refuses_to_start(self) -> None:
+        """The workstation's C4 rule on the box too: a startup-refused.txt written after the runtime commit
+        ends C4 with its text instead of the 90 s wait (Q-INST-06, SRX4100, 2026-12-07)."""
+        box = f.FakeBox()
+        box.paste_bootstrap()
+        box.inject.refuse_start = True
+        harness = f.Harness(box)
+        self.assertEqual(harness.run(f.HOST), plan.EXIT_CHECK_FAILED, harness.output)
+        found = re.search(C4_REFUSED, harness.output)
+        assert found is not None, harness.output
+        self.assertLess(int(found.group(1)), 90)
+        self.assertNotIn("no new start line", harness.output)
 
     def test_a_failed_download_after_the_bootstrap_confirm_reverts_the_bootstrap(self) -> None:
         box = f.FakeBox()

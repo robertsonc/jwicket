@@ -750,7 +750,7 @@ runtime checks:
 
 | ID | Check | Required |
 | --- | --- | --- |
-| C4 | Exactly one new `jwicket.log` line after the offset recorded before the commit, matching `listening on <bind>:<port> tls=<True or False> backend=<backend> routing_instance=<instance or default>` (the form seen on SRX4100) and, with D3, ` version=<version> payload=<first 16 hex>`; a file shorter than the offset (rotated) is read from its start, and only lines stamped after the commit count; two or more mean a restart loop | Yes |
+| C4 | Exactly one new `jwicket.log` line after the offset recorded before the commit, matching `listening on <bind>:<port> tls=<True or False> backend=<backend> routing_instance=<instance or default>` (the form seen on SRX4100) and, with D3, ` version=<version> payload=<first 16 hex>`; a file shorter than the offset (rotated) is read from its start, and only lines stamped after the commit count; two or more mean a restart loop. It ends at once, quoting the file, when `startup-refused.txt` appears after the runtime stage removed any stale one before its commit: J-Wicket never removes that file, so C6 would fail on it anyway (Q-INST-06 finding, SRX4100, 2026-12-07) | Yes |
 | C5 | Exactly one new audit record `"event": "start"` with this `version` (and, with D3, `payload_sha256`) | Yes |
 | C6 | No `startup-refused.txt` (a stale one is deleted before the commit, so one present is new) | Yes |
 | C7 | `show extension-service status jwicket.py` (native `jet-application-status` where supported; on native syntax error, one fixed read-only CLI RPC with XML output, verified on SRX4100 25.2R1-S1.4; other matrix entries still need Q-INST-01) gives the same `Process-id` at two reads 30 s apart, and C4 still one new line | Yes |
@@ -1246,7 +1246,7 @@ relaxed, stop protecting. So:
 | Transfer, checksum, owner or mode mismatch | Deletes the staging file it wrote (never a configured name, INV-06); exit 7 | No configuration change; leftover J-Wicket files listed |
 | Device change differs from the plan | Discards, unlocks, prints the unexpected statements and headers; exit 6 | Unchanged by this stage |
 | The device refuses the lock, load or confirmed commit | Discards; prints Junos's message; adds the `--no-jet-checksum` hint only when that message names the `checksum` statement as unknown or unsupported (a fixed pattern from Q-INST-02), never on a mismatch; exit 4 | Unchanged by this stage |
-| A health check fails | No confirm; an upgrade restores the old bytes (9.4); waits for the rollback (or `--rollback-now`); then the revert stage | As before the install |
+| A health check fails | No confirm; an upgrade restores the old bytes (9.4); waits for the rollback (or `--rollback-now`); then the revert stage | Configuration as before the install; J-Wicket's own log and audit trail kept (below) |
 | Killed or link lost after `commit confirmed` | Nothing more | Junos rolls back (8.6); files stay; a re-run repairs, `uninstall` removes |
 
 **Revert stage.** Otherwise a runtime failure after a confirmed diagnostics stage would leave
@@ -1256,7 +1256,10 @@ session, removes exactly what this run's confirmed stages added (journal, checke
 history) with `commit confirmed`, C12, C10, C11 and the confirm, then deletes this run's files after
 their stanzas. The bootstrap's statements go too when this run added them (M4, M4U; for M1's NETCONF
 only with `--remove-shared`). `--keep-partial` skips it. The exit message states the device state in
-one sentence.
+one sentence. The daemon's own `jwicket.log` and `audit.jsonl`, written when this run started it, are
+not the run's files. They stay in the state directory as the record of the failure, as on the lab
+SRX4100 on 2026-12-07 (Q-INST-06), and uninstall removes them. M1 names them and deletes the
+self-test, probe and refusal files once it has shown them. The op script keeps those too.
 
 ### 8.9 Provenance and bundle integrity (INV-07)
 
@@ -1782,7 +1785,7 @@ The installers are terminal programs; these are their "UI" requirements, all ope
 | UI-006-03 | Each step shows the Junos command it equals ("listing `/var/db` (same as `file list /var/db detail`)"), so the operator learns Junos ([ADR 0010](../adr/0010-usable-without-knowing-junos.md)) |
 | UI-006-04 | Every run starts with `DEVICE_STATUS`. The plan lists in order: model, release, serial (never the host name before the gate); warnings; production signs; the plan diff per stage; the state directory's state; the access mode; files with modes and SHA-256; what is present and stays; the blast radius (posture, NETCONF reach, the daemon's account); the confirm windows |
 | UI-006-05 | In a confirm window the remaining time is printed with each check; on failure the deadline, what Junos will roll back and what the revert stage will remove |
-| UI-006-06 | The summary gives the host name, the URL with the certificate's fingerprint (`tls`) or `render_tunnel` and `open` (`tunnel`), the backend, the receipt path and the uninstall command |
+| UI-006-06 | The summary gives the host name, the URL with the certificate's fingerprint (`tls`) or `render_tunnel` and `open` (`tunnel`), the backend, the receipt path and the uninstall command. With the `netconf` backend it adds `render_signin_accounts`: example Junos statements an administrator types to add sign-in accounts. Each password is typed at the device's prompt, and no installer creates an account, commits one or sees a password |
 | UI-006-07 | No colour or terminal feature is needed; paste units are fenced and separated by prose, so a terminal's copy keeps them whole |
 
 ## 16. Security considerations

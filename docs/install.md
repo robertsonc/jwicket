@@ -55,6 +55,7 @@ copies it (Q-INST-01), and the installer's own certificate, its upload and check
   [M3](#m3-container-image), [M4](#m4-on-box-op-script-run-locally), [M4U](#m4u-the-same-op-script-with-op-url),
   [M5](#m5-the-device-pulls-the-bundle), [M6](#m6-cli-paste-units)
 - [Methods documented but not built](#methods-documented-but-not-built)
+- [Sign-in accounts](#sign-in-accounts): the Junos accounts operators sign in with
 - [Upgrade](#upgrade), [Uninstall](#uninstall), [Revert after a failure](#revert-after-a-failure),
   [Status and repair](#status-and-repair), [Exit codes](#exit-codes)
 - [Troubleshooting](#troubleshooting)
@@ -1044,6 +1045,44 @@ both take `--lab-hardware` on lab hardware.
 | M25, an unsigned JET package | Likely refused by veriexec |
 | M26, `juniper.device.junos_config` for NETCONF off | **Not built**: it commits in the loading task, without the diff first |
 
+## Sign-in accounts
+
+With the `netconf` backend, each operator signs in to J-Wicket with their own Junos account and
+password, and their login class decides what they see: a panel the class may not read says denied
+([ADR 0002](adr/0002-junos-delegated-sign-in.md)). No installer creates an account, commits one or
+sees a password. After an install, M1 and the op script (M4, M4U) print example statements for an
+administrator to type at the Junos CLI; with M6 (CLI paste units), use the same lines from here:
+
+```
+configure exclusive
+run show system commit | no-more
+(stop if a commit is pending)
+set system login user <viewer> class read-only
+set system login class security-admin permissions view
+set system login class security-admin permissions view-configuration
+set system login class security-admin permissions configure
+set system login class security-admin permissions security-control
+set system login user <security-user> class security-admin
+set system login user <admin-user> class super-user
+set system login user <viewer> authentication plain-text-password
+(Junos asks for the password twice, at the device's prompt; repeat the last line for each account)
+show | compare | no-more
+commit confirmed 5 comment "J-Wicket sign-in accounts"
+```
+
+Sign in to J-Wicket with each account, then confirm with `commit`. Otherwise Junos rolls the accounts
+back after 5 minutes. Give each account a unique, strong password. J-Wicket changes nothing on the device,
+whatever the class: `configure` and `security-control` matter only for the account's own CLI work.
+
+- **Examples only:** the names and classes are not a recommended or minimum class. Which reads each class
+  allows is Q-AUTH-03's ([dev3 record](evidence/2026-11-26-srx4100-dev3/README.md)).
+- **Verified:** user and class statements of this form committed on the lab SRX4100, 25.2R1-S1.4,
+  on 2026-12-07.
+- **Not yet verified:** `plain-text-password` asks for the password at the device's prompt, as Juniper
+  documents. It has not yet run in this project's lab: those lab accounts are key-only.
+- **Remote authentication:** accounts from RADIUS or TACACS+ sign in the same way, with the class their
+  server maps them to. Not yet tested.
+
 ## Upgrade
 
 Same command, newer tag: `install --apply --release <new tag>` (M1; M2 `upgrade.yml`; M3 through
@@ -1157,7 +1196,11 @@ failed, the deadline and what Junos will roll back; for the runtime stage it als
 left unconfirmed rolled back by itself on the SRX4100, **verified**). Then the **revert stage**
 removes, by its own `commit confirmed` with checks and a confirm, what this run's earlier confirmed
 stages added (for example `language python3` and the diagnostic entries), deletes the files this run
-created, and states the device's condition in one sentence. Exit 5. NETCONF added by the bootstrap
+created, and states the device's condition in one sentence. Exit 5. J-Wicket's own `jwicket.log` and
+`audit.jsonl`, if this run's daemon started them, stay in the state directory as the record of the
+failure, and `uninstall --apply` removes them. M1 names them. It also deletes the self-test,
+probe and `startup-refused.txt` files once it has printed them. The op script (M4, M4U) keeps those
+too, and its next run deletes a stale `startup-refused.txt` before its runtime commit. NETCONF added by the bootstrap
 stays unless you passed `--remove-shared`. The state directory is never removed.
 
 - `--rollback-now` asks you to type `rollback` after a failed check, to roll back at once instead of
@@ -1250,7 +1293,8 @@ upgraded in place (R-UPGRADE-NOCHECKSUM).
 Exit 5. The output names the check (C2 self-test, C3 probe, C4 start line, C5 audit record, C6 refusal
 file, C7 stable process, C8 the pinned HTTPS read of `/api/session`, C10 committed change, C11 commit
 history; C1 is reserved and C9 retired), what it saw and how many seconds were left.
-`startup-refused.txt` names the setting or file the daemon refused; the log shows a restart loop as
+`startup-refused.txt` names the setting or file the daemon refused. C4 ends as soon as that file appears
+and quotes it, instead of waiting its 90 s for a start line. The log shows a restart loop as
 two `listening on` lines. Fix the cause, then run `install --apply` again; `--keep-partial` keeps the
 state for a closer look. With `--access tunnel`, C8 is "not available", with a warning; that is not a
 failure.
