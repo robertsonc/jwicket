@@ -1,0 +1,76 @@
+Restart test of 'request extension-service restart-daemonize-app', then deletion of the two staging files. The owner chose "Test restart, clean up (Recommended)" in chat on 2026-12-07, after reading this record's first draft.
+### 22:05:14Z show extension-service status jwicket.py
+Extension service application details:
+Name : jwicket
+Process-id: 94837
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+### 22:05:15Z file show /var/db/jwicket/jwicket.log | match "listening on" | no-more
+2026-12-07 20:02:16,259 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev4 payload=96503930ac5041e3
+### 22:05:15Z request extension-service restart-daemonize-app jwicket.py
+Extension-service application 'jwicket.py' with pid: 94837 exited with return: -1
+Extension-service application restarted successfully
+### 22:05:21Z show extension-service status jwicket.py
+Extension service application details:
+Name : jwicket
+Process-id: 77355
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+2026-12-07 20:56:45,634 INFO jwicket.api log sources: denied: RpcError: RpcError(severity: error, bad_element: system, message: error: permission denied\x0aerror: permission denied)
+2026-12-07 20:57:14,994 INFO jwicket.api log read file:messages: denied: RpcError: RpcError(severity: error, bad_element: None, message: could not open 'messages': Permission denied)
+2026-12-07 22:38:46,326 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev4 payload=96503930ac5041e3
+### 22:05:22Z https 9443
+200 0.063764s
+Dec  7 16:38:45  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 94837) exited with status=0 Normal Exit
+Dec  7 16:38:45  LAB_HOSTNAME jlaunchd[8204]: Registered PID 77355(jwicket.py): exec_command
+Dec  7 16:38:45  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 77355) started
+Dec  7 16:38:45  LAB_HOSTNAME jlaunchd[8204]: Registered PID 77355(jwicket.py): new process
+Dec  7 16:38:45  LAB_HOSTNAME cscript[77355]: CSCRIPT_SECURITY_WARNING: unsigned python script '/var/run/scripts/jet//jwicket.py' without checksum is executed
+### 22:05:23Z show system alarms
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 16:32:06 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 16:32:06 CST  Minor  License for feature IDP-SIG(29) is about to expire
+### 22:05:24Z show system connections | match 7804
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0
+### 22:06:02Z file checksum sha-256 /var/db/scripts/jet/jwicket-next.py
+SHA256 (/var/db/scripts/jet/jwicket-next.py) = 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+### 22:06:03Z file checksum sha-256 /var/db/scripts/jet/jwicket-prev.py
+SHA256 (/var/db/scripts/jet/jwicket-prev.py) = d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+### 22:06:03Z show log messages | match "CSCRIPT_SECURITY_WARNING|jlaunchd.*jwicket" | match "Dec  7 14:02|Dec  7 16:38" | no-more
+Dec  7 14:02:15  LAB_HOSTNAME jlaunchd[8204]: Registered PID 94837(jwicket.py): exec_command
+Dec  7 14:02:15  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 94837) started
+Dec  7 14:02:15  LAB_HOSTNAME jlaunchd[8204]: Registered PID 94837(jwicket.py): new process
+Dec  7 14:02:15  LAB_HOSTNAME cscript[94837]: CSCRIPT_SECURITY_WARNING: unsigned python script '/var/run/scripts/jet//jwicket.py' without checksum is executed
+Dec  7 16:38:45  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 94837) exited with status=0 Normal Exit
+Dec  7 16:38:45  LAB_HOSTNAME jlaunchd[8204]: Registered PID 77355(jwicket.py): exec_command
+Dec  7 16:38:45  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 77355) started
+Dec  7 16:38:45  LAB_HOSTNAME jlaunchd[8204]: Registered PID 77355(jwicket.py): new process
+Dec  7 16:38:45  LAB_HOSTNAME cscript[77355]: CSCRIPT_SECURITY_WARNING: unsigned python script '/var/run/scripts/jet//jwicket.py' without checksum is executed
+### 22:06:21Z file delete /var/db/scripts/jet/jwicket-next.py
+### 22:06:21Z file delete /var/db/scripts/jet/jwicket-prev.py
+### 22:06:22Z file list detail /var/db/scripts/jet/
+
+/var/db/scripts/jet/:
+total blocks: 16536
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+-rw-r--r--  1 jwicket wheel   2763907 Dec 7  16:27 jwicket.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  16:26 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  16:26 jwicket_selftest.py
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 7
+### 22:06:22Z show extension-service status jwicket.py
+Extension service application details:
+Name : jwicket
+Process-id: 77355
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+### 22:06:23Z https 9443
+200 0.043799s
+### 22:06:23Z show system commit | no-more
+0   2026-12-07 16:31:36 CST by root via other

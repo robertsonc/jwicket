@@ -1403,7 +1403,10 @@ installer's transcript, so that installer faults cannot mix with runtime results
 - **Pass:** recorded; the installers' `jet_checksum` default and their R-UPGRADE-NOCHECKSUM refusal
   confirmed or changed.
 - **Platforms:** lab vSRX 24.4.
-- **Status:** proposed (D10); not run.
+- **Status:** proposed (D10); not run. Evidence toward it, not an answer: on the lab SRX4100, Junos
+  25.2R1-S1.4, every launch of J-Wicket logs `CSCRIPT_SECURITY_WARNING: unsigned python script ...
+  without checksum is executed`, including launches by commit with `checksum sha-256` configured
+  ([dev5 upgrade record](evidence/2026-12-07-srx4100-dev5-upgrade/README.md#restart-test-and-clean-up)).
 
 #### Q-INST-03 Confirmed-commit lifecycle of a JET app
 
@@ -1426,7 +1429,11 @@ installer's transcript, so that installer faults cannot mix with runtime results
   `commit confirmed 5`, a check, then a confirming commit worked for every change, and a commit left
   unconfirmed rolled back by itself (`UI_COMMIT_NOT_CONFIRMED ... automatic rollback complete`).
   After `kill` (SIGTERM) the daemon restarted on its own. Nothing about other sessions or users, or
-  NETCONF, was tried.
+  NETCONF, was tried. The [dev5 upgrade run](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)
+  (SRX4100, NETCONF, owner-verified) showed that a runtime commit changing only the app's checksum
+  does not restart the running daemon, and that its rollback neither restarts nor stops it.
+  `request extension-service restart-daemonize-app jwicket.py` then restarted the running daemon at
+  once: a new process and start line, HTTPS back within 7 s.
 
 #### Q-INST-04 Group layout
 
@@ -1483,7 +1490,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
 - **Status:** proposed (D10); not run. Needs a lab owner (D2) and a decision on D15. Owner-verified
   lab evidence toward it, M1 on one SRX4100 only: [2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)
   (install and uninstall) and [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)
-  (re-run, induced failure and revert, uninstall, reinstall, port 9443 from the data plane).
+  (re-run, induced failure and revert, uninstall, reinstall, port 9443 from the data plane). The
+  [upgrade to dev5](evidence/2026-12-07-srx4100-dev5-upgrade/README.md) failed safely at C4: the
+  checksum commit did not restart J-Wicket, and Junos rolled the stage back (Spec 006, 9.4).
 
 **Proposed site wizard tests (Spec 007).** [Spec 007](specs/007-site-setup-wizard.md#15-qualification-needed)
 marks which of its Junos facts are verified from documentation and YANG only, and names the test that
