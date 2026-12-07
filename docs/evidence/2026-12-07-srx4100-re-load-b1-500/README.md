@@ -1,6 +1,6 @@
 # SRX4100 routing-engine load: B1 at about 500 rows, 2026-12-07
 
-**Result: B1 passes at about 500 to 560 rows on both parts. Owner-verified ([ADR 0017](../../adr/0017-sole-maintainer-interim.md)); one run.**
+**Result: B1 passes at about 500 to 560 rows on both parts, in two runs. Owner-verified ([ADR 0017](../../adr/0017-sole-maintainer-interim.md)).** The [repeat run](#repeat-run-with-the-ping-canary-1743-to-1813-utc) added the management ping the first run lacked.
 
 Sixteen unfiltered lists of 505 to 561 rows took 9.8 to 17.7 s, median 14.2 s. None reached B1's 20 s limit ([governance, Q-LOAD-04](../../governance.md#q-load-04-read-pressure-back-off), D24 follow-up).
 
@@ -67,14 +67,38 @@ Both are under 15. That is more than the 8 to 9 points measured at the cap. In b
 
 ## Not covered
 
-- The management ping canary (not run).
+- The management ping in the first run (the repeat run covers it).
 - B2 (four operators at the cap): it waits for the single list slot.
 - J-Wicket in the loop: this needs the `jw-ro`/`jw-su` passwords changed, or new accounts.
 - Sizes between about 560 and 940 rows.
-- Repeatability: one run.
+- Repeatability beyond two runs.
+
+## Repeat run with the ping canary (17:43 to 18:13 UTC)
+
+The owner asked for a repeat with the management ping, "rerun with ping to close the gap". It was the same runner and flags, with a ping every second from the desk for the whole run. There was no abort.
+
+| Step | Five-second idle mean / median / lowest | One-minute mean | Reads |
+| --- | --- | --- | --- |
+| Size 0, one operator unfiltered | 57.4 / 54.5 / 32 | 58.7 | 38: lists of 19 to 80 rows, median 2.80 s |
+| Size 0, filtered | 69.0 / 72 / 24 | 68.0 | 53: 0 rows, median 0.68 s |
+| **Size 0, no reads** | **72.4** / 74 / 49 | 72.3 | — |
+| **480, one operator unfiltered** | **60.5** / 63 / 35 | **61.4** | 17 lists |
+| 480, filtered | 65.9 / 67 / 47 | 65.4 | 41: 40 lists of 100 rows, median 2.18 s; 1 error |
+| **480, no reads** | **71.5** / 73 / 54 | 71.0 | — |
+
+- **Time:** 17 lists of 503 to 541 rows (matching 521 to 636) took 8.7 to 17.9 s, median 14.05 s. None was over 20 s.
+- **Busy:** about 11 to 12 points over the no-read stretches (five-second), about 10 to 11 (one-minute). That is inside 15 and agrees with the first run.
+- **Ping:** 0 of 1,794 lost; median 1.01 ms, 95th percentile 11.5 ms, max 29.2 ms.
+- **Canary:** `show version` median 1.11 s, max 1.50 s; `show route summary` max 0.65 s; alarms 2 and `outbound-ssh` up throughout.
+- **One failed read.** At 18:08:38 UTC a filtered read at 480 returned an RPC error from the device: `usp_ipc_client_recv_ ... ipc_pipe_read fails! error:Connection reset by peer(54)`. The device logged `mgd: UI_CHILD_EXITED ... status 1, command '/usr/sbin/uspinfo'` at 12:42:06 device time, which is 18:08:36 UTC once the clock's 33.5 minute lead is taken off.
+  - This is the third such exit in these runs, each while lists were loading the routing engine. At the 1,000 cap it broke the runner's CPU collector, and in phase 2's attempt 1 it came during the four-operator step.
+  - This time it failed one session read. J-Wicket would show that poll as failed and read again at the next poll.
+  - That the exits are caused by list load is **inferred**. They are rare: one failed call in about 100 reads here.
+- **Cleanup:** the generator went to 0 at 18:13:52. The rig policy and address-book entries were then removed. The removal used `commit confirmed 5` at 18:14:4x UTC, then checks: ping 0 of 5 lost, `outbound-ssh` established, J-Wicket 200 on its port, idle 74, no `LAB-LOAD` lines. It was confirmed at 18:15:05. Afterwards `show | compare rollback 4`, against the state [phase 5](../2026-12-07-srx4100-re-load-phase5/README.md) left, was empty. The two license alarms cleared on the commit, as on every earlier commit.
 
 ## Raw
 
+- `raw/repeat/`: the repeat run's samples, ping (desk local time, UTC−6) and runner output.
 - `raw/samples.jsonl`: every routing-engine and SPU sample, read, canary, watch and count in the run.
 - `raw/run-stdout.txt`: the runner's console output.
 - Redactions: admin account names are `ADMIN_A`/`ADMIN_B`, and the management address is `LAB_MGMT_IP`.
