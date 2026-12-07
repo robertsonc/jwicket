@@ -1,8 +1,9 @@
 # SRX4100 sign-in matrix: three login classes through J-Wicket dev4 (Q-AUTH-01, Q-AUTH-03)
 
-**Status: plan, 2026-12-07.** The owner runs the tool: Claude Code does not read, type or send
-passwords. Results will be owner-verified ([ADR 0017](../adr/0017-sole-maintainer-interim.md)), never
-certified.
+**Status: run on 2026-12-07, every pass criterion held; owner-verified
+([ADR 0017](../adr/0017-sole-maintainer-interim.md)), not certified.** Record:
+[sign-in matrix evidence](../evidence/2026-12-07-srx4100-signin-matrix/README.md). The owner runs the
+tool: Claude Code does not read, type or send passwords.
 
 ## What and why
 

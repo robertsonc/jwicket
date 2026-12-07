@@ -1,0 +1,21 @@
+{"backend": "netconf", "event": "start", "payload_sha256": "96503930ac5041e36cf7670ee24b5a266af03454b4cdd78d9cb7abadd090f182", "source": "local", "ts": "2026-12-07T20:02:16Z", "user": null, "version": "0.1.0.dev4"}
+{"backend": "netconf", "event": "login", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:56:27Z", "user": "ACCOUNT_RO"}
+{"config": "denied", "event": "read_inventory", "policies": 0, "scope": "root", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:56:31Z", "user": "ACCOUNT_RO"}
+{"event": "read_health", "route_engine": "ok", "source": "LAB_SERVER_IP", "spu": "ok", "ts": "2026-12-07T20:56:34Z", "user": "ACCOUNT_RO"}
+{"event": "read_sessions", "filters": "summary-only", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-07T20:56:38Z", "user": "ACCOUNT_RO"}
+{"event": "read_sessions", "filters": "destination-port=22 protocol=tcp", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-07T20:56:41Z", "user": "ACCOUNT_RO"}
+{"event": "logout", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:56:48Z", "user": "ACCOUNT_RO"}
+{"backend": "netconf", "event": "login", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:56:53Z", "user": "ACCOUNT_RW"}
+{"config": "ok", "event": "read_inventory", "policies": 3, "scope": "root", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:56:57Z", "user": "ACCOUNT_RW"}
+{"event": "read_health", "route_engine": "ok", "source": "LAB_SERVER_IP", "spu": "ok", "ts": "2026-12-07T20:57:00Z", "user": "ACCOUNT_RW"}
+{"event": "read_sessions", "filters": "summary-only", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-07T20:57:04Z", "user": "ACCOUNT_RW"}
+{"event": "read_sessions", "filters": "destination-port=22 protocol=tcp", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-07T20:57:07Z", "user": "ACCOUNT_RW"}
+{"event": "read_log", "log": "file:messages", "source": "LAB_SERVER_IP", "status": "denied", "ts": "2026-12-07T20:57:14Z", "user": "ACCOUNT_RW"}
+{"event": "logout", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:57:15Z", "user": "ACCOUNT_RW"}
+{"backend": "netconf", "event": "login", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:57:19Z", "user": "ACCOUNT_ROOT"}
+{"config": "ok", "event": "read_inventory", "policies": 3, "scope": "root", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:57:23Z", "user": "ACCOUNT_ROOT"}
+{"event": "read_health", "route_engine": "ok", "source": "LAB_SERVER_IP", "spu": "ok", "ts": "2026-12-07T20:57:27Z", "user": "ACCOUNT_ROOT"}
+{"event": "read_sessions", "filters": "summary-only", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-07T20:57:30Z", "user": "ACCOUNT_ROOT"}
+{"event": "read_sessions", "filters": "destination-port=22 protocol=tcp", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-07T20:57:34Z", "user": "ACCOUNT_ROOT"}
+{"event": "read_log", "log": "file:messages", "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-07T20:57:41Z", "user": "ACCOUNT_ROOT"}
+{"event": "logout", "source": "LAB_SERVER_IP", "ts": "2026-12-07T20:57:41Z", "user": "ACCOUNT_ROOT"}

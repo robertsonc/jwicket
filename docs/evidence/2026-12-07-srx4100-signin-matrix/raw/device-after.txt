@@ -1,0 +1,16 @@
+## show system uptime | match Current
+Current time: 2026-12-07 15:01:22 CST
+## show system users | no-more
+ 3:01PM  up 338 days, 22:58, 2 users, load averages: 1.14, 1.58, 1.69
+USER     TTY      FROM                              LOGIN@  IDLE WHAT
+root     u0       -                                05Jan26 13days cli           
+ADMIN_A    pts/0    DESK_IP                      25Nov26 11days -cli (cli)    
+## show system alarms | no-more
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 14:31:06 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 14:31:06 CST  Minor  License for feature IDP-SIG(29) is about to expire
+## show system connections | match 7804
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0

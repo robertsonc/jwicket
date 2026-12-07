@@ -1,0 +1,7 @@
+2026-12-06 19:49:18,157 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev4 payload=96503930ac5041e3
+2026-12-06 19:49:54,261 INFO jwicket.web DESK_IP "GET /api/session HTTP/1.1" 200 -
+2026-12-07 13:51:28,806 INFO jwicket.web DESK_IP "GET / HTTP/1.1" 200 -
+2026-12-07 14:43:07,662 INFO jwicket.web DESK_IP "GET / HTTP/1.1" 200 -
+2026-12-07 18:48:25,919 INFO jwicket.web DESK_IP "GET / HTTP/1.1" 200 -
+2026-12-07 19:52:19,311 INFO jwicket.web DESK_IP "GET / HTTP/1.1" 200 -
+2026-12-07 19:52:47,063 INFO jwicket.web DESK_IP "GET /api/session HTTP/1.1" 200 -
