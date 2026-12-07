@@ -75,7 +75,9 @@ def run(args: List[str], cwd: Path) -> Tuple[int, str, str]:
 class BundleIsolationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.tmp = Path(tempfile.mkdtemp(prefix="jwicket-bundle-"))
+        # Resolved: on macOS the temp directory is under /var, a link to /private/var, and the bundle
+        # reports the real path it removed from sys.path.
+        cls.tmp = Path(tempfile.mkdtemp(prefix="jwicket-bundle-")).resolve()
         cls.jet = cls.tmp / "jet"
         cls.jet.mkdir()
         cls.bundle = cls.jet / "jwicket.py"

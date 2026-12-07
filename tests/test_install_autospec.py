@@ -298,15 +298,33 @@ class AutospecTests(unittest.TestCase):
 
         dev = create_autospec(Device, instance=True)
         dev.rpc = create_autospec(_RpcMetaExec, instance=True)
-        dev.rpc.cli.return_value = etree.XML("<jet-script-results/>")
+        dev.execute.return_value = etree.XML("<jet-script-results/>")
         session, _ = self.adapter(dev)
         self.assertEqual(session.read("command"), "<jet-script-results/>")
-        dev.rpc.cli.assert_called_once_with("show extension-service status jwicket.py", format="xml")
+        dev.execute.assert_called_once()
+        (sent,), kwargs = dev.execute.call_args
+        # The XML rpc.cli(..., format="xml") would build, with the read timeout made explicit.
+        self.assertEqual(etree.tostring(sent), b"<command>show extension-service status jwicket.py</command>")
+        self.assertEqual(kwargs, {"normalize": False, "dev_timeout": 60})
+        dev.rpc.cli.assert_not_called()
         with self.assertRaises(ValueError):
             session.read("command", command="show configuration")
         with self.assertRaises(ValueError):
             session.write("command")
-        self.assertEqual(dev.rpc.cli.call_count, 1)
+        self.assertEqual(dev.execute.call_count, 1)
+
+    def test_status_fallback_times_out_and_retries_like_every_read(self) -> None:
+        """Review queue, 2026-12-06: the CLI status read is bounded by the read timeout and retried (SC-17)."""
+        from jnpr.junos import Device
+
+        dev = create_autospec(Device, instance=True)
+        dev.execute.side_effect = self.ez.RpcTimeoutError(dev, "command", 60)
+        session, _ = self.adapter(dev)
+        with self.assertRaises(transport.ReadTimeout):
+            session.read("command")
+        self.assertEqual(dev.execute.call_count, 4)  # one read and three retries
+        for call in dev.execute.call_args_list:
+            self.assertEqual(call[1]["dev_timeout"], 60)  # call.kwargs needs Python 3.8
 
     def test_raw_replies_never_reach_the_logs(self) -> None:
         """SC-13, spec 8.10: the real adapter logs RPC names and sizes at DEBUG, never a reply's text."""

@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Draft.** Built in the same change as this spec (owner decision 4), against fake device sessions and synthetic replies only. No installer has run on a device. Nothing qualified. Every device step is **unverified** until the lab run Q-INST-06 records it, except steps marked "verified (spike)" or "verified on SRX4100", the latter from J-Wicket's own bundle run by hand on a lab SRX4100 ([srx4100]). Every installer prints `DEVICE_STATUS` (8.4) until the lab owner certifies Q-INST-06. Revision 4 (2026-11-25) applies that run's facts (22) |
+| Status | **Draft.** Built in the same change as this spec (owner decision 4), against fake device sessions and synthetic replies. Only the workstation installer (M1) has run on a device: dev4 installed and uninstalled twice on one lab SRX4100 on 2026-12-06, owner-verified, not certified ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)). Nothing qualified. Every device step is **unverified** until the lab run Q-INST-06 records it, except steps marked "verified (spike)" or "verified on SRX4100", the latter from J-Wicket's own bundle run by hand on a lab SRX4100 ([srx4100]). Every installer prints `DEVICE_STATUS` (8.4) until the lab owner certifies Q-INST-06. Revision 4 (2026-11-25) applies that run's facts (22) |
 | Parity priority | Beyond parity. J-Web 24.4 needs no install, and from Junos 25.2R1 J-Web itself is an optional package (6.13, M12). Installing J-Wicket is the precondition for every ledger row: a foundation (`P0`) enabler with no ledger row of its own |
 | Gate | Lab tooling for G1. **Every installer is lab-gated until G1 passes** (owner decision, 2026-11-24). Nothing here makes J-Wicket installable on a production SRX: that stays a G5 matter ([governance](../governance.md#3-gates-g0-to-g5)); what lifting the gate at G1 means is open question 1 |
 | Proposed release lanes | [Lab/dev, read-only alpha, and production](../governance.md#34-labdev-read-only-alpha-and-production) separate exploratory evidence from release qualification. The proposal does not lift this spec’s lab gate or relax installer refusals. |
@@ -19,7 +19,7 @@ source independent of the release page. Nothing changes until the tool has shown
 configuration change, the posture warning and the facts that would betray a production box, and the
 operator has typed the host name of the lab device. Every change, the one-time bootstrap included,
 is a `commit confirmed` that the tool confirms only after J-Wicket proves on the device that the
-build just installed is the one running. This change builds it; none of it has touched a device.
+build just installed is the one running. This change builds it; of the methods, only M1 has run on a device (one lab SRX4100, owner-verified; see the table).
 The only proven way to install is still [deploy-lab.md](../deploy-lab.md), run by hand on a lab
 SRX4100 on 2026-11-24; revision 4 takes that run's facts as verified and changes the design where
 they contradict it: TLS access, no directory creation, Python 3.7, hardware attestation.
@@ -30,10 +30,10 @@ they contradict it: TLS access, no directory creation, Python 3.7, hardware atte
 | Workstation installer (M1), also the executor of M2 and M3 | In this change, against fake sessions, adversarial timing included | AC-006-13 to AC-006-30, AC-006-44 |
 | Ansible (M2), on-box op script (M4, M4U), container (M3), containerlab topology (M8) | In this change; the image is built locally from a pinned Dockerfile (never yet built with Docker; CI's container job builds it and never pushes it) | AC-006-31, AC-006-32, AC-006-34, AC-006-35 |
 | Bundle changes D2 and D3 | In this change | AC-006-37, AC-006-38 |
-| Release workflow | In this change; no tag pushed (the first, `v0.1.0.dev1`, waits for the owner's go) | AC-006-39 to AC-006-41 |
+| Release workflow | In this change. Tags `v0.1.0.dev1` to `v0.1.0.dev4` pushed; dev2 to dev4 published as lab pre-releases (2026-11-25 to 2026-11-27), dev1 left a draft | AC-006-39 to AC-006-41 |
 | Cut (4.1) | Setup mode D1, `serve` mirror, ZTP renderer | AC-006-27 rewritten; AC-006-33, AC-006-36 withdrawn |
 | Adaptive preflight (7.12, [ADR 0015](../adr/0015-verified-installer-profiles.md)) | Design accepted by the owner on 2026-11-26; security review pending (D1); **not built** | AC-006-45 to AC-006-50 (not met) |
-| On a device | **No installer has run.** The spike verified `scp -O`, the four extension-service statements, start at commit, respawn and the CLI start of a non-daemonized app, with its own daemon on one vSRX ([spike evidence](../evidence/2026-11-23-vsrx-spike/README.md)). The bundle then ran by hand on a lab SRX4100, 25.2R1-S1.4: the diagnostic and runtime statements, `commit confirmed 5` confirmed after a check, TLS on fxp0 in `mgmt_junos` ([srx4100]; section 14) | Q-INST-06 |
+| On a device | **M1 only, on one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified.** On 2026-11-28 dev4's preview authenticated, read the device and refused before any write, as designed ([record](../evidence/2026-11-28-srx4100-dev4-preflight/README.md)). On 2026-12-06 M1 uninstalled and reinstalled dev4 twice with every health check passing ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)). Not yet run: re-run, induced failure and revert, upgrade, `tunnel`, any other method, any vSRX. Before that, the spike verified `scp -O`, the four extension-service statements, start at commit, respawn and the CLI start of a non-daemonized app, with its own daemon on one vSRX ([spike evidence](../evidence/2026-11-23-vsrx-spike/README.md)). The bundle then ran by hand on a lab SRX4100, 25.2R1-S1.4: the diagnostic and runtime statements, `commit confirmed 5` confirmed after a check, TLS on fxp0 in `mgmt_junos` ([srx4100]; section 14) | Q-INST-06 |
 
 A passing unit test shows what the installer sends and how it reacts to fakes; it proves nothing
 about a device. Where a fake encodes a reply shape or an argument name, AC-006-29 ties it to the SRX
