@@ -74,6 +74,52 @@ class Phase2Tests(unittest.TestCase):
         self.assertIsNone(busy.check(8.0, 60.0))
         self.assertIsNotNone(busy.check(8.0, 60.1))
 
+    def test_emulated_reads_follow_jwicket_guard_and_gauge(self) -> None:
+        calls = []
+        counts = {"active": 6000, "matching": None}
+
+        class Reply:
+            def findall(self, path: str) -> list:
+                return [1, 2, 3]
+
+        class Rpc:
+            def get_flow_session_information(self, **kwargs: str) -> object:
+                calls.append(dict(kwargs))
+                return kwargs if kwargs.get("summary") else Reply()
+
+        class Dev:
+            rpc = Rpc()
+
+        class Sess:
+            MAX_UNFILTERED = 5000
+
+            @staticmethod
+            def parse_summary(reply: dict) -> dict:
+                if "destination_port" in reply:
+                    return {"active": counts["active"], "matching": 100}
+                return {"active": counts["active"], "matching": counts["matching"]}
+
+        op = self.m.Emulated.__new__(self.m.Emulated)
+        op.dev, op.user, op.sess, op.gauge_at = Dev(), "e1", Sess(), float("-inf")
+        # Unfiltered above 5,000: the summary only, no list.
+        out = op.read({})
+        self.assertEqual((out["matching"], out["listed"]), (6000, False))
+        self.assertEqual(calls, [{"summary": True}])
+        # Unfiltered at or under 5,000: summary then list.
+        calls.clear()
+        counts["active"] = 5000
+        self.assertTrue(op.read({})["listed"])
+        self.assertEqual(calls, [{"summary": True}, {}])
+        # Filtered: counted summary, the gauge once per 30 s, then the list of the 100.
+        calls.clear()
+        out = op.read({"destination-port": "9001"})
+        self.assertEqual((out["matching"], out["rows"]), (100, 3))
+        self.assertEqual(calls, [{"summary": True, "destination_port": "9001"}, {"summary": True},
+                                 {"destination_port": "9001"}])
+        calls.clear()
+        op.read({"destination-port": "9001"})
+        self.assertEqual(len(calls), 2)  # no second gauge within 30 s
+
 
 if __name__ == "__main__":
     unittest.main()

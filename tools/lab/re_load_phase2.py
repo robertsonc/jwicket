@@ -22,6 +22,13 @@ the abort criteria it can see (plan section 5): short-window idle 0, or at or be
 than 60 s; a CLI command slower than 5 s or failing; SPU CPU more than 20 points over its first
 reading; ``outbound-ssh`` gone; a new system alarm. The ping canary runs beside it.
 
+With ``--emulate`` no one signs in to J-Wicket: each operator is a NETCONF session of the collector
+account that sends exactly what J-Wicket's Sessions read sends (``live._read_table``): the counted
+summary with the filters; when filtered, the table-wide gauge at most every 30 s; then the list only
+when the count is known and at most ``MAX_UNFILTERED`` (5,000), parsed with J-Wicket's own
+``parse_summary``. That measures the device-side cost; it does not exercise J-Wicket's daemon or
+API. Run it with ``PYTHONPATH=src``.
+
 Operator passwords are asked once on the terminal (``getpass``) and kept in memory only. The
 device's certificate is pinned by its SHA-256. It sends no configuration RPC.
 """
@@ -250,6 +257,56 @@ def poll(op: Operator, tag: str, query: str, until: float, log: Log, stop: threa
         stop.wait(max(0.0, min(wait, until - time.monotonic())))
 
 
+class Emulated:
+    """One operator's Sessions reads, as J-Wicket sends them, on its own NETCONF session."""
+
+    GAUGE_TTL_S = 30.0
+
+    def __init__(self, dev: Any, user: str) -> None:
+        from jwicket.junos import sessions as sessmod  # J-Wicket's own parser and limit (PYTHONPATH=src)
+
+        self.dev, self.user, self.sess = dev, user, sessmod
+        self.gauge_at = float("-inf")
+
+    def read(self, filters: Dict[str, str]) -> Dict[str, Any]:
+        kwargs = {k.replace("-", "_"): v for k, v in filters.items()}
+        out: Dict[str, Any] = {"status": "ok"}
+        started = time.monotonic()
+        t = time.monotonic()
+        counted = self.sess.parse_summary(self.dev.rpc.get_flow_session_information(summary=True, **kwargs))
+        out["summary_s"] = round(time.monotonic() - t, 3)
+        if filters and time.monotonic() - self.gauge_at >= self.GAUGE_TTL_S:
+            t = time.monotonic()
+            self.dev.rpc.get_flow_session_information(summary=True)
+            out["gauge_s"] = round(time.monotonic() - t, 3)
+            self.gauge_at = time.monotonic()
+        matching = counted.get("matching")
+        if matching is None and not filters:
+            matching = counted.get("active")
+        out["matching"] = matching
+        if matching is None or matching > self.sess.MAX_UNFILTERED:
+            out["listed"] = False
+        else:
+            t = time.monotonic()
+            reply = self.dev.rpc.get_flow_session_information(**kwargs)
+            out["list_s"] = round(time.monotonic() - t, 3)
+            out["rows"] = len(reply.findall(".//flow-session"))
+            out["listed"] = True
+        out["seconds"] = round(time.monotonic() - started, 3)
+        return out
+
+
+def poll_emulated(op: Emulated, tag: str, filters: Dict[str, str], until: float, log: Log,
+                  stop: threading.Event, every: float = 5.0) -> None:
+    while time.monotonic() < until and not stop.is_set():
+        try:
+            brief = op.read(filters)
+        except Exception as exc:  # noqa: BLE001 - recorded; the browser would show the error and poll on
+            brief = {"status": "error", "error": str(exc)[:200]}
+        log.write({"kind": "read", "step": tag, "user": op.user, "emulated": True, **brief})
+        stop.wait(max(0.0, min(every, until - time.monotonic())))
+
+
 # --- the run --------------------------------------------------------------------------------------
 
 
@@ -258,8 +315,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--host", required=True)
     ap.add_argument("--user", required=True, help="the collector's Junos account (key login)")
     ap.add_argument("--key", required=True)
-    ap.add_argument("--jwicket", required=True, help="J-Wicket's base URL, https://<address>:<port>")
-    ap.add_argument("--cert-sha256", required=True)
+    ap.add_argument("--jwicket", help="J-Wicket's base URL, https://<address>:<port>")
+    ap.add_argument("--cert-sha256")
+    ap.add_argument("--emulate", action="store_true", help="send J-Wicket's reads over NETCONF; no sign-in")
     ap.add_argument("--operators", default="jw-ro,jw-su,jw-ro,jw-su")
     ap.add_argument("--loadhost", required=True, help="ssh destination of load host A")
     ap.add_argument("--loadhost-key", required=True)
@@ -274,8 +332,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = ap.parse_args(argv)
     names = operator_names(args.operators)
     sizes = [int(s) for s in args.sizes.split(",")]
+    if not args.emulate and not (args.jwicket and args.cert_sha256):
+        ap.error("--jwicket and --cert-sha256 are needed unless --emulate")
 
-    passwords = {n: getpass.getpass(f"J-Wicket password for {n}: ") for n in dict.fromkeys(names)}
+    passwords = {} if args.emulate else {
+        n: getpass.getpass(f"J-Wicket password for {n}: ") for n in dict.fromkeys(names)}
     from jnpr.junos import Device  # PyEZ, the installer's pinned version
 
     def device() -> Any:
@@ -286,7 +347,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     args.out.mkdir(parents=True, exist_ok=True)
     log = Log(args.out / "samples.jsonl")
-    pin = PinnedContext(args.cert_sha256)
+    pin = PinnedContext(args.cert_sha256 or "00" * 32)
     cli = ["ssh", "-i", args.key, "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", f"{args.user}@{args.host}"]
     load = ["ssh", "-i", args.loadhost_key, "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", args.loadhost]
     sampler, puller = device(), device()
@@ -375,20 +436,39 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         stop.wait(max(0.0, seconds))
 
     def operators_step(tag: str, query: str, users: List[str]) -> None:
+        until_holder: List[float] = []
+        threads: List[threading.Thread] = []
+        if args.emulate:
+            filters = {"destination-port": query.split("=", 1)[1]} if query else {}
+            devs = [device() for _ in users]
+            log.write({"kind": "sign-in", "step": tag, "emulated": True, "sessions": len(devs)})
+            until_holder.append(time.monotonic() + args.step)
+            ems = [Emulated(d, f"emulated-{i + 1}") for i, d in enumerate(devs)]
+            threads = [threading.Thread(target=poll_emulated, args=(e, tag, filters, until_holder[0], log, stop),
+                                        daemon=True) for e in ems]
+            for th in threads:
+                th.start()
+            for th in threads:
+                th.join()
+            for d in devs:
+                d.close()
+            log.write({"kind": "sign-out", "step": tag, "emulated": True})
+            return
         ops = [Operator(args.jwicket, u, passwords[u], pin) for u in users]
         for op in ops:
             log.write({"kind": "sign-in", "step": tag, "user": op.user, **op.sign_in()})
         until = time.monotonic() + args.step
         threads = [threading.Thread(target=poll, args=(op, tag, query, until, log, stop), daemon=True) for op in ops]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
         for op in ops:
             log.write({"kind": "sign-out", "step": tag, "user": op.user, "status": op.sign_out()})
 
     log.write({"kind": "start", "host": "LAB_MGMT_IP", "user": args.user, "sizes": sizes, "hold": args.hold,
-               "step": args.step, "operators": names, "direct_pulls": args.direct_pulls})
+               "step": args.step, "operators": names, "direct_pulls": args.direct_pulls,
+               "emulate": args.emulate})
     watcher = threading.Thread(target=collect, name="collector", daemon=True)
     watcher.start()
     try:
