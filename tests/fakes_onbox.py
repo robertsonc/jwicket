@@ -214,6 +214,10 @@ class Injections:
     refuse_overwrite: bool = False
     refuse_start: bool = False
     restart_loop: bool = False
+    # Spike T6 (vSRX): a commit that changes the app's configuration restarts it. Off by default: on SRX4100
+    # 25.2R1-S1.4 a checksum-only commit, and its rollback, left the running daemon as it was (verified).
+    commit_restarts: bool = False
+    refuse_restart: bool = False  # extension-service-daemonize-restart answers an error
     jet_status_syntax_error: bool = False
     # JET status replies scripted in order, consumed one per status read (native or CLI fallback); an entry
     # starting "RPCERROR:" is a refused read with that message. Empty: the device answers as modelled.
@@ -393,7 +397,8 @@ class FakeBox:
 
     # -- the daemon ------------------------------------------------------------------------------------
 
-    def reconcile(self) -> None:
+    def reconcile(self, *, force: bool = False) -> None:
+        """Start, keep or stop the daemon after a commit; ``force`` is an explicit restart."""
         eff = self.effective()
         app = " ".join(plan.STANZA_KEYS["F-DAEMON"])
         stanza = frozenset(eff.under(app))
@@ -416,6 +421,13 @@ class FakeBox:
         identity = (file.sha256, settings.sha256, stanza)
         if self.daemon is not None and self.daemon.identity == identity:
             return
+        if self.daemon is not None and not self.inject.commit_restarts and not force:
+            old = self.daemon.identity
+            checksum = app + " checksum sha-256"
+            if old[1] == identity[1] and {p for p in old[2] if p[0] != checksum} == {
+                p for p in stanza if p[0] != checksum
+            }:
+                return  # only the bytes and their checksum changed: Junos does not restart it (SRX4100)
         values = settings_of(settings.data)
         tls = "tls_cert" in values
         # The daemon's own checks (settings.py), as far as the fake models them: a TLS pair it can trust.
@@ -653,6 +665,23 @@ class FakeBox:
             if self.daemon is not None and not self.inject.stop_ignored:
                 self.daemon = None
             return "<ok/>"
+        if name == "extension-service-daemonize-restart":
+            app = str(args["application-name"])
+            stanza = " ".join(plan.STANZA_KEYS["F-DAEMON"])
+            if app != plan.DAEMON_FILE or not frozenset(self.effective().under(stanza)):
+                raise FakeErrors.RpcError(f"error: invalid script name: {app}")
+            if self.inject.refuse_restart:
+                raise FakeErrors.RpcError("error: restart failed")
+            old = self.daemon.pid if self.daemon is not None else None
+            self.calls.append(("daemon-restart", old))
+            self.daemon = None
+            self.reconcile(force=True)
+            return (
+                "<extension-service-daemonize-restart-status><extension-service-stop-status>"
+                f"Extension-service application '{app}' with pid: {old} exited with return: -1"
+                "</extension-service-stop-status><extension-service-start-status>Extension-service application "
+                "restarted successfully</extension-service-start-status></extension-service-daemonize-restart-status>"
+            )
         raise AssertionError(f"unhandled RPC {name}")
 
     # -- what the tests look at ------------------------------------------------------------------------

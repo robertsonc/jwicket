@@ -169,6 +169,15 @@ INSTALL_RPCS: Mapping[str, RpcSpec] = {
         "yang:junos-es-rpc-request",
         "verified tag; effect on a daemonized app unknown (Q-INST-03)",
     ),
+    # 'request extension-service restart-daemonize-app jwicket.py' (spec 9.4). On SRX4100 25.2R1-S1.4 its
+    # '| display xml rpc' is this element with <application-name>, and one run stopped the running daemon and
+    # started a new one from the file on disk (verified, docs/evidence/2026-12-07-srx4100-dev5-upgrade).
+    "extension-service-daemonize-restart": RpcSpec(
+        frozenset({"application-name"}),
+        "write",
+        "yang:junos-es-rpc-request",
+        "verified tag and effect on SRX4100 25.2R1-S1.4 (one run); its NETCONF reply text is inferred",
+    ),
     # Junos XML protocol operations, sent by PyEZ's Config and get_config (not in the rpc YANG modules):
     # [xml-confirm], [load-guide], [nc-sessions], [xml-compare] (verified).
     "get-configuration": RpcSpec(frozenset(), "read", "junos-xml-protocol", "verified"),
@@ -695,6 +704,30 @@ def output_text(reply: Reply, tags: Iterable[str] = ("output", "configuration-ou
         if tag in wanted:
             return "".join(node.itertext())
     return None
+
+
+RESTART_STATUS_TAGS = ("extension-service-stop-status", "extension-service-start-status", "output")
+
+
+def restart_status_text(reply: Reply) -> Optional[str]:
+    """The text of a restart reply, one line per element: <extension-service-stop-status> and
+    <extension-service-start-status> in the junos-es 23.2R1 YANG output of extension-service-daemonize-restart
+    (verified), or an <output>. On SRX4100 the CLI printed "... exited with return: -1" and "... restarted
+    successfully" (verified); that the NETCONF reply carries the same text is inferred. For display only."""
+    if reply is None or isinstance(reply, state.RpcErrorReply):
+        return None
+    try:
+        root = state.parse_xml(reply)
+    except state.ReplyError:
+        return None
+    lines = []
+    for node in root.iter():
+        tag = node.tag.rsplit("}", 1)[-1] if isinstance(node.tag, str) else ""
+        if tag in RESTART_STATUS_TAGS:
+            text = "".join(node.itertext()).strip()
+            if text:
+                lines.append(text)
+    return "\n".join(lines) or None
 
 
 def error_text(reply: Reply) -> Optional[str]:

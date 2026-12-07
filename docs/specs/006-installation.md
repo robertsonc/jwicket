@@ -1466,29 +1466,38 @@ R-UPGRADE-NOCHECKSUM):
    confirmed`; the new self-test and probe; checks; confirm. On failure the old bytes are copied back
    from `jwicket.py` (still the old build) before the deadline, and Junos rolls the checksums back.
 4. **Runtime:** lock; re-read; copy `jwicket.py` to `jwicket-prev.py`, verify the old hash; copy the
-   staging file onto `jwicket.py`, verify; load the new S13; structural check; `commit confirmed` at
-   once; C4 to C11 against the new version and payload; confirm; delete `jwicket-prev.py` and the
-   staging file. That the checksum commit restarts the app is **false** on the lab SRX4100, Junos
-   25.2R1-S1.4: the app ran on and C4 failed
-   ([2026-12-07 record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). Spike T6 on vSRX
-   recorded only that a committed change to the app's configuration restarted it. Until an explicit
-   restart is added and tested on a device, this upgrade fails safely at C4 on that release.
+   staging file onto `jwicket.py`, verify; load the new S13; structural check; read the daemon's
+   process id; `commit confirmed` at once; then the **restart**: if the process id changes within
+   10 s, the commit restarted the app and nothing more is sent; otherwise
+   `extension-service-daemonize-restart` for `jwicket.py` (`request extension-service
+   restart-daemonize-app jwicket.py`). C4 to C11 against the new version and payload; confirm; delete
+   `jwicket-prev.py` and the staging file. A checksum-only commit did not restart the app on the lab
+   SRX4100, Junos 25.2R1-S1.4, and the restart command did (**verified**,
+   [2026-12-07 record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). Spike T6 on vSRX
+   recorded that a committed change to the app's configuration restarted it, so a restart by the
+   commit is looked for first: a second one would write a second start line, which C4 reads as a
+   restart loop. A refused restart leaves the old build running, and C4 fails the stage.
 5. **A failed check:** `jwicket-prev.py` copied back and verified before the deadline; no confirm;
-   after the rollback the old S13 value is required (the old start line is not yet checked; that a
-   rollback restarts the app is **inferred**, Q-INST-03). After a session drop, the committed checksum
-   is read before the matching bytes are restored.
+   after the rollback the old S13 value is required. The rollback does not restart the app either
+   (**verified** on that SRX4100), so when a new build was started (by the commit or the restart), the
+   previous build is restarted once Junos has rolled the stage back and `jwicket.py` holds the old
+   bytes, and a new start line is looked for for up to C4's limit. `jwicket-prev.py` and the staging
+   file are then deleted. Without the rollback or the old bytes, nothing is restarted or deleted, and
+   the output names both files and the restart command. After a session drop, the committed checksum
+   is read before the matching bytes are restored, and the previous build is then restarted the same
+   way (whether a new build had started is not known; restarting the previous one is harmless).
 6. Whether `file-copy` or `file-rename` onto an existing file overwrites, refuses or prompts is
    **unknown**: [file-rename] and [file-copy] are silent (Q-INST-01). If the device refuses, the
    upgrade stops before its commit (exit 4) with the box consistent (the old daemon; at worst new
    diagnostic copies with confirmed checksums) and says to uninstall and install. `jwicket.py` is
    never deleted to make room (INV-06).
 
-`request extension-service restart-daemonize-app` (23.2R1, [ext-restart], **verified** to exist;
-behaviour **verified** once on the lab SRX4100, Junos 25.2R1-S1.4: it stopped the running daemon and
-started a new one from the file on disk at once) is not used yet. It was left out on the assumption
-that the checksum commit restarts the app, which the same device showed false. It is the candidate
-for the explicit restart after the runtime commit, and again after a failed check's restore
-([record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#restart-test-and-clean-up)).
+`request extension-service restart-daemonize-app` (23.2R1, [ext-restart], **verified** to exist; its
+`| display xml rpc` is `<extension-service-daemonize-restart>` with `<application-name>`, and one run
+stopped the running daemon and started a new one from the file on disk at once, both **verified** on
+the lab SRX4100, Junos 25.2R1-S1.4,
+[record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#restart-test-and-clean-up)). Its
+NETCONF reply text is **inferred** and only displayed. On vSRX it is **unverified**.
 
 ### 9.5 Uninstall
 
@@ -1678,6 +1687,7 @@ fixture.
 | Diagnostics | `extension-service-start` (`application-name`) | **Verified** (YANG), with an `output` leaf |
 | Process status | `show extension-service status <app>`; candidate tag `jet-application-status` | **Verified** command ([show-ext]) and tag ([yang-ext]); this use **inferred** |
 | Stop (uninstall) | `extension-service-stop` | Documented (research EXT-13); effect on a daemonized app **unknown** |
+| Restart (upgrade, 9.4) | `extension-service-daemonize-restart` (`application-name`) | SRX YANG 23.2R1 ([yang-request], **verified**); the CLI form's RPC and its effect **verified** on SRX4100 25.2R1-S1.4; the NETCONF reply text **inferred** |
 | SCP | `scp -t <path>` over the own client (`scp` 0.16.2) | **Verified** (source); `scp -O` by the spike |
 | Shell | `sysctl security.mac.veriexec.state` only | The spike's exact command; `loaded active enforce` on SRX4100 |
 | Health (C8, `tls`) | HTTPS `GET /api/session` to the listen address, the certificate pinned | Not a Junos RPC; **unverified** |
@@ -1776,7 +1786,9 @@ Every claim is labelled where it is made; these are the ones a lab run must sett
 | Root's exact `mkdir -m 700 ... && chown` gives `drwx------` | **Inferred** (deploy-lab step 3; the run recorded the chown, not the command line) | 9.3 |
 | Owner and mode after SCP, `file copy`, refresh-from; overwriting by `file-copy` or `file-rename` | **Unknown** | Q-INST-01 |
 | A missing JET file fails the commit | **Inferred** (YANG `optional`) | Q-INST-03 |
-| Rollback restarts the old daemon / deleting the stanza stops it / `extension-service-stop` stops it | **Inferred** / **unknown** / **unknown** | Q-INST-03 |
+| A checksum-only commit, and its rollback, restart the running daemon | **False on SRX4100** 25.2R1-S1.4 (neither did); vSRX **unknown** (T6 recorded a restart for a change it did not name) | Q-INST-03 |
+| `restart-daemonize-app` restarts the daemon from the file on disk | **Verified on SRX4100** (one run); vSRX **unverified** | Q-INST-03 |
+| Deleting the stanza stops the daemon / `extension-service-stop` stops it | **Unknown** / **unknown** | Q-INST-03 |
 | A plain session close rolls a pending confirmed commit back early | **Inferred** (documented for termination) | Q-INST-03 |
 | Group inheritance for these hierarchies | **Inferred** | Q-INST-04 |
 | `extension-service-start`'s `output` carries standard output over NETCONF | **Unknown** (a YANG leaf exists; the CLI printed the JSON on SRX4100, **verified**; the NETCONF reply was not recorded) | Q-INST-05 |
@@ -1874,7 +1886,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | AC-006-16 | A newest entry not this stage's before the confirm, or a lost lock or session in the health window: no confirm, none from a new session, exit 5 | `test_install_adversarial.py`: `ConfirmGuardTests` |
 | AC-006-17 | `commit confirmed` carries N `Minutes` and a comment; the confirm only when every required check, C10 and C11 pass 60 s before the deadline; a missed deadline never reports success | `test_install_workstation.py`: `ConfirmTests` |
 | AC-006-18 | After a failed stage, the revert removes exactly what this run's confirmed stages added, then this run's files; `--keep-partial` skips it; `--rollback-now` acts only on a typed `rollback` | `test_install_plan.py`: `RevertTests`; `test_install_workstation.py`: `RevertTests` |
-| AC-006-19 | Upgrade: new bytes to the staging name; diagnostic copies replaced only right before their checksum commit; `jwicket-prev.py` kept; a failed check restores by copy before the deadline; a refused overwrite stops before the commit, nothing deleted; after a drop the committed checksum is read before any restore | `test_install_workstation.py`: `UpgradeTests` |
+| AC-006-19 | Upgrade: new bytes to the staging name; diagnostic copies replaced only right before their checksum commit; `jwicket-prev.py` kept; after the runtime commit one restart, and none when the commit restarted the daemon; a refused restart keeps the old build; a failed check restores by copy before the deadline, and after the rollback restarts the previous build and deletes the two copies; a refused overwrite stops before the commit, nothing deleted; after a drop the committed checksum is read before any restore | `test_install_workstation.py` and `test_install_op.py`: `UpgradeTests` |
 | AC-006-20 | A re-run on the installed state plans no stage or write, only the read checks | `test_install_workstation.py`: `IdempotencyTests` |
 | AC-006-21 | Static: no `shell=True`, `eval`, `exec`, `os.system` in `tools/jwicket_install/`; no `FS.mkdir`, `FS.rmdir`, `FS.symlink`, `SW.safe_copy`, `request_shell_execute`, `kill_session`, `commit_check`, `make-directory`, `direct-tcpip`; no reachable `<check`, `<validate` or `commit check`; ruff `S` clean | `test_install_cli.py`: `StaticTests`; `ruff check tools` |
 | AC-006-22 | No password option; `getpass`; no password or token in logs, standard output, receipt, journal or plan JSON; `secret`, `$9$`, `encrypted-password` and URLs with user info never reach parsed state or outputs; no filter asks for `secret` | `test_install_cli.py`: `CredentialTests`; `test_install_state.py`: `SecretTests` |

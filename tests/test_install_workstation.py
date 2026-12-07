@@ -811,15 +811,81 @@ class UpgradeTests(Base):
             ]
         )
 
+    def test_upgrade_restarts_the_daemon_the_commit_left_running(self) -> None:
+        """SRX4100 25.2: the checksum commit leaves the old daemon running (the fake's default), so the
+        executor restarts it once, and C4 sees exactly one new start line, the new build's."""
+        assert self.device.daemon is not None
+        old_pid = self.device.daemon.pid
+        code, console = self.install(self.new)
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        restarts = [c[2] for c in self.later() if c[0] == "rpc" and c[1] == "extension-service-daemonize-restart"]
+        self.assertEqual(restarts, [{"application-name": plan.DAEMON_FILE}])
+        names = [c[1] if c[0] == "rpc" else c[0] for c in self.later()]
+        restart = names.index("extension-service-daemonize-restart")
+        self.assertEqual(names[:restart].count("commit"), 3)  # after the runtime stage's confirmed commit
+        self.assertEqual(names[restart:].count("commit"), 1)  # then its confirming commit
+        self.assertIn("the commit did not restart J-Wicket: restarting it", console.text())
+        self.assertIn("request extension-service restart-daemonize-app jwicket.py", console.text())
+        self.assertIn("C4 pass", console.text())
+        assert self.device.daemon is not None
+        self.assertNotEqual(self.device.daemon.pid, old_pid)
+        self.assertEqual(self.device.daemon.payload, "4c" * 32)
+
+    def test_no_second_restart_when_the_commit_restarted_the_daemon(self) -> None:
+        """Spike T6 (vSRX): the commit restarted the app, so a second restart (two start lines, which C4
+        reads as a restart loop) is never sent."""
+        self.device.inject.commit_restarts = True
+        code, console = self.install(self.new)
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        self.assertFalse([c for c in self.later() if c[0] == "rpc" and c[1] == "extension-service-daemonize-restart"])
+        self.assertIn("Junos restarted J-Wicket with the commit", console.text())
+
+    def test_a_refused_restart_fails_the_stage_and_keeps_the_old_build(self) -> None:
+        self.device.inject.refuse_restart = True
+        assert self.device.daemon is not None
+        old_pid = self.device.daemon.pid
+        code, console = self.install(self.new)
+        self.assertEqual(code, plan.EXIT_CHECK_FAILED, console.text())
+        text = console.text()
+        self.assertIn("the device refused the restart", text)
+        self.assertIn("C4 fail", text)
+        self.assertIn("The new build never started, so the previous build kept running.", text)
+        assert self.device.daemon is not None
+        self.assertEqual(self.device.daemon.pid, old_pid)  # never stopped
+        self.assertNotIn(plan.BACKUP_PATH, self.device.files)
+        self.assertNotIn(plan.STAGING_PATH, self.device.files)
+
+    def test_a_failed_upgrade_restarts_the_previous_build_after_the_rollback(self) -> None:
+        """The new build started and failed C4; the rollback does not restart it (SRX4100), so after the
+        rollback and the restore the executor restarts the previous build and deletes the two copies."""
+        self.device.inject.restart_loop = True
+        code, console = self.install(self.new)
+        self.assertEqual(code, plan.EXIT_CHECK_FAILED, console.text())
+        text = console.text()
+        self.assertIn("After that, the previous build is put back", text)
+        self.assertNotIn("the revert stage removes", text)
+        later = self.later()
+        names = [c[1] if c[0] == "rpc" else c[0] for c in later]
+        restarts = [i for i, n in enumerate(names) if n == "extension-service-daemonize-restart"]
+        self.assertEqual(len(restarts), 2)
+        rollback = max(i for i, n in enumerate(names) if n == "get-configuration" and i < restarts[1])
+        self.assertLess(rollback, restarts[1])
+        self.assertIn("Junos rolled stage runtime back.", text)
+        self.assertIn("the previous build runs again", text)
+        assert self.device.daemon is not None
+        self.assertEqual(self.device.daemon.payload, "3d" * 32)
+        self.assertNotIn(plan.BACKUP_PATH, self.device.files)
+        self.assertNotIn(plan.STAGING_PATH, self.device.files)
+
     def test_after_a_session_drop_the_committed_checksum_is_read_before_restoring(self) -> None:
         self.device.on(
-            lambda c: c[0] == "rpc" and c[1] == "jet-application-status",
+            lambda c: c[0] == "rpc" and c[1] == "extension-service-daemonize-restart",
             lambda d: d.drop_latest(),
         )
         code, console = self.install(self.new)
         self.assertEqual(code, plan.EXIT_CHECK_FAILED, console.text())
         later = self.later()
-        drop = next(i for i, c in enumerate(later) if c[0] == "rpc" and c[1] == "jet-application-status")
+        drop = next(i for i, c in enumerate(later) if c[0] == "rpc" and c[1] == "extension-service-daemonize-restart")
         after = later[drop + 1 :]
         reads = [i for i, c in enumerate(after) if c[0] == "get-configuration" and c[1] == "committed"]
         restores = [i for i, c in enumerate(after) if c[0] == "rpc" and c[1] == "file-copy"]

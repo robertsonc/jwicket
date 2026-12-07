@@ -250,6 +250,11 @@ class Injections:
     commit_extra: Tuple[str, ...] = ()  # lines a commit script adds to the next confirmed commit's result
     refuse_start: bool = False
     restart_loop: bool = False
+    # Spike T6 (vSRX): a commit that changes the app's configuration restarts it. Off by default: on SRX4100
+    # 25.2R1-S1.4 a commit that changed only the checksum (with new bytes on disk) left the running daemon as
+    # it was, and so did its rollback (verified, docs/evidence/2026-12-07-srx4100-dev5-upgrade).
+    commit_restarts: bool = False
+    refuse_restart: bool = False  # extension-service-daemonize-restart answers an error
     pid_changes: bool = False
     jet_status_syntax_error: bool = False
     # JET status replies scripted in order, consumed one per status read (native or CLI fallback); an entry
@@ -468,7 +473,8 @@ class FakeDevice:
             return f"cannot listen on {bind}: Can't assign requested address", None
         return None, cert_sha
 
-    def reconcile(self) -> None:
+    def reconcile(self, *, force: bool = False) -> None:
+        """Start, keep or stop the daemon after a commit; ``force`` is an explicit restart."""
         eff = self.effective()
         app = " ".join(plan.STANZA_KEYS["F-DAEMON"])
         stanza = frozenset(eff.under(app))
@@ -495,6 +501,13 @@ class FakeDevice:
         identity = (file.sha256, settings.sha256, stanza, tls_files, (plan.MANAGEMENT_INSTANCE_KEY, "") in eff.pairs)
         if self.daemon is not None and self.daemon.identity == identity:
             return
+        if self.daemon is not None and not self.inject.commit_restarts and not force:
+            old = self.daemon.identity
+            checksum = app + " checksum sha-256"
+            if old[1:2] + old[3:] == identity[1:2] + identity[3:] and {
+                pair for pair in old[2] if pair[0] != checksum
+            } == {pair for pair in stanza if pair[0] != checksum}:
+                return  # only the bytes and their checksum changed: Junos does not restart it (SRX4100)
         problem, cert_sha = self._start_problem(values, eff)
         if self.inject.refuse_start:
             problem = "settings check failed"
@@ -822,6 +835,27 @@ class FakeNetconf:
             if d.daemon is not None and not d.inject.stop_ignored:
                 d.daemon = None
             return "<ok/>"
+        if name == "extension-service-daemonize-restart":
+            app = str(args["application-name"])
+            if app != plan.DAEMON_FILE or not d.stanza_configured(app):
+                raise transport.DeviceRefused(f"error: invalid script name: {app}")
+            if d.inject.refuse_restart:
+                raise transport.DeviceRefused("error: restart failed")
+            old = d.daemon.pid if d.daemon is not None else None
+            d.calls.append(("daemon-restart", old))
+            d.daemon = None
+            d.reconcile(force=True)
+            stopped = (
+                f"Extension-service application '{app}' with pid: {old} exited with return: -1"
+                if old is not None
+                else ""
+            )
+            return (
+                "<rpc-reply><extension-service-daemonize-restart-status>"
+                f"<extension-service-stop-status>{stopped}</extension-service-stop-status>"
+                "<extension-service-start-status>Extension-service application restarted successfully"
+                "</extension-service-start-status></extension-service-daemonize-restart-status></rpc-reply>"
+            )
         raise AssertionError(f"unhandled write {name}")
 
     def get_configuration(self, *, database: str, inherit: bool) -> transport.Reply:

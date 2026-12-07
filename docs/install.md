@@ -360,7 +360,7 @@ the only way a physical SRX gets through (the owner's decision of 2026-11-25,
 cluster status the installer could read, never a non-SRX or an unknown model. Chassis clusters, MNHA
 pairs and two routing engines stay refused. With it, the plan prints:
 
-> --lab-hardware: this device is not a vSRX ('show version' reports its model). J-Wicket has run on one lab SRX4100 by hand (docs/deploy-lab.md); this installer has run on no hardware, and the hardware procedure of governance decision D12 is not written: the lab owner decides. The production signs below are what a production firewall would show. After the host name, the installer asks you to type 'lab only'.
+> --lab-hardware: this device is not a vSRX ('show version' reports its model). This installer has run on one lab SRX4100, owner-verified and not certified; the hardware procedure of governance decision D12 is not written: the lab owner decides. The production signs below are what a production firewall would show. After the host name, the installer asks you to type 'lab only'.
 
 The production signs follow (model, release, serial, flow sessions, the outbound-SSH clients by
 name, the committers and the last commit time). After your host name matches, it asks:

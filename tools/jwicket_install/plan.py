@@ -428,11 +428,10 @@ STATE_DIR_LEFT = (
 )
 
 LAB_HARDWARE_WARNING = (
-    "--lab-hardware: this device is not a vSRX ('show version' reports its model). J-Wicket has run on one "
-    "lab SRX4100 by hand (docs/deploy-lab.md); this installer has run on no hardware, and the hardware "
-    "procedure of governance decision D12 is not written: the lab owner decides. The production signs below "
-    "are what a production firewall would show. After the host name, the installer asks you to type 'lab "
-    "only'."
+    "--lab-hardware: this device is not a vSRX ('show version' reports its model). This installer has run on "
+    "one lab SRX4100, owner-verified and not certified; the hardware procedure of governance decision D12 is "
+    "not written: the lab owner decides. The production signs below are what a production firewall would "
+    "show. After the host name, the installer asks you to type 'lab only'."
 )
 
 MANAGED_WARNING = (
@@ -837,6 +836,14 @@ def cli_refresh_from(
         f"request system scripts refresh-from extension-service file {name} url {url}{tail}"
         f"{_instance_tail(routing_instance)}"
     )
+
+
+def cli_restart(app: str) -> str:
+    """'request extension-service restart-daemonize-app jwicket.py': J-Wicket's daemon only. On SRX4100
+    25.2R1-S1.4 it stopped the running daemon and started a new one from the file on disk at once, and its
+    '| display xml rpc' is <extension-service-daemonize-restart> (verified, 2026-12-07 dev5 upgrade record)."""
+    _require(app == DAEMON_FILE, f"{app!r} is not J-Wicket's daemon")
+    return "request extension-service restart-daemonize-app " + app
 
 
 def cli_start(app: str) -> str:
@@ -2542,6 +2549,9 @@ class Stage:
     restore_on_failure: Tuple[FileStep, ...] = ()
     post_confirm_checks: Tuple[Check, ...] = ()
     already_committed: bool = False
+    # An upgrade's runtime stage (spec 9.4): after its commit the executor restarts J-Wicket's daemon unless
+    # the commit already did. A commit that changes only the checksum did not restart it on SRX4100 25.2.
+    restart_after_commit: bool = False
 
     @property
     def check_ids(self) -> Tuple[str, ...]:
@@ -3820,6 +3830,7 @@ def _stage(
     restore: Sequence[FileStep] = (),
     method: Method = Method.WORKSTATION,
     routing_instance: Optional[str] = None,
+    restart_after_commit: bool = False,
 ) -> Stage:
     comment = stage_comment(bundle, name)
     removed_keys = [s.key for s in remove if s.path not in {a.path for a in add}]
@@ -3836,6 +3847,7 @@ def _stage(
         ),
         files_after_confirm=tuple(after),
         restore_on_failure=tuple(restore),
+        restart_after_commit=restart_after_commit,
     )
 
 
@@ -4303,6 +4315,9 @@ def build_install_plan(
                 restore=restore["runtime"],
                 method=method,
                 routing_instance=routing_instance,
+                restart_after_commit=any(
+                    s.action == "replace" and s.path == DAEMON_PATH for s in before["runtime"]
+                ),
             )
         )
     if own is not None and "S8" in own.keys and options.remove_netconf:
@@ -4782,6 +4797,14 @@ def check_invariants(plan: Union[InstallPlan, UninstallPlan], prior: PriorState)
     present_before = set(prior.workstation_receipt.statements_present_before) if prior.workstation_receipt else set()
     for stage in plan.stages:
         _bad(stage.name in STAGE_NAMES, f"unknown stage {stage.name!r}")
+        _bad(
+            not stage.restart_after_commit
+            or (
+                stage.name == "runtime"
+                and any(s.action == "replace" and s.path == DAEMON_PATH for s in stage.files_before_commit)
+            ),
+            f"stage {stage.name}: a restart only follows the runtime commit of an upgrade",
+        )
         stage_lay = stage_layout(stage, layout)
         roots = [tuple(r.split(" ")) for r in ALLOWED_DIFF_HEADERS.get(stage.name, ())]
         if stage_lay is Layout.GROUP:

@@ -659,6 +659,56 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(pinned, (old_sha,))
         self.assertIn("The upgrade was rolled back to the previous build", harness.output)
 
+    def _restarts(self, box: f.FakeBox) -> List[Any]:
+        return [c for c in box.calls if c[0] == "rpc" and c[1] == "extension-service-daemonize-restart"]
+
+    def test_the_upgrade_restarts_the_daemon_the_commit_left_running(self) -> None:
+        box, _ = f.installed_box()
+        assert box.daemon is not None
+        old_pid = box.daemon.pid
+        self._operator_repins(box, confirm=False)
+        harness = f.Harness(box, bundle=self.NEW)
+        self.assertEqual(harness.run("", f.HOST), plan.EXIT_OK, harness.output)
+        self.assertEqual(len(self._restarts(box)), 1)
+        self.assertIn("the commit did not restart J-Wicket: restarting it", harness.output)
+        assert box.daemon is not None
+        self.assertNotEqual(box.daemon.pid, old_pid)
+
+    def test_no_second_restart_when_the_commit_restarted_the_daemon(self) -> None:
+        box, _ = f.installed_box()
+        box.inject.commit_restarts = True
+        self._operator_repins(box, confirm=False)
+        harness = f.Harness(box, bundle=self.NEW)
+        self.assertEqual(harness.run("", f.HOST), plan.EXIT_OK, harness.output)
+        self.assertEqual(self._restarts(box), [])
+        self.assertIn("Junos restarted J-Wicket with the commit", harness.output)
+
+    def test_a_failed_upgrade_restarts_the_previous_build_and_deletes_the_copies(self) -> None:
+        box, _ = f.installed_box()
+        old_sha = box.files[plan.DAEMON_PATH].sha256
+        self._operator_repins(box, confirm=False)
+        box.inject.restart_loop = True
+        harness = f.Harness(box, bundle=self.NEW)
+        self.assertEqual(harness.run("", f.HOST), plan.EXIT_CHECK_FAILED, harness.output)
+        self.assertEqual(len(self._restarts(box)), 2, harness.output)
+        self.assertIn("the previous build runs again", harness.output)
+        self.assertEqual(box.files[plan.DAEMON_PATH].sha256, old_sha)
+        self.assertNotIn(plan.BACKUP_PATH, box.files)
+        self.assertNotIn(plan.STAGING_PATH, box.files)
+
+    def test_a_refused_restart_keeps_the_old_build_running(self) -> None:
+        box, _ = f.installed_box()
+        assert box.daemon is not None
+        old_pid = box.daemon.pid
+        self._operator_repins(box, confirm=False)
+        box.inject.refuse_restart = True
+        harness = f.Harness(box, bundle=self.NEW)
+        self.assertEqual(harness.run("", f.HOST), plan.EXIT_CHECK_FAILED, harness.output)
+        self.assertIn("the device refused the restart", harness.output)
+        self.assertIn("The new build never started, so the previous build kept running.", harness.output)
+        assert box.daemon is not None
+        self.assertEqual(box.daemon.pid, old_pid)
+
     def test_a_pending_upgrade_unit_a_is_r_pending_until_plan_accepts_the_value_change(self) -> None:
         # The upgrade's unit A replaces S14's value, so its delta removes the old value; recognise_bootstrap
         # accepts additions only (PLAN), so the op script refuses it and Junos rolls it back.
