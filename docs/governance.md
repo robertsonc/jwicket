@@ -1598,6 +1598,31 @@ flowchart TB
 `P4` rows (later, or maybe) have no roadmap phase. A `P4` row can be `planned` once its shape is
 known; work on it starts only when the owner raises its priority.
 
+**Ideas, not on the roadmap.** Recorded so they are not lost. None is planned, and none starts
+until the owner raises it.
+
+- **Hosted J-Wicket over outbound SSH** (owner, 2026-12-06). J-Wicket runs as a hosted service
+  (for example `jwicket.harnessed.cloud`). Each SRX opens the connection itself with a second
+  `system services outbound-ssh client` stanza (`services netconf`), alongside any Security
+  Director Cloud client, and the service runs NETCONF over that socket (PyEZ
+  `Device(sock_fd=...)`, **unverified**). That removes the on-box limits (ADR 0001: Python 3.7,
+  no dependencies, no subprocess) and the install, and one service can serve many devices. It
+  would need an ADR superseding ADR 0001 and changes to ADRs 0002, 0003, 0005 and 0007. Open
+  questions:
+  1. Sign-in: one outbound connection signs in as one Junos account, so per-operator Junos sign-in
+     (ADR 0002) falls. The service would need its own sign-in, and its own record of who did what
+     carried into commit comments (ADR 0005).
+  2. Concurrency: whether one outbound connection carries more than one NETCONF channel.
+  3. Credential custody: the service holds a key that can commit to customers' firewalls. That
+     calls for a read-only class for reads, a vault or HSM, host-key pinning from the
+     connection header, and a per-device secret.
+  4. Device egress from the management instance to the service.
+  5. Positioning next to Security Director Cloud and Mist (ADR 0009).
+
+  Routing-engine cost does not change: a read costs the device the same whoever sends it
+  ([phase 1](evidence/2026-12-06-srx4100-re-load-phase1/README.md)). First step, if raised: a lab
+  spike with a desk-host listener and one outbound-ssh stanza under `commit confirmed`.
+
 The spike report's five phases map onto these: its phase 1 is phase 1, its "See everything" is
 phase 2, its "Change safely" is phase 4, and its "Operate and set up" is phase 5. The preview-only
 builder (phase 3) and production (phase 6) are new, and the hardware gate moved to G2
