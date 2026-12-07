@@ -1,0 +1,64 @@
+desk UTC 2026-12-07T21:58:28Z
+### show system commit | no-more
+0   2026-12-07 16:31:36 CST by root via other
+1   2026-12-07 16:26:15 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+2   2026-12-07 16:26:10 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics confirmed
+3   2026-12-07 16:26:04 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics lab-install
+4   2026-12-07 14:30:56 CST by root via cli
+    Confirm three password-only J-Wicket lab logins
+5   2026-12-07 14:30:51 CST by root via cli commit confirmed, rollback in 5mins
+    Add password-only J-Wicket lab accounts
+### show configuration system extensions | display set | no-more
+set system extensions extension-service application file jwicket.py checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+set system extensions extension-service application file jwicket.py daemonize
+set system extensions extension-service application file jwicket.py respawn-on-normal-exit
+set system extensions extension-service application file jwicket.py username jwicket
+set system extensions extension-service application file jwicket_probe.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+set system extensions extension-service application file jwicket_probe.py username jwicket
+set system extensions extension-service application file jwicket_selftest.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+set system extensions extension-service application file jwicket_selftest.py username jwicket
+### show configuration system scripts | display set | no-more
+set system scripts language python3
+### show configuration system services | display set | match "netconf|extension-service" | no-more
+set system services netconf ssh rate-limit 32
+set system services netconf rfc-compliant
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net services netconf
+### file list detail /var/db/scripts/jet/
+
+/var/db/scripts/jet/:
+total blocks: 27544
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  16:25 jwicket-next.py
+-rw-r--r--  1 jwicket wheel   2763907 Dec 7  16:26 jwicket-prev.py
+-rw-r--r--  1 jwicket wheel   2763907 Dec 7  16:27 jwicket.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  16:26 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  16:26 jwicket_selftest.py
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 9
+### file list detail /var/db/jwicket/
+
+/var/db/jwicket/:
+total blocks: 88
+-rw-------  1 jwicket wheel      3038 Dec 7  14:57 audit.jsonl
+-rw-------  1 jwicket wheel      2625 Dec 7  14:02 install-receipt.json
+-rw-------  1 jwicket wheel       545 Dec 7  14:02 jwicket.ini
+-rw-------  1 jwicket wheel      5764 Dec 7  16:25 jwicket.log
+-rw-------  1 jwicket wheel       303 Dec 7  16:26 probe-result.json
+-rw-------  1 jwicket wheel      1747 Dec 7  16:26 selftest-result.json
+-rw-r--r--  1 jwicket wheel      1078 Dec 7  14:02 tls.crt
+-rw-------  1 jwicket wheel      1708 Dec 7  14:02 tls.key
+total files: 8
+### show system alarms
+No alarms currently active
+### show system connections | match 7804
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0
+### https 9443
+200 0.058594s
