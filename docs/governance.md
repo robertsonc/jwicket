@@ -1433,6 +1433,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
   NETCONF, was tried. The [dev5 upgrade run](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)
   (SRX4100, NETCONF, owner-verified) showed that a runtime commit changing only the app's checksum
   does not restart the running daemon, and that its rollback neither restarts nor stops it.
+  In the [re-run](evidence/2026-12-07-srx4100-dev5-upgrade/README.md#re-run-with-the-restart-fix),
+  the installer's `extension-service-daemonize-restart` through NETCONF restarted the daemon after a
+  rollback.
   `request extension-service restart-daemonize-app jwicket.py` then restarted the running daemon at
   once: a new process and start line, HTTPS back within 7 s.
 
@@ -1493,7 +1496,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
   (install and uninstall) and [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)
   (re-run, induced failure and revert, uninstall, reinstall, port 9443 from the data plane). The
   [upgrade to dev5](evidence/2026-12-07-srx4100-dev5-upgrade/README.md) failed safely at C4: the
-  checksum commit did not restart J-Wicket, and Junos rolled the stage back (Spec 006, 9.4).
+  checksum commit did not restart J-Wicket, and Junos rolled the stage back (Spec 006, 9.4). A
+  [re-run with the restart fix](evidence/2026-12-07-srx4100-dev5-upgrade/README.md#re-run-with-the-restart-fix)
+  failed safely at C4 too: the process-id read before the commit was empty, so no restart was sent.
 
 **Proposed site wizard tests (Spec 007).** [Spec 007](specs/007-site-setup-wizard.md#15-qualification-needed)
 marks which of its Junos facts are verified from documentation and YANG only, and names the test that
