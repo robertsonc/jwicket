@@ -171,8 +171,9 @@ network.
 
 Pre-releases are lab-only and unsupported (owner decision,
 [ADR 0011](docs/adr/0011-owner-decisions-lab-gated-install.md)); the process is
-[Spec 006, section 11](docs/specs/006-installation.md#11-release-workflow). None has been published:
-the first, `v0.1.0.dev1`, waits for the owner's go.
+[Spec 006, section 11](docs/specs/006-installation.md#11-release-workflow). Published so far:
+`v0.1.0.dev2` to `v0.1.0.dev4` ([releases](https://github.com/robertsonc/jwicket/releases));
+`v0.1.0.dev1` stayed a draft. Each tag needs the owner's go.
 
 1. **Bump the three versions together** in one reviewed pull request to `main`:
    `src/jwicket/__init__.py`, `pyproject.toml` and `tools/jwicket_install/__init__.py`, in PEP 440

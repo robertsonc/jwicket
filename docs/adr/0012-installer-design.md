@@ -186,9 +186,10 @@ from those facts (decisions 4, 8, 11, 12 and 13 below). No installer ran in that
   owner's account.
 - Every first install on a box needs root, once, for the state directory, run by the lab owner in
   the shell, outside Juniper support.
-- Every installer prints `DEVICE_STATUS` ("This installer has not yet run on any device. Every
-  device step is unverified until lab test Q-INST-06 is certified.") until the lab owner certifies
-  Q-INST-06.
+- Every installer prints `DEVICE_STATUS` until the lab owner certifies Q-INST-06. It first read "This
+  installer has not yet run on any device. Every device step is unverified until lab test Q-INST-06 is
+  certified." On 2026-12-07 the owner had it reworded to match the owner-verified M1 runs on a lab
+  SRX4100 ([governance D26](../governance.md#25-decisions-pending)); it still certifies nothing.
 
 ## Would be proven wrong by
 

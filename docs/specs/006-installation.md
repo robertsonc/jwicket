@@ -1125,8 +1125,12 @@ Leaving a session also discards its uncommitted changes ([nc-sessions], **verifi
 `plan.WARNINGS` maps each identifier to its text; the constants in `plan.py` are the authoritative
 wording, and each names the Junos command it concerns (UI-006-03).
 
-- `DEVICE_STATUS`: "This installer has not yet run on any device. Every device step is unverified
-  until lab test Q-INST-06 is certified." The lab owner changes it when Q-INST-06 is certified.
+- `DEVICE_STATUS`: "Only the workstation installer (M1) has run on a device: one lab SRX4100,
+  owner-verified, not certified. The other methods have not run on any device. Every device step stays
+  uncertified until lab test Q-INST-06 is certified." The owner reworded it on 2026-12-07 to match the
+  owner-verified M1 runs ([governance D26](../governance.md#25-decisions-pending)); until then it read
+  "This installer has not yet run on any device. Every device step is unverified until lab test
+  Q-INST-06 is certified." The lab owner changes it again when Q-INST-06 is certified.
 - `POSTURE_WARNING`: "LAB ONLY. This adds 'set system scripts language python3'. That lets any
   unsigned Python script owned by a super-user-class account run on this device's routing engine,
   not only J-Wicket: a change to the device's security posture. J-Wicket is not qualified for

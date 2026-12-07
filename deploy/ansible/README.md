@@ -1,6 +1,7 @@
 # J-Wicket with Ansible (M2)
 
-> **LAB ONLY.** This installer has not yet run on any device. Every device step is unverified until
+> **LAB ONLY.** Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified,
+> not certified. The other methods have not run on any device. Every device step stays uncertified until
 > lab test Q-INST-06 is certified. J-Wicket has not passed gate G1 or a security review (Q-SEC-01):
 > use these playbooks only on lab devices you are allowed to change, a vSRX or, with
 > `jwicket_lab_hardware`, lab hardware that carries only lab traffic.
