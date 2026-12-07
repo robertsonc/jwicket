@@ -690,6 +690,47 @@ class PullInstanceTests(unittest.TestCase):
         self.assertNotIn("routing-instance", " ".join(pull.lines))
 
 
+class SigninAccountTests(unittest.TestCase):
+    """UI-006-06: the example sign-in account statements an install prints with the netconf backend."""
+
+    def lines(self) -> Tuple[str, ...]:
+        return render.render_signin_accounts()
+
+    def test_no_password_is_ever_in_the_statements(self) -> None:
+        """The password is typed at the device's prompt: no installer line carries one, hashed or plain."""
+        for line in self.lines():
+            self.assertNotIn("encrypted-password", line)
+            if "plain-text-password" in line:
+                self.assertTrue(line.rstrip().endswith("plain-text-password"), line)
+
+    def test_set_lines_touch_only_system_login(self) -> None:
+        commands = [line.strip() for line in self.lines() if line.startswith("  set ")]
+        self.assertEqual(len(commands), 8)
+        for command in commands:
+            self.assertTrue(command.startswith("set system login "), command)
+
+    def test_the_commit_is_confirmed_and_every_show_stops_the_pager(self) -> None:
+        commands = [line.strip() for line in self.lines() if line.startswith("  ")]
+        commits = [c for c in commands if c.startswith("commit")]
+        self.assertEqual(commits, ['commit confirmed 5 comment "J-Wicket sign-in accounts"'])
+        self.assertEqual(commands[0], "configure exclusive")
+        for command in commands:
+            if command.startswith(("show", "run show")):
+                self.assertTrue(command.endswith("| no-more"), command)
+
+    def test_ascii_for_the_op_script(self) -> None:
+        for line in self.lines():
+            line.encode("ascii")
+
+    def test_the_install_guide_shows_the_same_statements(self) -> None:
+        """docs/install.md's 'Sign-in accounts' block is what M6 users read: it must match the printout."""
+        text = (s.REPO / "docs" / "install.md").read_text(encoding="utf-8")
+        section = text.split("## Sign-in accounts", 1)[1].split("\n## ", 1)[0]
+        block = section.split("```\n", 1)[1].split("```", 1)[0]
+        printed = [line[2:] for line in self.lines() if line.startswith("  ")]
+        self.assertEqual(block.splitlines(), printed)
+
+
 class GoldenTests(unittest.TestCase):
     def test_golden_renderings(self) -> None:
         for name, text in golden_renderings():

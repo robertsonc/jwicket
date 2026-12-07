@@ -210,6 +210,7 @@ class Executor:
         self.created: List[str] = []
         self.commits: List[plan.ReceiptCommit] = []
         self.had_receipt = False
+        self.refusal_cleared = False  # the runtime stage removed any stale startup-refused.txt before its commit
         self.prior_paths: FrozenSet[str] = frozenset()  # every path the preflight listed, before any write
         self.rewritten: Set[str] = set()  # existing files the files phase wrote over (jwicket.ini on an upgrade)
         self.bootstrap_confirmed = False
@@ -1101,7 +1102,8 @@ class Executor:
         try:
             if stage.name == "runtime":
                 offsets = self._offsets()
-                self._delete(plan.STARTUP_REFUSED_PATH)  # C6: J-Wicket's own file; a new one means a refusal
+                # C4 and C6: J-Wicket's own file; once the stale one is gone, a new one means a refusal.
+                self.refusal_cleared = self._delete(plan.STARTUP_REFUSED_PATH)
             before_raw = self._config("committed", False)
             # The inherited view is compared for group-layout stages that add or change statements; a stage
             # that removes the whole group (G-APPLY, G-GROUP) is checked on the raw view only, where its
@@ -1496,6 +1498,8 @@ class Executor:
             result = self._log_result(check, context)
             if result.ok or "restarting" in result.detail or "another build" in result.detail:
                 return result
+            if self.refusal_cleared and self._info(plan.STARTUP_REFUSED_PATH) is not None:
+                return health.refused_start(receipt.safe_line(self._file_text(plan.STARTUP_REFUSED_PATH) or ""), waited)
             if waited >= limit or deadline - self.clock.monotonic() < plan.CONFIRM_MARGIN_S + POLL_S:
                 return Result(result.check, result.status, f"{result.detail} (after {waited} s)")
             self.clock.sleep(POLL_S)
@@ -2388,6 +2392,8 @@ class Executor:
             self.say(f"Sign in with the lab token: read it on the device with 'file show {plan.LAB_TOKEN_PATH}'.")
         else:
             self.say("Sign in with a Junos account (the netconf backend).")
+            for line in render.render_signin_accounts():
+                self.say(line)
         self.say(f"Remove it later: {self._uninstall_command(user)}")
 
     def _uninstall_command(self, user: str) -> str:

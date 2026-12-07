@@ -802,6 +802,7 @@ class OpExecutor:
         self.created: List[str] = []
         self.confirmed: List[str] = []
         self.commits: List[plan.ReceiptCommit] = []
+        self.refusal_cleared = False  # the runtime stage removed any stale startup-refused.txt before its commit
         self.bootstrap_confirmed = False
         self.installed = False
         self.last_result: Optional[StageResult] = None
@@ -1582,7 +1583,8 @@ class OpExecutor:
         try:
             if stage.name == "runtime":
                 offsets = self._offsets()
-                self._delete(plan.STARTUP_REFUSED_PATH)  # C6: J-Wicket's own file; a new one means a refusal
+                # C4 and C6: J-Wicket's own file; once the stale one is gone, a new one means a refusal.
+                self.refusal_cleared = self._delete(plan.STARTUP_REFUSED_PATH)
             before_raw = self._config("committed", False)
             before_eff = self._config("committed", True) if layout is Layout.GROUP else None
         except (ReadTimeout, SessionLost, OutcomeUnknown, DeviceRefused) as exc:
@@ -1963,6 +1965,9 @@ class OpExecutor:
             result = self._log_result(check, context)
             if result.ok or "restarting" in result.detail or "another build" in result.detail:
                 return result
+            if self.refusal_cleared and self._info(plan.STARTUP_REFUSED_PATH) is not None:
+                text = plan.sanitize_display(self._file_text(plan.STARTUP_REFUSED_PATH) or "", 200)
+                return health.refused_start(text, waited)
             if waited >= check.timeout_s or deadline - self.clock.monotonic() < plan.CONFIRM_MARGIN_S + POLL_S:
                 return Result(result.check, result.status, f"{result.detail} (after {waited} s)")
             self.clock.sleep(POLL_S)
@@ -2340,6 +2345,8 @@ class OpExecutor:
             self.say(opened[1])
             self.say(plan.TUNNEL_WARNING)
         self.say("Sign in with a Junos account (the netconf backend).")
+        for line in render.render_signin_accounts():
+            self.say(line)
         self.say(
             "Remove it later: run 'op jwicket-install-op.py' and choose uninstall, or paste the units in "
             f"'{plan.cli_file_show(plan.UNINSTALL_CLI_PATH)}'."
