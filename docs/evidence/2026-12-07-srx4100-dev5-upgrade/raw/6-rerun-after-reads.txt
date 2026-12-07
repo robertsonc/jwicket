@@ -1,0 +1,58 @@
+desk UTC 2026-12-07T23:06:50Z
+### show configuration | compare rollback 2 | no-more
+### show extension-service status jwicket.py
+Extension service application details:
+Name : jwicket
+Process-id: 8627
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+### file checksum sha-256 /var/db/scripts/jet/jwicket.py
+SHA256 (/var/db/scripts/jet/jwicket.py) = d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+### file list /var/db/scripts/jet/jwicket-prev.py
+/var/db/scripts/jet/jwicket-prev.py: No such file or directory
+### file list /var/db/scripts/jet/jwicket-next.py
+/var/db/scripts/jet/jwicket-next.py: No such file or directory
+2026-12-07 19:55:04,067 ERROR jwicket startup refused: cannot listen on 192.0.2.10:9443 in routing instance mgmt_junos: Can't assign requested address
+2026-12-07 19:55:09,976 ERROR jwicket startup refused: cannot listen on 192.0.2.10:9443 in routing instance mgmt_junos: Can't assign requested address
+2026-12-07 19:55:15,691 ERROR jwicket startup refused: cannot listen on 192.0.2.10:9443 in routing instance mgmt_junos: Can't assign requested address
+2026-12-07 20:02:16,259 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev4 payload=96503930ac5041e3
+2026-12-07 22:38:45,083 INFO jwicket signal 15 received, shutting down
+2026-12-07 22:38:46,326 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev4 payload=96503930ac5041e3
+2026-12-07 23:38:47,714 INFO jwicket signal 15 received, shutting down
+2026-12-07 23:38:48,854 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev4 payload=96503930ac5041e3
+### show log messages | match "jwicket|cscript|jlaunchd" | last 30 | no-more
+Dec  7 17:38:47  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 8625) started
+Dec  7 17:38:47  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8625(commit-batch): new process
+Dec  7 17:38:47  LAB_HOSTNAME jlaunchd[8204]: Done parsing file: /etc/jlaunchd.conf
+Dec  7 17:38:48  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 77355) exited with status=0 Normal Exit
+Dec  7 17:38:48  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8627(jwicket.py): exec_command
+Dec  7 17:38:48  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 8627) started
+Dec  7 17:38:48  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8627(jwicket.py): new process
+Dec  7 17:38:48  LAB_HOSTNAME cscript[8627]: CSCRIPT_SECURITY_WARNING: unsigned python script '/var/run/scripts/jet//jwicket.py' without checksum is executed
+Dec  7 17:38:52  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 8625) exited with status=0 Normal Exit
+### show log messages, 17:32 to 17:38 device time (filtered: no sshd, login, license or LIBJNX lines; 'last message repeated' and jlaunchd file-parsing lines dropped)
+Dec  7 17:33:16  LAB_HOSTNAME mgd[3801]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install)
+Dec  7 17:33:18  LAB_HOSTNAME mgd[3801]: UI_COMMIT_CONFIRMED_REMINDER: 'commit confirmed' must be confirmed within 5 minutes
+Dec  7 17:33:19  LAB_HOSTNAME jlaunchd[8204]: Registered PID 4811(commit-batch): exec_command
+Dec  7 17:33:19  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 4811) started
+Dec  7 17:33:19  LAB_HOSTNAME jlaunchd[8204]: Registered PID 4811(commit-batch): new process
+Dec  7 17:33:19  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 4811) exited with status=0 Normal Exit
+Dec  7 17:33:19  LAB_HOSTNAME mgd[3801]: UI_CONFIGURATION_REVISION_UPDATED: New database revision 're0-1796686396-256' and old database revision 're0-1796682694-255'
+Dec  7 17:33:19  LAB_HOSTNAME mgd[3801]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  7 17:38:41  LAB_HOSTNAME mgd[8215]: UI_COMMIT_NOT_CONFIRMED: Commit was not confirmed; automatic rollback in process
+Dec  7 17:38:43  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8575(commit-batch): exec_command
+Dec  7 17:38:43  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 8575) started
+Dec  7 17:38:43  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8575(commit-batch): new process
+Dec  7 17:38:43  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 8575) exited with status=0 Normal Exit
+Dec  7 17:38:43  LAB_HOSTNAME mgd[7927]: UI_CONFIGURATION_REVISION_UPDATED: New database revision 're0-1796686721-257' and old database revision 're0-1796686396-256'
+Dec  7 17:38:43  LAB_HOSTNAME mgd[7927]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  7 17:38:43  LAB_HOSTNAME mgd[7927]: UI_COMMIT_NOT_CONFIRMED: Commit was not confirmed; automatic rollback complete
+Dec  7 17:38:47  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8625(commit-batch): exec_command
+Dec  7 17:38:47  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 8625) started
+Dec  7 17:38:47  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8625(commit-batch): new process
+Dec  7 17:38:48  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 77355) exited with status=0 Normal Exit
+Dec  7 17:38:48  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8627(jwicket.py): exec_command
+Dec  7 17:38:48  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 8627) started
+Dec  7 17:38:48  LAB_HOSTNAME jlaunchd[8204]: Registered PID 8627(jwicket.py): new process
+Dec  7 17:38:48  LAB_HOSTNAME cscript[8627]: CSCRIPT_SECURITY_WARNING: unsigned python script '/var/run/scripts/jet//jwicket.py' without checksum is executed
+Dec  7 17:38:52  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 8625) exited with status=0 Normal Exit

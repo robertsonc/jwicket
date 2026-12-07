@@ -1,6 +1,6 @@
 # SRX4100: upgrade J-Wicket from v0.1.0.dev4 to v0.1.0.dev5 with the released M1 installer
 
-**Status: run 2026-12-07, failed safely and stopped** ([record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)).
+**Status: passed on the third run, 2026-12-07** ([record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#run-3-the-upgrade-passes)). Run 1, with the released installer, and run 2, with the restart fix only, failed safely at C4 ([run 1](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md), [run 2](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#re-run-with-the-restart-fix)). Runs 2 and 3 used the installer from source, not the released wheel.
 The runtime stage's checksum commit did not restart J-Wicket, check C4 failed, and Junos rolled the
 stage back. The owner approved the run in chat ("Device check: install it on the srx"). Results are
 owner-verified ([ADR 0017](../adr/0017-sole-maintainer-interim.md)), never certified.

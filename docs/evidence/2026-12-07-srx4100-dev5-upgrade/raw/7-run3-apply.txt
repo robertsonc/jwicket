@@ -1,0 +1,123 @@
+Run 3 step 3: apply, installer from source at main ba51569. Gate answers typed by the agent on the owner's instruction in chat (2026-12-07: "It's merged run it on the SRX now").
+spawn env PYTHONPATH=tools SCRATCH/instvenv2/bin/python -m jwicket_install install --release v0.1.0.dev5 --host LAB_MGMT_IP --user jwicket --identity-file ~/.ssh/jwicket-lab-srx --access tls --listen-address LAB_MGMT_IP --lab-hardware --ack-managed --apply
+Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
+Downloading https://github.com/robertsonc/jwicket/releases/download/v0.1.0.dev5/jwicket.py and its SHA256SUMS.
+Provenance P-A: passed (gh release verify-asset v0.1.0.dev5)
+Bundle 0.1.0.dev5, SHA-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558, payload 335c6ab81117a315e548f09f298518c4b46c9bbeb1a10bb15d9b1e76b9bf5986.
+Host key SHA256:xpfD0CMrAB/QGHSFVdPHH+XgvHJ+UAMmq9w645ympwY (ssh-ed25519) verified on port(s) 22.
+Device: model srx4100, release 25.2R1-S1.4, serial SERIAL
+
+LAB ONLY. 'set system scripts language python3' is already set on this device; this install relies on it. It lets any unsigned Python script owned by a super-user-class account run on this device's routing engine, not only J-Wicket: a change to the device's security posture that someone made before. J-Wicket is not qualified for production (gate G1 has not passed). Continue only on a disposable lab device you are allowed to change.
+LAB ONLY. With --access tls the runtime commit opens a new HTTPS listener on this device's management address: the --listen-address, by default --host, which the installer does not check is the management address (an address of a revenue interface would put the listener there; in the mgmt_junos routing instance when 'system management-instance' is set). It is reachable by anything that reaches that address: J-Wicket's sign-in page becomes one more way into this device, beside SSH and NETCONF. Its certificate is self-signed; compare its SHA-256 fingerprint in the browser with the one the installer prints. J-Wicket has not passed gate G1 or a security review (Q-SEC-01). Continue only on a lab device whose management network you control.
+--lab-hardware: this device is not a vSRX ('show version' reports its model). This installer has run on one lab SRX4100, owner-verified and not certified; the hardware procedure of governance decision D12 is not written: the lab owner decides. The production signs below are what a production firewall would show. After the host name, the installer asks you to type 'lab only'.
+Outbound-SSH clients are configured ('show configuration system services outbound-ssh'), so a central manager probably manages this device. This change is made on the box, out of band to the manager, which may report it or overwrite it.
+The netconf backend's reach to the device's own NETCONF ('show configuration system services netconf') rests on the probe (check C3) only: it is not checked end to end, because no check uses an SSH channel (SSH forwarding was refused on the lab SRX4100). Sign in once to prove it.
+
+Shown, not judged (a production device would show these):
+  model: srx4100
+  release: 25.2R1-S1.4
+  serial: SERIAL
+  active flow sessions: 61
+  outbound-ssh clients: 1
+  outbound-ssh client: EMS-srx.sdcloud.juniperclouds.net
+  distinct committers in history: 2
+  committers: jwicket, root
+  last commit: 2026-12-07 17:38:43 CST
+
+Refusals:
+  R-MODEL (overridden by --lab-hardware): This installer changes vSRX lab devices unless told otherwise. This device does not report a vSRX product model ('show version'), or it did not answer 'show chassis cluster status' the way an SRX does. --lab-hardware continues on a physical SRX that carries only lab traffic: after the host name you then type 'lab only', recorded. It never applies to a device that is not an SRX or did not answer as one.
+    model: srx4100, a physical SRX
+  R-MANAGED (overridden by --ack-managed): Outbound-SSH clients are configured ('show configuration system services outbound-ssh'), so a central manager probably manages this device, and a change made on the box is out of band to it. --ack-managed continues (recorded).
+    outbound-ssh clients: 1
+
+The plan's change (patch form, from the committed configuration):
+# stage runtime: commit confirmed 5 (comment: jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install)
+[edit system extensions extension-service application file jwicket.py checksum]
+-    sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
++    sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
+# then, unless the commit restarted it: 'request extension-service restart-daemonize-app jwicket.py' (a commit that changes only the checksum does not restart J-Wicket on SRX4100)
+
+Files:
+  keep     /var/db/jwicket mode 0700
+  stage    /var/db/scripts/jet/jwicket-next.py mode 0644 sha256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558 from workstation
+  keep     /var/db/scripts/jet/jwicket_selftest.py mode 0644 sha256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+  keep     /var/db/scripts/jet/jwicket_probe.py mode 0644 sha256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+  keep     /var/db/jwicket/jwicket.ini mode 0600 sha256 0ea33eb60e6d1f8034b8b6c8ec8e29a08afc028322d765e273e5d5430cff8674
+  keep     /var/db/jwicket/tls.key mode 0600
+  keep     /var/db/jwicket/tls.crt mode 0644
+  backup   /var/db/scripts/jet/jwicket-prev.py mode 0644 sha256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e from /var/db/scripts/jet/jwicket.py
+  replace  /var/db/scripts/jet/jwicket.py mode 0644 sha256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558 from /var/db/scripts/jet/jwicket-next.py
+  delete   /var/db/scripts/jet/jwicket-prev.py mode 0644
+  delete   /var/db/scripts/jet/jwicket-next.py mode 0644
+
+Already present and kept (never removed by this tool):
+  set system scripts language python3
+  set system services netconf ssh
+
+The runtime commit starts J-Wicket, listening with TLS on LAB_MGMT_IP:9443 in routing instance mgmt_junos: browse to https://LAB_MGMT_IP:9443/ and compare the certificate's SHA-256 fingerprint with the one the installer prints.
+
+Blast radius: posture: language python3 already set; listener: HTTPS on LAB_MGMT_IP:9443 in routing instance mgmt_junos, reachable by anything that reaches that address; NETCONF: netconf ssh already set or not needed; account: J-Wicket will run with the rights of jwicket, a super-user-class account that can commit configuration ('username jwicket' under 'system extensions extension-service application file jwicket.py'). A compromise of J-Wicket is a compromise of this device.
+Confirm windows: runtime 5 min
+This installer is for lab devices only. J-Wicket has not passed gate G1. Type the host name of the lab device you intend to change (the name set with 'set system host-name'). Typing it confirms that this device is a disposable lab device you are allowed to change; it does not prove it. Press Enter to stop: LAB_HOSTNAME
+Lab gate passed for LAB_HOSTNAME.
+--lab-hardware: this device is not a vSRX ('show version' reports its model). This installer has run on one lab SRX4100, owner-verified and not certified; the hardware procedure of governance decision D12 is not written: the lab owner decides. The production signs below are what a production firewall would show. After the host name, the installer asks you to type 'lab only'.
+Production signs of this device (shown, not judged):
+  model: srx4100
+  release: 25.2R1-S1.4
+  serial: SERIAL
+  active flow sessions: 61
+  outbound-ssh clients: 1
+  outbound-ssh client: EMS-srx.sdcloud.juniperclouds.net
+  distinct committers in history: 2
+  committers: jwicket, root
+  last commit: 2026-12-07 17:38:43 CST
+Type 'lab only' to state that this device carries only lab traffic: no production traffic, user or service depends on it, and its owner approved this run ('show chassis hardware' and 'show configuration system services outbound-ssh' help you check). Your statement is recorded in the install record; it does not prove anything. Press Enter to stop: lab only
+Recorded: you stated that this device carries only lab traffic (--lab-hardware).
+J-Wicket runs as process 8627 (read before any change).
+  sending the bundle to /var/db/scripts/jet/jwicket-next.py by SCP (same as 'scp -O jwicket.py <u>@<device>:/var/db/scripts/jet/jwicket-next.py')
+
+Stage runtime: commit confirmed 5 (comment: jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install)
+  copying /var/db/scripts/jet/jwicket.py onto /var/db/scripts/jet/jwicket-prev.py (same as 'file copy /var/db/scripts/jet/jwicket.py /var/db/scripts/jet/jwicket-prev.py')
+  copying /var/db/scripts/jet/jwicket-next.py onto /var/db/scripts/jet/jwicket.py (same as 'file copy /var/db/scripts/jet/jwicket-next.py /var/db/scripts/jet/jwicket.py')
+  loading: set system extensions extension-service application file jwicket.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+  Junos's own 'show | compare' for stage runtime:
+    [edit system extensions extension-service application file jwicket.py]
+    -       checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+    +       checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
+  committed (same as 'commit confirmed 5 comment "jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install"'); Junos rolls it back in 5 minutes unless the checks pass and the installer confirms it.
+  the commit did not restart J-Wicket: restarting it (same as 'request extension-service restart-daemonize-app jwicket.py')
+    Extension-service application 'jwicket.py' with pid: 8627 exited with return: -1
+    Extension-service application restarted successfully
+  C4 pass: one new start line, version=0.1.0.dev5 payload=335c6ab81117a315 (280 s left before the deadline)
+  C5 pass: one new audit start record (280 s left before the deadline)
+  C6 pass: no startup-refused.txt (280 s left before the deadline)
+  C7 pass: the same process 26848 at both reads (249 s left before the deadline)
+  C8 pass: 200, version 0.1.0.dev5, build 335c6ab81117a315, over HTTPS with the pinned certificate (249 s left before the deadline)
+  C10 pass: the committed change equals the plan (249 s left before the deadline)
+  C11 pass: the newest commit is this stage's, by this account (248 s left before the deadline)
+Stage runtime confirmed (same as 'commit comment "jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime confirmed"').
+Workstation receipt: ~/.local/state/jwicket-install/ad029fffd5430090491044a42b17e2475b78f56d4b2d55bb97e456de3751f96d.json
+
+J-Wicket 0.1.0.dev5 is installed on LAB_HOSTNAME (lab only).
+https://LAB_MGMT_IP:9443/
+Browse to https://LAB_MGMT_IP:9443/ from a host on the management network. The browser warns about a self-signed certificate: accept it only if its SHA-256 fingerprint is EE:45:82:62:A1:2A:5A:6E:DE:B3:00:96:09:C6:E0:B5:93:2F:A7:1F:98:C3:B9:7F:E3:58:D2:D3:FD:08:A7:E2.
+'jwicket-install open --host LAB_MGMT_IP --user jwicket' prints this again.
+Sign in with a Junos account (the netconf backend).
+Sign-in accounts: J-Wicket signs each operator in with their own Junos account and password and shows what that account's login class may read; a panel it may not read says denied. This installer creates no account and never sees a password. An administrator can add accounts at the Junos CLI. The names and classes are examples, not a recommended or minimum class:
+  configure exclusive
+  run show system commit | no-more
+  (stop if a commit is pending)
+  set system login user <viewer> class read-only
+  set system login class security-admin permissions view
+  set system login class security-admin permissions view-configuration
+  set system login class security-admin permissions configure
+  set system login class security-admin permissions security-control
+  set system login user <security-user> class security-admin
+  set system login user <admin-user> class super-user
+  set system login user <viewer> authentication plain-text-password
+  (Junos asks for the password twice, at the device's prompt; repeat the last line for each account)
+  show | compare | no-more
+  commit confirmed 5 comment "J-Wicket sign-in accounts"
+read-only sees state but not the configuration; security-admin also reads the configuration and can change security settings at the CLI; super-user can do everything. J-Wicket itself changes nothing, whatever the class. Give each account a unique, strong password. Sign in to J-Wicket with each, then confirm with 'commit'; otherwise Junos rolls the accounts back in 5 minutes. Accounts from RADIUS or TACACS+ sign in the same way, with the class their server maps them to (not yet tested in the lab).
+Remove it later: jwicket-install uninstall --apply --host LAB_MGMT_IP --user jwicket --ack-managed --lab-hardware
+installer exit=0

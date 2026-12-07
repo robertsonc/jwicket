@@ -1,0 +1,53 @@
+desk UTC 2026-12-07T23:40:38Z
+### show configuration | compare rollback 2 | no-more
+[edit system extensions extension-service application file jwicket.py]
+-       checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
++       checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
+### show extension-service status jwicket.py
+Extension service application details:
+Name : jwicket
+Process-id: 26848
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+### file checksum sha-256 /var/db/scripts/jet/jwicket.py
+SHA256 (/var/db/scripts/jet/jwicket.py) = 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+### file list /var/db/scripts/jet/jwicket-prev.py
+/var/db/scripts/jet/jwicket-prev.py: No such file or directory
+### file list /var/db/scripts/jet/jwicket-next.py
+/var/db/scripts/jet/jwicket-next.py: No such file or directory
+2026-12-07 23:38:47,714 INFO jwicket signal 15 received, shutting down
+2026-12-07 23:38:48,854 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev4 payload=96503930ac5041e3
+2026-12-08 00:13:11,768 INFO jwicket signal 15 received, shutting down
+2026-12-08 00:13:12,781 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev5 payload=335c6ab81117a315
+### TLS certificate SHA-256 at LAB_MGMT_IP:9443
+sha256 Fingerprint=EE:45:82:62:A1:2A:5A:6E:DE:B3:00:96:09:C6:E0:B5:93:2F:A7:1F:98:C3:B9:7F:E3:58:D2:D3:FD:08:A7:E2
+### GET /api/session
+{"authenticated":false,"credential":"password","backend":"netconf","fixture":false,"version":"0.1.0.dev5","build":"335c6ab81117a315"}
+
+desk UTC 2026-12-07T23:40:56Z
+### show system alarms
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 18:14:07 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 18:14:07 CST  Minor  License for feature IDP-SIG(29) is about to expire
+### show system connections | match 7804
+tcp4       0   1808  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+### show log messages | match "Dec  7 18:1[2-4]" | match "jwicket|cscript|UI_COMMIT|restart|commit-batch" | except sshd | no-more
+Dec  7 18:12:57  LAB_HOSTNAME mgd[25753]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install)
+Dec  7 18:13:00  LAB_HOSTNAME mgd[25753]: UI_COMMIT_CONFIRMED_REMINDER: 'commit confirmed' must be confirmed within 5 minutes
+Dec  7 18:13:00  LAB_HOSTNAME jlaunchd[8204]: Registered PID 26749(commit-batch): exec_command
+Dec  7 18:13:00  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 26749) started
+Dec  7 18:13:00  LAB_HOSTNAME jlaunchd[8204]: Registered PID 26749(commit-batch): new process
+Dec  7 18:13:00  LAB_HOSTNAME mgd[25753]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  7 18:13:00  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 26749) exited with status=0 Normal Exit
+Dec  7 18:13:11  LAB_HOSTNAME jlaunchd[8204]: Registered PID 26847(commit-batch): exec_command
+Dec  7 18:13:11  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 26847) started
+Dec  7 18:13:11  LAB_HOSTNAME jlaunchd[8204]: Registered PID 26847(commit-batch): new process
+Dec  7 18:13:11  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 8627) exited with status=0 Normal Exit
+Dec  7 18:13:11  LAB_HOSTNAME jlaunchd[8204]: Registered PID 26848(jwicket.py): exec_command
+Dec  7 18:13:11  LAB_HOSTNAME jlaunchd[8204]: jwicket.py (PID 26848) started
+Dec  7 18:13:11  LAB_HOSTNAME jlaunchd[8204]: Registered PID 26848(jwicket.py): new process
+Dec  7 18:13:11  LAB_HOSTNAME cscript[26848]: CSCRIPT_SECURITY_WARNING: unsigned python script '/var/run/scripts/jet//jwicket.py' without checksum is executed
+Dec  7 18:13:16  LAB_HOSTNAME jlaunchd[8204]: commit-batch (PID 26847) exited with status=0 Normal Exit
+Dec  7 18:13:48  LAB_HOSTNAME mgd[25753]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime confirmed)
+Dec  7 18:13:50  LAB_HOSTNAME mgd[25753]: UI_COMMIT_COMPLETED:  : commit complete

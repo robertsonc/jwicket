@@ -1476,7 +1476,7 @@ R-UPGRADE-NOCHECKSUM):
    confirm; delete `jwicket-prev.py` and the staging file. The process id is never read between the
    copy onto `jwicket.py` and the commit: there, on the lab SRX4100, the status read gave none although
    the app ran, and the installer took the unchanged process for a new one (**verified**,
-   [re-run record](https://github.com/robertsonc/jwicket/pull/62); which
+   [re-run](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#re-run-with-the-restart-fix); which
    of the replaced file or the loaded candidate blinded the read is **unknown**). A checksum-only commit did not restart the app on the lab
    SRX4100, Junos 25.2R1-S1.4, and the restart command did (**verified**,
    [2026-12-07 record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). Spike T6 on vSRX
@@ -1504,8 +1504,8 @@ stopped the running daemon and started a new one from the file on disk at once, 
 the lab SRX4100, Junos 25.2R1-S1.4,
 [record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#restart-test-and-clean-up)). Sent
 through NETCONF by the installer's recovery, it restarted the daemon once on the same device
-(**verified**, [re-run record](https://github.com/robertsonc/jwicket/pull/62)).
-Its NETCONF reply text is **unrecorded** and only displayed. On vSRX it is **unverified**.
+(**verified**, [re-run](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#re-run-with-the-restart-fix)).
+In the [passing run](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#run-3-the-upgrade-passes) its NETCONF reply was the CLI's text (**verified**); it is only displayed. On vSRX it is **unverified**.
 
 ### 9.5 Uninstall
 
@@ -1695,7 +1695,7 @@ fixture.
 | Diagnostics | `extension-service-start` (`application-name`) | **Verified** (YANG), with an `output` leaf |
 | Process status | `show extension-service status <app>`; candidate tag `jet-application-status` | **Verified** command ([show-ext]) and tag ([yang-ext]); this use **inferred** |
 | Stop (uninstall) | `extension-service-stop` | Documented (research EXT-13); effect on a daemonized app **unknown** |
-| Restart (upgrade, 9.4) | `extension-service-daemonize-restart` (`application-name`) | SRX YANG 23.2R1 ([yang-request], **verified**); the CLI form's RPC and its effect **verified** on SRX4100 25.2R1-S1.4, and its effect through NETCONF once (the installer's recovery); the NETCONF reply text **unrecorded** |
+| Restart (upgrade, 9.4) | `extension-service-daemonize-restart` (`application-name`) | SRX YANG 23.2R1 ([yang-request], **verified**); the CLI form's RPC and its effect **verified** on SRX4100 25.2R1-S1.4, and through NETCONF twice (a recovery and the passing upgrade, whose reply text was the CLI's) |
 | SCP | `scp -t <path>` over the own client (`scp` 0.16.2) | **Verified** (source); `scp -O` by the spike |
 | Shell | `sysctl security.mac.veriexec.state` only | The spike's exact command; `loaded active enforce` on SRX4100 |
 | Health (C8, `tls`) | HTTPS `GET /api/session` to the listen address, the certificate pinned | Not a Junos RPC; **unverified** |
