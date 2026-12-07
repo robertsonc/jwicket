@@ -270,7 +270,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D21 | **Decided** (owner, 2026-11-26, in the owner's words: "yes"): a native Junos confirmed-commit timeout, observed with no J-Wicket write path, counts toward Q-CHG-03. Applied to the one the vSRX lab follow-up recorded, which makes Q-CHG-03 **partial** on vSRX 24.4R2-S3.5 ([4.11](#411-change-protocol-q-chg-01-to-q-chg-16); [Spec 002, Q-CHG-03](specs/002-change-protocol.md#q-chg-03-rollback-correctness)). It does not stand in for the J-Wicket protocol, the other undo modes or certification (lab owner, D2) | Nothing now (decided) | [Section 4.11](#411-change-protocol-q-chg-01-to-q-chg-16) |
 | D22 | **Decided** (owner, 2026-11-29, in the owner's words: "D22 - Accepted"; open questions 15 A, 16 B, 17 C, 18 B, 19 A, 20 one common default set; "Budgets - Yes, as written"). The read-pressure back-off is accepted, not built; Q-LOAD-04 is adopted as a test with budgets B1 to B6 ([Q-LOAD-04](#q-load-04-read-pressure-back-off)); open question 15 still needs the security reviewer. Was: accept, change or reject the read-pressure back-off: [Spec 004 section 5.8](specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy) and [ADR 0016](adr/0016-reads-back-off-under-routing-engine-load.md), drafted 2026-11-27 and revised 2026-11-29 (on-box CPU sample, 429 at `high`, Junos ceilings) by a contributor and **not accepted**; Spec 004 open questions 15 to 20 and 22 within it (15 with the security reviewer); adopt Q-LOAD-04 as a test ([4.12](#412-proposed-additions)); and write its budgets B1 to B6 with D9 before it runs. Its thresholds P1 to P14 are provisional and set nothing until Q-LOAD-04 measures them | Building section 5.8; Q-LOAD-04 | [Spec 004, section 5.8](specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy) |
 | D23 | Accept, change or reject [Spec 007](specs/007-site-setup-wizard.md), the site setup wizard (profiles P-SOHO, P-BRANCH, P-BRANCH-VPN; preview only until G4), and its open questions: the narrow `system services dhcp-local-server` exception to Spec 002 check 9 (open question 1), replacing recognized factory-default elements (3), failback (5). Whether Q-WIZ-01 to Q-WIZ-06 become tests (with D10). Owner, with the security reviewer | Spec 007 acceptance; the `site.setup` change kind at G4 | [Spec 007, section 16](specs/007-site-setup-wizard.md#16-open-questions) |
-| D24 | **Decided** (owner, 2026-12-07, in the owner's words: "Make the cap 1,000 and 1m is too long for the operator to wait for a response"). `MAX_UNFILTERED` drops from 5,000 to 1,000 on every platform (Spec 004 open question 2), and `rpc_timeout_s` stays at its 30 s default. From [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md): on the SRX4100 an unfiltered list of about 1,000 rows took 21 to 31 s and about 2,000 rows 30 to 45 s. Still open: whether B1, B2 and the Q-LOAD-02 pass point move from 5,000 to the new cap, and P12, which now equals the cap | Q-LOAD-02 | Q-LOAD-04 phase 2 |
+| D24 | **Decided** (owner, 2026-12-07, in the owner's words: "Make the cap 1,000 and 1m is too long for the operator to wait for a response"). `MAX_UNFILTERED` drops from 5,000 to 1,000 on every platform (Spec 004 open question 2), and `rpc_timeout_s` stays at its 30 s default. From [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md): on the SRX4100 an unfiltered list of about 1,000 rows took 21 to 31 s and about 2,000 rows 30 to 45 s. **Follow-up decided** (owner, 2026-12-07, in the owner's words: "Agreed", to the proposal): B1, B2 and the Q-LOAD-02 pass point are measured at `MAX_UNFILTERED` rather than at 5,000; B1 also requires each list at the cap to complete within 20 s; B2 is measured with the single list slot built; P12 becomes 200 (provisional). The time limit may lower the cap again on the SRX4100, where lists of about 1,030 rows took 21 to 31 s; a run at exactly 1,000 sessions decides it | Q-LOAD-02 | Q-LOAD-04 phase 2 |
 
 ### 2.6 Interim: sole maintainer
 
@@ -1013,14 +1013,14 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   cluster, record each node's counts and whether a node's count includes its Backup copies
   (J-Wicket now takes the largest node's count; [architecture, gap 2](architecture.md#15-known-gaps-in-the-current-code)).
   Record what happens when the summary read fails (J-Wicket now lists nothing: `count-unknown`).
-- **Pass:** at 5,000 matching sessions the list read at the default interval stays within the
+- **Pass:** at `MAX_UNFILTERED` matching sessions the list read at the default interval stays within the
   budget (D9; B1 and B2 under [Q-LOAD-04](#q-load-04-read-pressure-back-off), owner 2026-11-29); above the threshold J-Wicket refuses before pulling; the threshold is confirmed or
   changed per platform class.
 - **2026-12-07:** the owner lowered the threshold from 5,000 to 1,000 for every platform (Spec 004
   open question 2) and kept the 30 s default `rpc_timeout_s`, on
   [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md): on the SRX4100 an unfiltered list of about
-  2,000 rows took 30 to 45 s. The pass point above and B1 and B2 still name 5,000; the owner decides
-  whether they move to the new cap. This changes the threshold only; nothing here passes.
+  2,000 rows took 30 to 45 s. This changes the threshold only; nothing here passes. D24's
+  follow-up (owner, 2026-12-07) moved the pass point, B1 and B2 to the cap and added B1's 20 s limit.
 - **Platforms:** lab vSRX; SRX300 class; a multi-SPU platform (the SRX5000 line is the likely
   candidate, **inferred**); a chassis cluster.
 - **Status:** not run.
@@ -1313,8 +1313,13 @@ Q-REL-01).
   driving the device there.
 - **Budgets** (owner, 2026-11-29, D9 and D22: "Budgets - Yes, as written"; points are percentage
   points of sustained routing-engine busy over the phase-0 baseline):
-  - **B1:** one operator listing 5,000 matching sessions at 5 s adds at most 15 points (also Q-LOAD-02);
-  - **B2:** four operators at 5,000 add at most 30 points (also Q-LOAD-02);
+  - **B1:** one operator listing `MAX_UNFILTERED` matching sessions (the cap, 1,000 since D24) at 5 s adds at
+    most 15 points, and each such list completes within 20 s, a margin under the 30 s default
+    `rpc_timeout_s` (also Q-LOAD-02; measured at the cap and the time limit added by D24's follow-up, owner
+    2026-12-07; until then 5,000 and no time limit);
+  - **B2:** four operators at `MAX_UNFILTERED` add at most 30 points, measured with the daemon-wide single
+    list slot (Spec 004 open question 18) built (also Q-LOAD-02; at the cap since D24's follow-up; until
+    then 5,000);
   - **B3:** the local sampler at 5 s adds at most 0.5 point; the `rpc` fallback at 10 s at most
     1 point and no measurable mgd time;
   - **B4:** J-Wicket's own reads add at most 5 points at `high` with four operators;

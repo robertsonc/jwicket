@@ -698,7 +698,7 @@ not in the table: they are browser-side downloads of what the tab already holds
 
 | Read | `normal` | `elevated` (and `unknown`) | `high` |
 | --- | --- | --- | --- |
-| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (1,000), floor 1.5 s, suggested 5 s; at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (1,000); floor 3 s; suggested 10 s; the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
+| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (1,000), floor 1.5 s, suggested 5 s; at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (200); floor 3 s; suggested 10 s; the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
 | Counted summary and gauge (`rows=none`) | As 5.2 | As 5.2 | Floor 5 s; the gauge's cache 30 s for summary-only reads too. Never refused for pressure |
 | Overview background list (top policies, every 120 s) | As 5.5 | **429 `pressure`**; the tile says the list is paused | **429 `pressure`** |
 | Log file (`get-log`, whole file) | Floor 1.5 s, suggested 5 s | Floor 10 s, suggested 15 s | **429 `pressure`**, `Retry-After` P13 |
@@ -720,10 +720,12 @@ not in the table: they are browser-side downloads of what the tab already holds
 - Floors stay per web session as today; what bounds the total is the daemon-wide single list slot,
   at every level, and the refusals at `elevated` and `high`. The owner expects two operators at
   most in practice (one SOC, one administrator; 2026-11-29); the slot still bounds the default
-  `max_sessions` of four. P12 was set below the then 5,000 cap so that a list at
-  `elevated` cost at most a fifth of the worst normal list. Since `MAX_UNFILTERED` became 1,000
-  (2026-12-07, 7.4) P12 equals it and no longer tightens the list at `elevated`; P12 stays
-  provisional until Q-LOAD-04 phase 4 measures it.
+  `max_sessions` of four. P12 sits at a fifth of `MAX_UNFILTERED` so that a list at `elevated`
+  costs at most a fifth of the worst normal list: 200 since the cap became 1,000 (governance D24
+  and its follow-up, owner 2026-12-07; it was 1,000 under the 5,000 cap). On the SRX4100's
+  phase 2 timings (about 2 s plus about 22 ms a row, **inferred** from two sizes) a 200-row list
+  takes about 6 s, inside `elevated`'s 10 s suggested interval, and it stays above `high`'s
+  filtered limit P14 (100). P12 stays provisional until Q-LOAD-04 phase 4 measures it.
 - A pressure refusal is audited once per level change (`read_pressure`), not per request.
 - Spec 001's reads are not changed by this section (open question 19, decided: left out until
   Q-LOAD-01 shows its configuration read is heavy).

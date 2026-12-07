@@ -138,9 +138,9 @@ B2 also into Q-LOAD-02.
 
 | Criterion | Pass | Fail |
 | --- | --- | --- |
-| Q-LOAD-02 pass (governance) and AC-004-22 | At 5,000 matching sessions, one operator listing at 5 s adds at most B1 [15 points] of sustained routing-engine busy over phase 0, and no abort criterion fires | It adds more, or an abort fires: the cap is lowered to the largest size that passed, and Spec 004 open question 2 records it |
-| `MAX_UNFILTERED` per platform class | The largest tested size that passes B1 is recorded; 5,000 stands if it is that size or larger | Recorded size below 5,000: the cap changes in a pull request with this evidence |
-| Four operators | Four operators at 5,000 add at most B2 [30 points] | More: Spec 004 open question 18 (one list in flight daemon-wide) is answered yes |
+| Q-LOAD-02 pass (governance) and AC-004-22 | At `MAX_UNFILTERED` matching sessions (1,000; D24), one operator listing at 5 s adds at most B1 [15 points] of sustained routing-engine busy over phase 0, every list completes within B1's 20 s, and no abort criterion fires | It adds more, or an abort fires: the cap is lowered to the largest size that passed, and Spec 004 open question 2 records it |
+| `MAX_UNFILTERED` per platform class | The largest tested size that passes B1 is recorded; the cap stands if it is that size or larger | Recorded size below the cap: the cap changes in a pull request with this evidence |
+| Four operators | With the daemon-wide single list slot built, four operators at `MAX_UNFILTERED` add at most B2 [30 points] | More: Spec 004 open question 18 (one list in flight daemon-wide) is answered yes |
 | Refusal above the cap (AC-004-02 on a device) | At 6k J-Wicket answers `refused` and the device logs no list RPC for that request | Any list RPC logged |
 | Local sources (Spec 004 5.8.2) | Phase 0 names which of `cp_time` by `ctypes`, `cp_time` by `sysctl` and `loadavg` work for an on-box process | None works: the `rpc` fallback is the design on this platform, and its cost row below applies |
 | Local figure agrees (AC-004-37, part) | The local busy figure is within B6 [5 points] of `show chassis routing-engine` at every phase-1 sample, in both windows | Outside B6: that source is unqualified here; the next source is tried, or the `rpc` fallback |
