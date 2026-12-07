@@ -157,6 +157,11 @@ SYSCTL_ARGV: Tuple[str, ...] = ("/sbin/sysctl", *plan.SHELL_VERIEXEC.split(" ")[
 POLL_S = 5
 ROLLBACK_POLL_S = 10
 RESULT_POLL_S = 2
+# Spec 9.4: after an upgrade's runtime commit, how long a new process id is awaited before this script
+# restarts J-Wicket itself (a checksum-only commit never restarted it on SRX4100 25.2R1-S1.4; a committed
+# change did on vSRX, spike T6; a second restart would read as a restart loop to C4).
+RESTART_SETTLE_S = 10
+RESTART_POLL_S = 2
 STOP_WAIT_S = 10
 MAX_ANSWER = 256
 MAX_FILE_TEXT = 4 * 1024 * 1024
@@ -803,6 +808,8 @@ class OpExecutor:
         self.confirmed: List[str] = []
         self.commits: List[plan.ReceiptCommit] = []
         self.refusal_cleared = False  # the runtime stage removed any stale startup-refused.txt before its commit
+        self.pid_before_commit: Optional[int] = None  # spec 9.4: an upgrade's runtime stage only
+        self.new_build_started = False
         self.bootstrap_confirmed = False
         self.installed = False
         self.last_result: Optional[StageResult] = None
@@ -1664,6 +1671,9 @@ class OpExecutor:
                 self._restore(stage, replaced)
                 self._refusal("R-PENDING", problem)
                 return StageResult(plan.EXIT_REFUSED, foreign_pending=True)
+            self.new_build_started = False
+            if stage.restart_after_commit:
+                self.pid_before_commit = self._status_pid()
             start = self.clock.monotonic()
             try:
                 candidate.commit(stage.comment, stage.confirm_minutes)
@@ -1689,6 +1699,8 @@ class OpExecutor:
                 f"  committed (same as '{plan.cli_commit_confirmed(minutes, stage.comment)}'); Junos rolls it back "
                 f"in {minutes} minutes unless the checks pass and this script confirms it."
             )
+            if stage.restart_after_commit:
+                self._restart_after_commit()
             results = self._checks(stage, start, offsets, before_raw, before_eff, layout)
             ok, warnings = health.summary(results)
             complete = len(results) == len(stage.checks)
@@ -2050,6 +2062,8 @@ class OpExecutor:
         left = max(0, int(start + minutes * 60 - self.clock.monotonic()))
         self.say(f"Stage {stage.name} is NOT confirmed: {reason}.")
         self.say(f"Junos rolls it back at its deadline, in about {left} s ({minutes} minutes after the commit).")
+        if stage.restore_on_failure:
+            self.say("After that, the previous build is put back: an upgrade is not reverted by a revert stage.")
         if not session_ok:
             self.say("The local session was lost: this script reconnects only to read, and never confirms from it.")
             return self._after_drop(stage, before_raw, start)
@@ -2058,7 +2072,95 @@ class OpExecutor:
             self._show_refusal_evidence()
         self._rollback_now(stage, candidate)
         rolled = self._wait_rollback(stage, before_raw, start)
+        if stage.restart_after_commit:
+            self._restart_previous(stage, rolled, restart=self.new_build_started)
         return StageResult(plan.EXIT_CHECK_FAILED, after_commit=True, rolled_back=rolled)
+
+    def _restart_after_commit(self) -> None:
+        """Spec 9.4 step 4 (as the workstation executor): look for a restart by the commit first, and only
+        without one restart J-Wicket. A refused restart leaves the old build running; C4 then fails."""
+        before = self.pid_before_commit
+        waited = 0
+        while True:
+            now = self._status_pid()
+            if now is not None and now != before:
+                self.new_build_started = True
+                self.say(f"  Junos restarted J-Wicket with the commit (process {before or 'none'}, now {now}).")
+                return
+            if waited >= RESTART_SETTLE_S:
+                break
+            self.clock.sleep(RESTART_POLL_S)
+            waited += RESTART_POLL_S
+        command = plan.cli_restart(plan.DAEMON_FILE)
+        self.say(f"  the commit did not restart J-Wicket: restarting it (same as '{command}')")
+        try:
+            reply = self.box.write("extension-service-daemonize-restart", **{"application-name": plan.DAEMON_FILE})
+        except DeviceRefused as exc:
+            self.say(f"  the device refused the restart: {exc}")
+            return
+        except OutcomeUnknown as exc:
+            self.new_build_started = True
+            self.say(f"  the restart's outcome is unknown: {exc}")
+            return
+        self.new_build_started = True
+        for line in _safe_lines(transport.restart_status_text(reply), 4):
+            self.say(f"    {line}")
+
+    def _restart_previous(self, stage: Stage, rolled: Optional[bool], *, restart: bool) -> None:
+        """Spec 9.4 step 5 (as the workstation executor): the rollback does not restart J-Wicket, so once it
+        is done and jwicket.py holds the old bytes, the previous build is restarted and the backup and staging
+        copies deleted; otherwise nothing is restarted or deleted, and the operator is told what is left."""
+        command = plan.cli_restart(plan.DAEMON_FILE)
+        old = next((s.sha256 for s in stage.restore_on_failure if s.path == plan.DAEMON_PATH), None)
+        try:
+            back = bool(rolled) and old is not None and self._checksum(plan.DAEMON_PATH) == old
+        except (ReadTimeout, SessionLost, OutcomeUnknown, Stop) as exc:
+            LOG.info("could not read jwicket.py's checksum: %s", exc)
+            back = False
+        if not back:
+            self.say(
+                f"J-Wicket is not restarted, because the rollback or the old bytes of {plan.DAEMON_PATH} could not "
+                f"be confirmed. {plan.BACKUP_PATH} and {plan.STAGING_PATH} stay. Run this script again to check; "
+                f"once {plan.DAEMON_PATH} matches its committed checksum, '{command}' starts the build it holds."
+            )
+            return
+        if restart:
+            c4 = next((c for c in stage.checks if c.id == "C4"), None)
+            offsets = self._offsets()
+            self.say(f"Restarting the previous build (same as '{command}').")
+            try:
+                self.box.write("extension-service-daemonize-restart", **{"application-name": plan.DAEMON_FILE})
+            except TransportError as exc:
+                self.say(f"  the restart failed: {exc}. Run this script again to check, then '{command}' if needed.")
+                return
+            line = self._new_start_line(c4, offsets) if c4 is not None else None
+            if line is not None:
+                self.say(f"  the previous build runs again: {line}")
+            else:
+                self.say(f"  no new start line yet: run this script again to check, and if needed '{command}'.")
+        else:
+            self.say("The new build never started, so the previous build kept running.")
+        for path in (plan.BACKUP_PATH, plan.STAGING_PATH):
+            self._delete(path)
+        self.say(f"Deleted {plan.BACKUP_PATH} and {plan.STAGING_PATH}: {plan.DAEMON_PATH} holds the old bytes again.")
+
+    def _new_start_line(self, c4: plan.Check, offsets: Mapping[str, int]) -> Optional[str]:
+        """The newest 'listening on' line after the log offset, waiting up to C4's limit."""
+        expect = {"line": c4.expect.get("line", "")}
+        waited = 0
+        while True:
+            try:
+                data = (self._file_text(plan.LOG_PATH) or "").encode("utf-8")
+            except (ReadTimeout, SessionLost, OutcomeUnknown, Stop) as exc:
+                LOG.info("could not read the log: %s", exc)
+                return None
+            lines, _ = health.start_lines(data, int(offsets.get(plan.LOG_PATH, 0)), expect, None)
+            if lines:
+                return plan.sanitize_display(lines[-1], 300)
+            if waited >= c4.timeout_s:
+                return None
+            self.clock.sleep(POLL_S)
+            waited += POLL_S
 
     def _show_refusal_evidence(self) -> None:
         try:
@@ -2141,6 +2243,10 @@ class OpExecutor:
                     self._restore(stage, [step])
                 else:
                     self.say(f"  {step.path}: the committed checksum is not the old one; its bytes are left as is")
+        if stage.restart_after_commit:
+            # Whether a new build started before the session was lost is not known; restarting the previous
+            # build once it is back on disk with its checksum committed is harmless either way.
+            self._restart_previous(stage, rolled, restart=True)
         return StageResult(plan.EXIT_CHECK_FAILED, after_commit=True, session_lost=True, rolled_back=rolled)
 
     def _after_failure(self, built: InstallPlan) -> None:

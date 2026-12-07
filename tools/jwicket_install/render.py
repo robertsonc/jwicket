@@ -1047,6 +1047,11 @@ def render_plan_diff(plan: InstallPlan, prior: PriorState) -> str:
         after = p.apply_lines(model, lines)
         out.append(f"# stage {stage.name}: commit confirmed {stage.confirm_minutes} (comment: {stage.comment})")
         out.append(p.patch_text(model, after).rstrip("\n") or "(no configuration change)")
+        if stage.restart_after_commit:
+            out.append(
+                f"# then, unless the commit restarted it: '{p.cli_restart(p.DAEMON_FILE)}' (a commit that changes "
+                "only the checksum does not restart J-Wicket on SRX4100)"
+            )
         model = after
     return "\n".join(out) + "\n"
 

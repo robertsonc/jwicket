@@ -9,3 +9,4 @@
 [edit system extensions extension-service application file jwicket.py checksum]
 -    sha-256 3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d;
 +    sha-256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f;
+# then, unless the commit restarted it: 'request extension-service restart-daemonize-app jwicket.py' (a commit that changes only the checksum does not restart J-Wicket on SRX4100)

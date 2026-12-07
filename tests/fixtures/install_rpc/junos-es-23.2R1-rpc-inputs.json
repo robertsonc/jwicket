@@ -47,6 +47,12 @@
    },
    "module": "junos-es-rpc-file"
   },
+  "extension-service-daemonize-restart": {
+   "leaves": {
+    "application-name": []
+   },
+   "module": "junos-es-rpc-request"
+  },
   "extension-service-start": {
    "leaves": {
     "application-name": [],
