@@ -1460,18 +1460,24 @@ R-UPGRADE-NOCHECKSUM):
 1. Plan `replace` for the three copies and new S3, S5 and S13 values; the settings file only if
    `render_settings` changed (the old one copied on the device to `jwicket.ini.prev` first); the
    TLS pair only if the listen address changed or `tls.crt` no longer matches the receipt.
-2. Gate; the new bytes to the staging name; verify.
+2. Gate; read the daemon's process id; the new bytes to the staging name; verify. Without a process id
+   the upgrade stops here, before any write (exit 1), and prints what the status read said.
 3. **Diagnostics:** lock; re-read; copy the staging file onto `jwicket_selftest.py` and
    `jwicket_probe.py` (not running), verify; load the new S3, S5; structural check; `commit
    confirmed`; the new self-test and probe; checks; confirm. On failure the old bytes are copied back
    from `jwicket.py` (still the old build) before the deadline, and Junos rolls the checksums back.
-4. **Runtime:** lock; re-read; copy `jwicket.py` to `jwicket-prev.py`, verify the old hash; copy the
-   staging file onto `jwicket.py`, verify; load the new S13; structural check; read the daemon's
-   process id; `commit confirmed` at once; then the **restart**: if the process id changes within
-   10 s, the commit restarted the app and nothing more is sent; otherwise
-   `extension-service-daemonize-restart` for `jwicket.py` (`request extension-service
-   restart-daemonize-app jwicket.py`). C4 to C11 against the new version and payload; confirm; delete
-   `jwicket-prev.py` and the staging file. A checksum-only commit did not restart the app on the lab
+4. **Runtime:** read the daemon's process id again (without one the stage stops, nothing committed);
+   lock; re-read; copy `jwicket.py` to `jwicket-prev.py`, verify the old hash; copy the staging file
+   onto `jwicket.py`, verify; load the new S13; structural check; `commit confirmed` at once; then the
+   **restart**: if a process id other than the one read before appears within 10 s, the commit
+   restarted the app and nothing more is sent; otherwise `extension-service-daemonize-restart` for
+   `jwicket.py` (`request extension-service restart-daemonize-app jwicket.py`), and when the last read
+   gave no process id, what it said is printed. C4 to C11 against the new version and payload;
+   confirm; delete `jwicket-prev.py` and the staging file. The process id is never read between the
+   copy onto `jwicket.py` and the commit: there, on the lab SRX4100, the status read gave none although
+   the app ran, and the installer took the unchanged process for a new one (**verified**,
+   [re-run record](https://github.com/robertsonc/jwicket/pull/62); which
+   of the replaced file or the loaded candidate blinded the read is **unknown**). A checksum-only commit did not restart the app on the lab
    SRX4100, Junos 25.2R1-S1.4, and the restart command did (**verified**,
    [2026-12-07 record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). Spike T6 on vSRX
    recorded that a committed change to the app's configuration restarted it, so a restart by the
@@ -1496,8 +1502,10 @@ R-UPGRADE-NOCHECKSUM):
 `| display xml rpc` is `<extension-service-daemonize-restart>` with `<application-name>`, and one run
 stopped the running daemon and started a new one from the file on disk at once, both **verified** on
 the lab SRX4100, Junos 25.2R1-S1.4,
-[record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#restart-test-and-clean-up)). Its
-NETCONF reply text is **inferred** and only displayed. On vSRX it is **unverified**.
+[record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#restart-test-and-clean-up)). Sent
+through NETCONF by the installer's recovery, it restarted the daemon once on the same device
+(**verified**, [re-run record](https://github.com/robertsonc/jwicket/pull/62)).
+Its NETCONF reply text is **unrecorded** and only displayed. On vSRX it is **unverified**.
 
 ### 9.5 Uninstall
 
@@ -1687,7 +1695,7 @@ fixture.
 | Diagnostics | `extension-service-start` (`application-name`) | **Verified** (YANG), with an `output` leaf |
 | Process status | `show extension-service status <app>`; candidate tag `jet-application-status` | **Verified** command ([show-ext]) and tag ([yang-ext]); this use **inferred** |
 | Stop (uninstall) | `extension-service-stop` | Documented (research EXT-13); effect on a daemonized app **unknown** |
-| Restart (upgrade, 9.4) | `extension-service-daemonize-restart` (`application-name`) | SRX YANG 23.2R1 ([yang-request], **verified**); the CLI form's RPC and its effect **verified** on SRX4100 25.2R1-S1.4; the NETCONF reply text **inferred** |
+| Restart (upgrade, 9.4) | `extension-service-daemonize-restart` (`application-name`) | SRX YANG 23.2R1 ([yang-request], **verified**); the CLI form's RPC and its effect **verified** on SRX4100 25.2R1-S1.4, and its effect through NETCONF once (the installer's recovery); the NETCONF reply text **unrecorded** |
 | SCP | `scp -t <path>` over the own client (`scp` 0.16.2) | **Verified** (source); `scp -O` by the spike |
 | Shell | `sysctl security.mac.veriexec.state` only | The spike's exact command; `loaded active enforce` on SRX4100 |
 | Health (C8, `tls`) | HTTPS `GET /api/session` to the listen address, the certificate pinned | Not a Junos RPC; **unverified** |
