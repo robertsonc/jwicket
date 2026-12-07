@@ -1,6 +1,6 @@
 # Remote authentication and RBAC: configuration map and test plan (draft)
 
-**Status: draft, not run.** This maps what has to be configured for operators who sign in to J-Wicket with remote credentials (RADIUS, TACACS+, or a directory behind one of them), and how to test it. It expands [Q-AUTH-02](../governance.md#q-auth-02-radius-and-tacacs-template-users) and touches [Q-AUTH-03](../governance.md#q-auth-03-least-privilege), [Q-AUTH-04](../governance.md#q-auth-04-junos-lockout-and-j-wickets-throttle) and Q-LOAD-03. The owner asked for it on 2026-12-07: "If an SRX uses remote auth (ldaps, TACACS, radius, etc) we need to map out how/what needs to be configured".
+**Status: draft, not run; on the roadmap, waiting for a lab RADIUS or TACACS+ server to be chosen ([governance, section 8](../governance.md#8-what-ships-next)).** This maps what has to be configured for operators who sign in to J-Wicket with remote credentials (RADIUS, TACACS+, or a directory behind one of them), and how to test it. It expands [Q-AUTH-02](../governance.md#q-auth-02-radius-and-tacacs-template-users) and touches [Q-AUTH-03](../governance.md#q-auth-03-least-privilege), [Q-AUTH-04](../governance.md#q-auth-04-junos-lockout-and-j-wickets-throttle) and Q-LOAD-03. The owner asked for it on 2026-12-07: "If an SRX uses remote auth (ldaps, TACACS, radius, etc) we need to map out how/what needs to be configured".
 
 ## 1. Why J-Wicket needs nothing of its own
 
