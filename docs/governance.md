@@ -767,7 +767,12 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Pass:** each user's J-Wicket reads equal their CLI reads; regexps behave over NETCONF as on the
   CLI, or the difference is recorded; the fallback behaves as documented.
 - **Platforms:** lab vSRX on each release.
-- **Status:** not run.
+- **Configuration map and test plan:** [remote authentication and RBAC](test-plans/remote-auth-rbac.md)
+  (draft, 2026-12-07). It adds directory users through a RADIUS or TACACS+ server, since
+  `authentication-order` on the lab SRX4100 (25.2R1-S1.4) offers no LDAP or LDAPS option, plus
+  multi-factor, accounting volume and directory lockout.
+- **Status:** not run. On the roadmap after the next three deliverables ([section 8](#8-what-ships-next));
+  no lab RADIUS or TACACS+ server has been chosen (owner, 2026-12-07).
 
 #### Q-AUTH-03 Least privilege
 
@@ -1669,8 +1674,9 @@ Three deliverables, in order. Each is read-only. None asks anyone to change a pr
 Not in the next three: any write path, building Spec 003, and non-loopback listeners on hardware. Spec 003's
 review, the expansion of the parity ledger and [Spec 005](specs/005-explain-junos-in-place.md),
 explaining Junos in place (read-only, [ADR 0010](adr/0010-usable-without-knowing-junos.md)),
-continue in parallel, as documents. After these three: SRX300-class hardware (Q-HW-01) and a
-second and third release for Q-REL-01.
+continue in parallel, as documents. After these three: SRX300-class hardware (Q-HW-01), a
+second and third release for Q-REL-01, and remote authentication and RBAC (Q-AUTH-02, a G1 test),
+which waits until a lab RADIUS or TACACS+ server is chosen ([plan](test-plans/remote-auth-rbac.md)).
 
 ## 9. Risk register
 
