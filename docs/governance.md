@@ -1402,7 +1402,10 @@ installer's transcript, so that installer faults cannot mix with runtime results
 - **Pass:** recorded; the installers' `jet_checksum` default and their R-UPGRADE-NOCHECKSUM refusal
   confirmed or changed.
 - **Platforms:** lab vSRX 24.4.
-- **Status:** proposed (D10); not run.
+- **Status:** proposed (D10); not run. Evidence toward it, not an answer: on the lab SRX4100, Junos
+  25.2R1-S1.4, every launch of J-Wicket logs `CSCRIPT_SECURITY_WARNING: unsigned python script ...
+  without checksum is executed`, including launches by commit with `checksum sha-256` configured
+  ([dev5 upgrade record](evidence/2026-12-07-srx4100-dev5-upgrade/README.md#restart-test-and-clean-up)).
 
 #### Q-INST-03 Confirmed-commit lifecycle of a JET app
 
@@ -1428,7 +1431,8 @@ installer's transcript, so that installer faults cannot mix with runtime results
   NETCONF, was tried. The [dev5 upgrade run](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)
   (SRX4100, NETCONF, owner-verified) showed that a runtime commit changing only the app's checksum
   does not restart the running daemon, and that its rollback neither restarts nor stops it.
-  `restart-daemonize-app` is still untried.
+  `request extension-service restart-daemonize-app jwicket.py` then restarted the running daemon at
+  once: a new process and start line, HTTPS back within 7 s.
 
 #### Q-INST-04 Group layout
 

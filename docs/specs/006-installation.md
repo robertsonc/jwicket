@@ -1484,9 +1484,11 @@ R-UPGRADE-NOCHECKSUM):
    never deleted to make room (INV-06).
 
 `request extension-service restart-daemonize-app` (23.2R1, [ext-restart], **verified** to exist;
-behaviour unverified) is not used yet. It was left out on the assumption that the checksum commit
-restarts the app, which the SRX4100 run showed false. It is the first candidate for the explicit
-restart, once its behaviour is tested (Q-INST-03).
+behaviour **verified** once on the lab SRX4100, Junos 25.2R1-S1.4: it stopped the running daemon and
+started a new one from the file on disk at once) is not used yet. It was left out on the assumption
+that the checksum commit restarts the app, which the same device showed false. It is the candidate
+for the explicit restart after the runtime commit, and again after a failed check's restore
+([record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md#restart-test-and-clean-up)).
 
 ### 9.5 Uninstall
 
