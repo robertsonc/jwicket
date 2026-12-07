@@ -252,6 +252,9 @@ class Injections:
     restart_loop: bool = False
     pid_changes: bool = False
     jet_status_syntax_error: bool = False
+    # JET status replies scripted in order, consumed one per status read (native or CLI fallback); an entry
+    # starting "RPCERROR:" is a refused read with that message. Empty: the device answers as modelled.
+    status_replies: List[str] = field(default_factory=list)
     stop_ignored: bool = False
     https_refused: bool = False  # nothing answers on the listen address (C8)
     https_timeout: bool = False  # the TLS connection times out (C8)
@@ -754,6 +757,11 @@ class FakeNetconf:
                 return state.RpcErrorReply(f"{args['filename']}: No such file or directory")
             text = escape(info.data.decode("utf-8", "replace"))
             return f'<rpc-reply><file-content filename="x">{text}</file-content></rpc-reply>'
+        if name in ("jet-application-status", "command") and d.inject.status_replies:
+            scripted = d.inject.status_replies.pop(0)
+            if scripted.startswith("RPCERROR:"):
+                return state.RpcErrorReply(scripted[len("RPCERROR:") :])
+            return scripted
         if name == "jet-application-status":
             if d.inject.jet_status_syntax_error:
                 return state.RpcErrorReply("RpcError(bad_element: jwicket.py, message: syntax error)")

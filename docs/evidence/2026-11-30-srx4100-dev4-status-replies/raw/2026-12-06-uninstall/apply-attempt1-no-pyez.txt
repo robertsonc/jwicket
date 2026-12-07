@@ -1,0 +1,5 @@
+Branch: fix/installer-c13-fail-closed a0a5d20 plus uncommitted C13 fix
+spawn env PYTHONPATH=tools SCRATCH/instvenv/bin/python -m jwicket_install uninstall --host LAB_MGMT_IP --user jwicket --identity-file ~/.ssh/jwicket-lab-srx --lab-hardware --ack-managed --apply --evidence-dir SCRATCH/uninstall-evidence
+This installer has not yet run on any device. Every device step is unverified until lab test Q-INST-06 is certified.
+Host key SHA256:xpfD0CMrAB/QGHSFVdPHH+XgvHJ+UAMmq9w645ympwY (ssh-ed25519) verified on port(s) 22.
+NETCONF to LAB_MGMT_IP failed: junos-eznc is not installed in this Python: install the hash-pinned requirements (pip install --require-hashes -r requirements-install.txt), then the installer wheel

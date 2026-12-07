@@ -1,0 +1,12 @@
+set timeout 300
+log_file -a SCRATCH/uninstall-evidence/apply.txt
+spawn env PYTHONPATH=tools SCRATCH/instvenv2/bin/python -m jwicket_install uninstall --host LAB_MGMT_IP --user jwicket --identity-file ~/.ssh/jwicket-lab-srx --lab-hardware --ack-managed --apply --evidence-dir SCRATCH/uninstall-evidence
+expect {
+  "Press Enter to stop: " {
+    if {[string match "*host name of the*" $expect_out(buffer)]} { send "LAB_HOSTNAME\r" } elseif {[string match "*lab only*" $expect_out(buffer)]} { send "lab only\r" } else { send "\r" }
+    exp_continue
+  }
+  eof
+}
+catch wait r
+puts "uninstall exit=[lindex $r 3]"

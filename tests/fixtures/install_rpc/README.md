@@ -86,3 +86,13 @@ SRX4100 during the dev4 runtime confirmation window on 2026-11-30. The
 native `jet-application-status` RPC returned a syntax error despite the
 device reporting it as the CLI mapping. The fixture contains no device or
 account identifiers.
+
+Three more replies, recorded on the same SRX4100 on 2026-11-30
+([evidence](../../../docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md)), normalized only
+by removing blank lines:
+
+| File | How it was read | What it shows |
+| --- | --- | --- |
+| `srx4100-25.2R1-S1.4-jet-status-exited-cli.xml` | `show extension-service status jwicket.py \| display xml` over SSH, within a second of `request extension-service stop jwicket.py`, before Junos respawned the daemon | A configured app that is not running is an `xnm:error`, `Application: 'jwicket' has already exited` |
+| `srx4100-25.2R1-S1.4-jet-status-invalid-name-cli.xml` | The same command for a name with no file and no stanza | `invalid script name: jwicket_nosuch.py` |
+| `srx4100-25.2R1-S1.4-jet-status-exited-other-app-pyez.xml` | PyEZ 2.8.3 `rpc.cli("show extension-service status jwicket_probe.py", format="xml")`, the installer's fallback path | Through PyEZ the same error is returned as an `<error>` element, not raised |

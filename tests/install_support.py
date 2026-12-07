@@ -349,3 +349,8 @@ def flatten_dataclass(value: Any) -> str:
 
 
 Pathish = Union[str, Path]
+
+
+def recorded_install_rpc(name: str) -> str:
+    """A reply recorded from a lab device, kept under tests/fixtures/install_rpc/ (see its README)."""
+    return (Path(__file__).resolve().parent / "fixtures" / "install_rpc" / name).read_text(encoding="utf-8")
