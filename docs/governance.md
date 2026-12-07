@@ -271,6 +271,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D22 | **Decided** (owner, 2026-11-29, in the owner's words: "D22 - Accepted"; open questions 15 A, 16 B, 17 C, 18 B, 19 A, 20 one common default set; "Budgets - Yes, as written"). The read-pressure back-off is accepted, not built; Q-LOAD-04 is adopted as a test with budgets B1 to B6 ([Q-LOAD-04](#q-load-04-read-pressure-back-off)); open question 15 still needs the security reviewer. Was: accept, change or reject the read-pressure back-off: [Spec 004 section 5.8](specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy) and [ADR 0016](adr/0016-reads-back-off-under-routing-engine-load.md), drafted 2026-11-27 and revised 2026-11-29 (on-box CPU sample, 429 at `high`, Junos ceilings) by a contributor and **not accepted**; Spec 004 open questions 15 to 20 and 22 within it (15 with the security reviewer); adopt Q-LOAD-04 as a test ([4.12](#412-proposed-additions)); and write its budgets B1 to B6 with D9 before it runs. Its thresholds P1 to P14 are provisional and set nothing until Q-LOAD-04 measures them | Building section 5.8; Q-LOAD-04 | [Spec 004, section 5.8](specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy) |
 | D23 | Accept, change or reject [Spec 007](specs/007-site-setup-wizard.md), the site setup wizard (profiles P-SOHO, P-BRANCH, P-BRANCH-VPN; preview only until G4), and its open questions: the narrow `system services dhcp-local-server` exception to Spec 002 check 9 (open question 1), replacing recognized factory-default elements (3), failback (5). Whether Q-WIZ-01 to Q-WIZ-06 become tests (with D10). Owner, with the security reviewer | Spec 007 acceptance; the `site.setup` change kind at G4 | [Spec 007, section 16](specs/007-site-setup-wizard.md#16-open-questions) |
 | D24 | **Decided** (owner, 2026-12-07, in the owner's words: "Make the cap 1,000 and 1m is too long for the operator to wait for a response"). `MAX_UNFILTERED` drops from 5,000 to 1,000 on every platform (Spec 004 open question 2), and `rpc_timeout_s` stays at its 30 s default. From [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md): on the SRX4100 an unfiltered list of about 1,000 rows took 21 to 31 s and about 2,000 rows 30 to 45 s. **Follow-up decided** (owner, 2026-12-07, in the owner's words: "Agreed", to the proposal): B1, B2 and the Q-LOAD-02 pass point are measured at `MAX_UNFILTERED` rather than at 5,000; B1 also requires each list at the cap to complete within 20 s; B2 is measured with the single list slot built; P12 becomes 200 (provisional). The time limit may lower the cap again on the SRX4100, where lists of about 1,030 rows took 21 to 31 s; a run at exactly 1,000 sessions decides it | Q-LOAD-02 | Q-LOAD-04 phase 2 |
+| D25 | **Decided** (owner, 2026-12-07, in the owner's words: "500"). `MAX_UNFILTERED` drops from 1,000 to 500 on every platform; `rpc_timeout_s` stays at 30 s. On the SRX4100, lists at the 1,000 cap took a median 20.8 s and up to 28.6 s, 8 of 11 over B1's 20 s limit ([B1 at the cap](evidence/2026-12-07-srx4100-re-load-b1-at-cap/README.md)); lists of 505 to 561 rows took a median 14.2 s and at most 17.7 s, adding about 12 to 13 points of busy ([B1 at about 500](evidence/2026-12-07-srx4100-re-load-b1-500/README.md)). Busy passed at both sizes; time set the cap. Still open: P12 (200) is now two fifths of the cap rather than a fifth | Q-LOAD-02 | Q-LOAD-04 B1 runs |
 
 ### 2.6 Interim: sole maintainer
 
@@ -1003,7 +1004,7 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 
 #### Q-LOAD-02 Session-list pull cost
 
-- **Purpose:** validate `MAX_UNFILTERED` (1000 since 2026-12-07; 5000 before) in
+- **Purpose:** validate `MAX_UNFILTERED` (500 since 2026-12-07 under D25; 1000 earlier that day; 5000 before) in
   [`junos/sessions.py`](../src/jwicket/junos/sessions.py). A full session-table pull makes the data
   plane send every session to the routing engine (a 2015 community-forum reply quoting the title
   of Juniper KB28956; the KB was not read).
@@ -1021,6 +1022,10 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md): on the SRX4100 an unfiltered list of about
   2,000 rows took 30 to 45 s. This changes the threshold only; nothing here passes. D24's
   follow-up (owner, 2026-12-07) moved the pass point, B1 and B2 to the cap and added B1's 20 s limit.
+- **2026-12-07, later (D25):** the owner lowered the threshold to 500. On the SRX4100 lists at the
+  1,000 cap ran past B1's 20 s limit (median 20.8 s, 8 of 11 over; [B1 at the cap](evidence/2026-12-07-srx4100-re-load-b1-at-cap/README.md)), and lists of
+  about 500 to 560 rows took at most 18 s with about 12 to 13 points of busy ([B1 at about 500](evidence/2026-12-07-srx4100-re-load-b1-500/README.md)).
+  This covers the SRX4100 with emulated reads only; the other platform classes are not run.
 - **Platforms:** lab vSRX; SRX300 class; a multi-SPU platform (the SRX5000 line is the likely
   candidate, **inferred**); a chassis cluster.
 - **Status:** not run.
@@ -1313,7 +1318,7 @@ Q-REL-01).
   driving the device there.
 - **Budgets** (owner, 2026-11-29, D9 and D22: "Budgets - Yes, as written"; points are percentage
   points of sustained routing-engine busy over the phase-0 baseline):
-  - **B1:** one operator listing `MAX_UNFILTERED` matching sessions (the cap, 1,000 since D24) at 5 s adds at
+  - **B1:** one operator listing `MAX_UNFILTERED` matching sessions (the cap: 1,000 under D24, 500 since D25) at 5 s adds at
     most 15 points, and each such list completes within 20 s, a margin under the 30 s default
     `rpc_timeout_s` (also Q-LOAD-02; measured at the cap and the time limit added by D24's follow-up, owner
     2026-12-07; until then 5,000 and no time limit);
@@ -1648,7 +1653,7 @@ open.
 | R-04 | A target release ships Python older than the floor | ADR 0001 is wrong for that release; code changes | **Happened** with a 3.9 floor: Junos 25.2 ships 3.7.10. Now a 3.7 floor in CI and 3.7 syntax rules | Q-RT-01 | Contributors |
 | R-05 | Reply formats differ from the synthetic fixtures, or between releases | Parsers misread device data, possibly without an error | Local-name matching; unknown configuration listed, never dropped; explicit states; release in every snapshot | Q-REL-01 | Contributors |
 | R-06 | A hand-written web server on the routing engine has J-Web-class vulnerabilities | A firewall compromised through its management UI | Controls and tests per advisory class ([SECURITY.md](../SECURITY.md)); loopback default; no upload route; RPC allowlist | Q-SEC-01 (G1), Q-SEC-02 (G4) | Security reviewer |
-| R-07 | Polling loads the routing engine or mgd, or floods syslog | Control-plane impact; real events rotate out of logs sooner | Poll floors; one RPC at a time per operator; session cap; the 1,000-session refusal | Q-LOAD-01, Q-LOAD-02, Q-LOAD-03 | Contributors |
+| R-07 | Polling loads the routing engine or mgd, or floods syslog | Control-plane impact; real events rotate out of logs sooner | Poll floors; one RPC at a time per operator; session cap; the 500-session refusal | Q-LOAD-01, Q-LOAD-02, Q-LOAD-03 | Contributors |
 | R-08 | No security reviewer or lab owner is named | Gates cannot be signed; no result can be certified; self-checked work misses what a second person would catch | Listed as D1 and D2; the sole-maintainer interim keeps work moving with owner-verified results, a review queue and limits on self-review ([2.6](#26-interim-sole-maintainer)) | Owner decision | Owner |
 | R-09 | No lab equipment: the vLabs sandbox expires; AWS could not subscribe to the vSRX listing; no SRX300-class device found | Qualification stalls at G1 or G2 | The lab procedure assumes only a disposable vSRX | D2 | Owner, lab owner |
 | R-10 | No signing path and no support position for unsigned on-box Python | G4 and G5 cannot be reached; the project stops at G3 | Lab-only procedure; reproducible bundle with a published checksum; nobody asked to install it in production | Owner and product decisions at G4 and G5 (D4) | Owner |

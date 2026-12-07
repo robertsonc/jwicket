@@ -789,7 +789,7 @@ behind N1 to N4 are `specified` today ([ledger summary, gap 4](parity/jweb-24.4.
   go to the device (inferred).
 - **J-Wicket today.** `GET /api/sessions` validates source and destination prefix, ports,
   protocol, application and interface, and sends them as parameters of
-  `get-flow-session-information`. It reads the filtered summary first. If more than 1,000 sessions
+  `get-flow-session-information`. It reads the filtered summary first. If more than 500 sessions
   match, it refuses to pull rows and asks for a narrower filter; if it cannot tell how many match,
   it pulls nothing either (`count-unknown`). It returns at most 500 rows by
   default (2,000 maximum) and says how many were dropped. Reads are limited to one per 1.5 s per
@@ -798,8 +798,8 @@ behind N1 to N4 are `specified` today ([ledger summary, gap 4](parity/jweb-24.4.
   Code: [`live.py`](../src/jwicket/live.py), [`junos/sessions.py`](../src/jwicket/junos/sessions.py).
   Status: backend built and tested on fixtures; the Sessions view is built and committed and has
   been exercised by hand on the development server; browser acceptance is not signed off (Spec 004, AC-004-20).
-- **Unknown.** Reply element names per release (Q-REL-01); whether 1,000 (lowered from 5,000 after the SRX4100's
-  [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md)) is safe on smaller platforms (Q-LOAD-02); the cost of polling in UI_NETCONF_CMD log volume (Q-LOAD-03).
+- **Unknown.** Reply element names per release (Q-REL-01); whether 500 (lowered from 5,000 to 1,000 after the SRX4100's
+  [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md), then to 500 after [B1 at the cap](evidence/2026-12-07-srx4100-re-load-b1-at-cap/README.md)) is safe on smaller platforms (Q-LOAD-02); the cost of polling in UI_NETCONF_CMD log volume (Q-LOAD-03).
 
 ### N4. Live logs with syntax highlighting and session timelines
 
@@ -911,7 +911,7 @@ flowchart TD
 | Central-management signatures and out-of-band behaviour | W8, 3.2, N5 | Q-MGMT-01 |
 | What restricted login classes can read; whether hidden configuration is omitted or refused | 3.2, N1 | Q-AUTH-03 |
 | Reply formats for every RPC named in Part 4 | N1–N5 | Q-REL-01 |
-| Session-pull cost and the 1,000 threshold | N3 | Q-LOAD-02 |
+| Session-pull cost and the 500 threshold | N3 | Q-LOAD-02 |
 | Log sources per mode and platform | N4 | Q-LOG-01 |
 | J-Wicket surviving reboot and upgrade | O12, O14 | Q-RT-04, Q-RT-05 |
 | J-Wicket's TLS certificate path; port collisions with web-management and ACME | W10, O28 | Q-TLS-01, Q-NET-02 |

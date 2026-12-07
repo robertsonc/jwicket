@@ -238,7 +238,7 @@ answer "syntax error", which J-Wicket classifies as unsupported, is **inferred**
 state is used only for filtered requests. When the match count is unknown (the summary failed, for
 example by timing out, or its reply had no count), the answer is the status `count-unknown` with a
 `reason`, a message saying why, and no list RPC. The one exception there is a filtered request
-whose gauge active count is known and at most `MAX_UNFILTERED` (1,000): every match is an active session, so the match
+whose gauge active count is known and at most `MAX_UNFILTERED` (500): every match is an active session, so the match
 is bounded too. This closes open question 1.
 
 `count-unknown` reasons, decided in this order:
@@ -246,7 +246,7 @@ is bounded too. This closes open question 1.
 | `reason` | When | Extra fields | What it means for the next poll |
 | --- | --- | --- | --- |
 | `summary-failed` | The counted summary failed in a way other than denied or unsupported, a timeout included | `summary_status`: that summary's state | Transient: the next poll may count |
-| `no-count-over-limit` | Filtered; the filtered summary has no count, and the gauge reads more than `MAX_UNFILTERED` (1,000) active sessions | `active`: the gauge's count | Changes only as the table shrinks; a narrower filter does not help |
+| `no-count-over-limit` | Filtered; the filtered summary has no count, and the gauge reads more than `MAX_UNFILTERED` (500) active sessions | `active`: the gauge's count | Changes only as the table shrinks; a narrower filter does not help |
 | `no-count` | Every other case: the summary has no usable count and no gauge bounds it | none | Permanent for this reply format |
 
 Each also carries `max_listed: 5000` and `rows: []`. `refused` carries `reason: "over-limit"` and
@@ -272,7 +272,7 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
 }
 ```
 
-- `meta.max_listed` is always 1000 (`MAX_UNFILTERED`, 7.4) and `meta.rows` is `list` or `none`.
+- `meta.max_listed` is always 500 (`MAX_UNFILTERED`, 7.4) and `meta.rows` is `list` or `none`.
 - `summary` is the table-wide gauge (`active`, `max`, `failed`, `matching` from the reply that
   produced it) or a panel error `{status, message}`. An ok gauge also has `read_at`, the time it was
   read, and `cached`: `true` when this response reused the gauge (a filtered poll within 30 s of
@@ -607,7 +607,7 @@ replies are already slow.
 
 | Layer | What | Bounds | Does not bound | Who sets it |
 | --- | --- | --- | --- | --- |
-| 1. Junos ceilings (5.8.6) | NETCONF connection and rate limits; an lo0 or management-interface filter with a policer for J-Wicket's port | How many NETCONF sessions and new connections, and how many packets reach the listener | What one admitted RPC costs: one NETCONF session can still ask for a 1,000-row list (about 30 s on an SRX4100) on a busy routing engine | The device's administrator, in the device configuration. J-Wicket never writes it |
+| 1. Junos ceilings (5.8.6) | NETCONF connection and rate limits; an lo0 or management-interface filter with a policer for J-Wicket's port | How many NETCONF sessions and new connections, and how many packets reach the listener | What one admitted RPC costs: one NETCONF session can still ask for a 500-row list (about 14 s on an SRX4100, up to 18 s) on a busy routing engine | The device's administrator, in the device configuration. J-Wicket never writes it |
 | 2. J-Wicket admission (5.8.1 to 5.8.5) | The daemon samples routing-engine CPU locally, keeps a level, and slows or refuses its own expensive reads | J-Wicket's own RPCs, by cost, before they are sent | Load from anything else on the device | J-Wicket, from its settings |
 
 #### 5.8.1 Levels
@@ -698,7 +698,7 @@ not in the table: they are browser-side downloads of what the tab already holds
 
 | Read | `normal` | `elevated` (and `unknown`) | `high` |
 | --- | --- | --- | --- |
-| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (1,000), floor 1.5 s, suggested 5 s; at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (200); floor 3 s; suggested 10 s; the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
+| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (500), floor 1.5 s, suggested 5 s; at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (200); floor 3 s; suggested 10 s; the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
 | Counted summary and gauge (`rows=none`) | As 5.2 | As 5.2 | Floor 5 s; the gauge's cache 30 s for summary-only reads too. Never refused for pressure |
 | Overview background list (top policies, every 120 s) | As 5.5 | **429 `pressure`**; the tile says the list is paused | **429 `pressure`** |
 | Log file (`get-log`, whole file) | Floor 1.5 s, suggested 5 s | Floor 10 s, suggested 15 s | **429 `pressure`**, `Retry-After` P13 |
@@ -722,7 +722,8 @@ not in the table: they are browser-side downloads of what the tab already holds
   most in practice (one SOC, one administrator; 2026-11-29); the slot still bounds the default
   `max_sessions` of four. P12 sits at a fifth of `MAX_UNFILTERED` so that a list at `elevated`
   costs at most a fifth of the worst normal list: 200 since the cap became 1,000 (governance D24
-  and its follow-up, owner 2026-12-07; it was 1,000 under the 5,000 cap). On the SRX4100's
+  and its follow-up, owner 2026-12-07; it was 1,000 under the 5,000 cap). Since the cap became 500
+  (D25) P12 is two fifths of it; the owner has not revisited P12. On the SRX4100's
   phase 2 timings (about 2 s plus about 22 ms a row, **inferred** from two sizes) a 200-row list
   takes about 6 s, inside `elevated`'s 10 s suggested interval, and it stays above `high`'s
   filtered limit P14 (100). P12 stays provisional until Q-LOAD-04 phase 4 measures it.
@@ -760,7 +761,7 @@ In the browser, on Sessions, Logs and the Overview's health tile, per
 [ADR 0004](../adr/0004-no-sample-data.md) and [ADR 0010](../adr/0010-usable-without-knowing-junos.md):
 
 - `elevated`: an amber line, "The routing engine is busy (91 % over the last minute). J-Wicket is
-  reading less often to leave it room: sessions every 10 s, at most 1,000 listed." The figure only
+  reading less often to leave it room: sessions every 10 s, at most 200 listed." The figure only
   when the payload carries it.
 - `high`: a red line, "The routing engine is very busy, so J-Wicket has paused the full session
   list. The count and the gauge still update. Narrow the filter to 100 sessions or fewer to list
@@ -904,14 +905,16 @@ output styles, clusters and multi-SPU platforms are not recorded. Q-REL-01.
   portal and was not read. That this applies to current releases and platforms is **inferred**
   (Q-LOAD-02).
 - The summary is cheap compared with the list: **inferred** (Juniper's own monitoring polls it).
-- `MAX_UNFILTERED = 1000` is J-Wicket's choice, not a Junos number. Despite its name it applies to
+- `MAX_UNFILTERED = 500` is J-Wicket's choice, not a Junos number. Despite its name it applies to
   the matching count with or without filters. It was 5000 until [Q-LOAD-04 phase 2](../evidence/2026-12-07-srx4100-re-load-phase2/README.md)
   (SRX4100, Junos 25.2R1-S1.4, emulated reads, one run) measured an unfiltered list of about 1,030
   rows at 21 to 31 s and about 2,050 rows at 30 to 45 s, against the 30 s default `rpc_timeout_s`.
   The owner set 1,000 and kept the timeout on 2026-12-07: a wait of a minute is too long for an
   operator. At 1,000 rows a list can still run past 30 s on that device (one of five did, at
-  31.4 s); it then fails as a timeout. Under open question 20 this is the common default for every
-  platform. B1 at the cap is not yet measured (AC-004-22).
+  31.4 s); it then fails as a timeout. [B1 at the cap](../evidence/2026-12-07-srx4100-re-load-b1-at-cap/README.md) then measured lists of 944 to 979
+  rows at a median 20.8 s, 8 of 11 over B1's 20 s limit, and [B1 at about 500](../evidence/2026-12-07-srx4100-re-load-b1-500/README.md) lists of
+  505 to 561 rows at a median 14.2 s, max 17.7 s. The owner set 500 on 2026-12-07 (governance D25).
+  Under open question 20 this is the common default for every platform.
 
 ### 7.5 Clusters, SPUs and Multinode HA
 
@@ -1189,7 +1192,7 @@ per poll under about 8 ms for 2,000 rows on a laptop.
   addresses and commands other administrators typed (`UI_CMDLINE_READ_LINE`). With the
   `lab-token` backend reads run as the daemon's account (in the spike, a super-user class), which
   is why that backend is loopback-only and labelled.
-- **Protecting the routing engine.** Refusal above 1,000 matching sessions; row cap 2,000; log
+- **Protecting the routing engine.** Refusal above 500 matching sessions; row cap 2,000; log
   window 5,000 lines; returned lines capped at 2,000; 1.5 s minimum per endpoint and source per
   operator, also while the log sources cannot be read; a failed sources read cached; every
   parameter checked before any device read; one RPC at a time per operator, waiting at most 5 s;
@@ -1313,7 +1316,7 @@ Definitions, methods and pass criteria are in [governance.md](../governance.md).
 | Test | What it settles for Spec 004 |
 | --- | --- |
 | Q-REL-01 | Recorded `get-flow-session-information` replies: list (brief), summary, filtered summary, on a branch device, a cluster and a multi-SPU platform (where the SPU label sits in a list reply); `\| display xml rpc` for each filter used; `get-log` reply encoding; the `get-sec-log-report-detail-*` reply wrapper; `get-security-log-information` reply; the error each returns when denied or unsupported |
-| Q-LOAD-02 | List cost at 1k, 5k and 20k sessions; whether `MAX_UNFILTERED` stands, per platform class (lowered from 5000 to 1000 on 2026-12-07 from Q-LOAD-04 phase 2) |
+| Q-LOAD-02 | List cost at 1k, 5k and 20k sessions; whether `MAX_UNFILTERED` stands, per platform class (lowered from 5000 to 1000 and then to 500 on 2026-12-07 from Q-LOAD-04) |
 | Q-LOAD-01 | Sustained polling of sessions and of `get-log` on a 1 MB and a larger file: RE CPU, memory, mgd |
 | Q-LOAD-03 | `UI_NETCONF_CMD` lines per minute per open view at 2, 5, 10, 30 s |
 | Q-LOAD-04 (adopted 2026-11-29, D22) | Section 5.8: whether `ctypes` and `/sbin/sysctl` work for the daemon on the device; whether the local busy figure matches `show chassis routing-engine`; what the `cpu-idle` windows measure (for the `rpc` fallback); the sampling's own cost; J-Wicket's share of routing-engine CPU per read; the values of P1 to P14; whether the levels hold without flapping; budgets B1 to B6 in governance. Plan: [SRX4100 routing-engine load test plan](../test-plans/srx4100-re-load.md) |
@@ -1329,7 +1332,7 @@ Definitions, methods and pass criteria are in [governance.md](../governance.md).
 | # | Question | Who decides | Settled by |
 | --- | --- | --- | --- |
 | 1 | **Answered in the code (2026-11-24):** when the matching count is unknown the list is refused (`count-unknown`), except for a filtered request whose active count is at most `MAX_UNFILTERED` (section 5.2). The security reviewer confirms at Q-SEC-01 | Security reviewer | `SessionGuardTests`, Q-LOAD-02 |
-| 2 | Is 5,000 the right refusal threshold, the same on every platform? The documentation review suggested about 2,000 as an example. **Answered (owner, 2026-12-07):** no; 1,000, common to every platform (open question 20), from [Q-LOAD-04 phase 2](../evidence/2026-12-07-srx4100-re-load-phase2/README.md), where a list of about 2,000 rows passed the 30 s default RPC timeout. The owner kept the timeout | Owner | Q-LOAD-02 |
+| 2 | Is 5,000 the right refusal threshold, the same on every platform? The documentation review suggested about 2,000 as an example. **Answered (owner, 2026-12-07):** no; 1,000, common to every platform (open question 20), from [Q-LOAD-04 phase 2](../evidence/2026-12-07-srx4100-re-load-phase2/README.md), where a list of about 2,000 rows passed the 30 s default RPC timeout. The owner kept the timeout. Then 500 (governance D25), after lists at 1,000 ran past B1's 20 s limit and lists of about 500 to 560 rows took at most 18 s ([B1 at about 500](../evidence/2026-12-07-srx4100-re-load-b1-500/README.md)) | Owner | Q-LOAD-02 |
 | 3 | Add `node primary` or `node local` on clusters to halve the transfer, and more device filters (`policy-id`, `zone`, `nat`, ranges)? Each needs its `\| display xml rpc` recorded. For `policy-id`, `family` and `zone`, what they match is **unknown**; owner decision OD-03 defaults to not sending them, and the owner may veto that default. Device-side paging (`count`, `start-identifier`, 7.1) is OD-01, default not sent | Owner, then contributors | Q-REL-01, Q-HA-01, Q-LOAD-02 |
 | 4 | Sessions and logs for logical and tenant systems. The RPC YANG has a `choice lsys` (logical system, root logical system as the default, tenant, all); it needs the permission model (does a root operator see a logical system's sessions, does a logical-system user see only theirs) and a recorded reply. Owner decision OD-02 defaults to keeping the 400, and the owner may veto that default | Owner | Q-REL-01, Q-AUTH-03 |
 | 5 | Which report types accept `expression`? J-Wicket sends it to any of the ten types | Contributors | Q-LOG-01 |
