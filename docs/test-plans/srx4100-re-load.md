@@ -8,7 +8,8 @@ without budgets records numbers and cannot pass ([governance 4.1](../governance.
 What it settles:
 
 - **Q-LOAD-02**: the cost of a session list at 1k, 2k, 5k, 10k and 20k sessions, and whether
-  `MAX_UNFILTERED = 5000` stands on this platform class ([Spec 004, 7.4](../specs/004-live-sessions-and-logs.md#74-cost-of-listing-and-the-refusal-threshold)).
+  `MAX_UNFILTERED = 5000` stands on this platform class ([Spec 004, 7.4](../specs/004-live-sessions-and-logs.md#74-cost-of-listing-and-the-refusal-threshold)). Phase 2 answered it: the owner lowered the cap to 1,000 on
+  2026-12-07 (governance D24); the sizes and criteria below were written for 5,000.
 - **Q-LOAD-04** (proposed): whether J-Wicket's daemon can read CPU locally on the device, whether
   that figure matches `show chassis routing-engine`, what the RPC's CPU windows measure, what a
   sample costs, and the values P1 to P14 of [Spec 004, 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy).
