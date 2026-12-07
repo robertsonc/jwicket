@@ -1,0 +1,3 @@
+ABORT: short-window routing-engine idle 0
+aborted
+exit 3
