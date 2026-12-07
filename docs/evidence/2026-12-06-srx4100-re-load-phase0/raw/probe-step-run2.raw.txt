@@ -1,0 +1,208 @@
+utc 2026-12-06T22:28:35Z
+## before: extension-service stanza
+extension-service {
+    application {
+        file jwicket.py {
+            checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+            daemonize;
+            respawn-on-normal-exit;
+            username jwicket;
+        }
+        file jwicket_probe.py {
+            checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+            username jwicket;
+        }
+        file jwicket_selftest.py {
+            checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+            username jwicket;
+        }
+    }
+}
+
+## copy tools/lab/cpu_source_probe.py -> /var/db/scripts/jet/cpu_source_probe.py (sha256 05efa6363351ca072190b2d147667bd5b51cb203a42badfbfc0f59c599d9b22a)
+
+/var/db/scripts/jet/cpu_source_probe.py
+
+644
+
+jwicket
+
+wheel
+
+1
+
+5773
+
+1796598122
+
+1
+
+## show | compare (before commit)
+
+[edit system extensions extension-service application]
++      file cpu_source_probe.py {
++          checksum sha-256 05efa6363351ca072190b2d147667bd5b51cb203a42badfbfc0f59c599d9b22a;
++          username jwicket;
++      }
+
+## committed confirmed 5; show | compare rollback 1
+
+[edit system extensions extension-service application]
++      file cpu_source_probe.py {
++          checksum sha-256 05efa6363351ca072190b2d147667bd5b51cb203a42badfbfc0f59c599d9b22a;
++          username jwicket;
++      }
+
+## request extension-service start cpu_source_probe.py, interactive SSH CLI (10.7 s, ssh exit 0)
+Extension-service application 'cpu_source_probe.py' started with PID: 1339
+{
+  "ctypes_import": {
+    "ms": 13.07,
+    "ok": true,
+    "value": "ctypes"
+  },
+  "interval_s": 5.0,
+  "platform": "junos",
+  "probe": "cpu_source_probe",
+  "python": "3.7.10",
+  "sources": {
+    "ctypes": {
+      "busy_percent": 25.710000000000001,
+      "first": {
+        "ms": 59.920000000000002,
+        "ok": true,
+        "value": [
+          588379439,
+          0,
+          582412882,
+          85182554,
+          1867560255
+        ]
+      },
+      "second": {
+        "ms": 21.210000000000001,
+        "ok": true,
+        "value": [
+          588379575,
+          0,
+          582413035,
+          85182593,
+          1867561203
+        ]
+      },
+      "status": "ok"
+    },
+    "loadavg": {
+      "cpu_count": 2,
+      "sample": {
+        "ms": 0.01,
+        "ok": true,
+        "value": [
+          2.2626953125,
+          1.81689453125,
+          1.78955078125
+        ]
+      },
+      "status": "ok"
+    },
+    "sysctl": {
+      "busy_percent": 23.25,
+      "first": {
+        "ms": 8.0,
+        "ok": true,
+        "value": [
+          588379575,
+          0,
+          582413036,
+          85182593,
+          6162528499
+        ]
+      },
+      "second": {
+        "ms": 11.67,
+        "ok": true,
+        "value": [
+          588379712,
+          0,
+          582413159,
+          85182629,
+          6162529476
+        ]
+      },
+      "status": "ok"
+    }
+  }
+}
+Connection to LAB_MGMT_IP closed.
+
+## show | compare (delete)
+
+[edit system extensions extension-service application]
+-      file cpu_source_probe.py {
+-          checksum sha-256 05efa6363351ca072190b2d147667bd5b51cb203a42badfbfc0f59c599d9b22a;
+-          username jwicket;
+-      }
+
+## committed; show | compare rollback 1
+
+[edit system extensions extension-service application]
+-      file cpu_source_probe.py {
+-          checksum sha-256 05efa6363351ca072190b2d147667bd5b51cb203a42badfbfc0f59c599d9b22a;
+-          username jwicket;
+-      }
+
+## show | compare rollback 2 (net change of both commits)
+(empty: none)
+## after: file list
+
+/var/db/scripts/jet/
+
+16536
+
+bps_device_monitor.py
+
+/packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+
+inband_ztp_script.pyc
+
+/packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+
+jwicket.py
+
+jwicket_probe.py
+
+jwicket_selftest.py
+
+nc_grpc_app.pyc
+
+/packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+
+nc_grpc_app_lib.pyc
+
+/packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+
+server-extension
+
+7
+
+## after: extension-service stanza
+extension-service {
+    application {
+        file jwicket.py {
+            checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+            daemonize;
+            respawn-on-normal-exit;
+            username jwicket;
+        }
+        file jwicket_probe.py {
+            checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+            username jwicket;
+        }
+        file jwicket_selftest.py {
+            checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
+            username jwicket;
+        }
+    }
+}
+
+probe_step exit=0

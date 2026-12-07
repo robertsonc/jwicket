@@ -198,6 +198,12 @@ Every method needs the same box:
   SRX4100**); the module probe (check C3) records it for any other release.
 - **A host name** (`set system host-name <name>`): the lab gate asks you to type it. A device without
   one is refused (R-NOHOST).
+- **For M1 to M3, a Linux or macOS workstation.** On Windows, use WSL2 (Ubuntu) and run the
+  workstation commands there. Native Windows cannot run `jwicket-install`: its record and host-key
+  files are checked for owner and mode with a POSIX call (`os.geteuid`) that Windows
+  Python lacks, so it refuses to start there. `gh`, where used, needs a GitHub account and 2.93.0
+  or later ([below](#get-a-pre-release-and-check-where-it-came-from)); the route without `gh` needs
+  neither.
 - **A super-user-class account that is not `root`.** It copies the files, owns them, and becomes the
   account J-Wicket runs as (the `username` of its application entries), as deploy-lab step 0
   requires. `root` is refused (R-ROOT).
