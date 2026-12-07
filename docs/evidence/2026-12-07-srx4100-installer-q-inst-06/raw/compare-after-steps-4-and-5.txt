@@ -1,0 +1,14 @@
+Configuration compares, read with 'show configuration | compare rollback N' as the jwicket account. An empty compare means the configuration equals that commit's.
+
+After step 4 (desk UTC about 19:28, before step 5). Rollback 6 was then commit "jwicket uninstall confirmed", the end of step 3 (see snap-4-after-failure.txt for commits 0 to 5):
+== compare rollback 6
+== (empty)
+
+The same read also showed that the scripts stanza was intact ('show configuration system scripts | display set'):
+set system scripts language python3
+
+After step 5 (desk UTC about 19:31). Rollback 12 was then the owner's commit before the run:
+12  2026-12-07 13:51:13 CST by root via cli
+    Confirm J-Wicket lab operator keys from LAB_SERVER_IP
+== compare rollback 12
+== (empty)
