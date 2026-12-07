@@ -4,11 +4,36 @@
 
 > This installer has not yet run on any device. Every device step is unverified until lab test Q-INST-06 is certified.
 
-J-Wicket itself has run once, installed by hand, on a lab SRX4100 (Junos 25.2R1-S1.4, Python 3.7.10): [the evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-11-24-srx4100-lab/README.md). No installer step has run on any device; [`docs/install.md`](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/install.md) labels each fact it relies on verified (by Juniper's documentation or by that run), inferred or unknown.
+The line above is the installers' own status text. It changes only when the lab owner certifies Q-INST-06 ([ADR 0012](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/adr/0012-installer-design.md)), and nobody has. What has run is owner-verified only ([ADR 0017](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/adr/0017-sole-maintainer-interim.md)), never certified. All of it was on one lab SRX4100 (Junos 25.2R1-S1.4, Python 3.7.10):
+
+- J-Wicket, installed by hand, in November ([evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-11-24-srx4100-lab/README.md)).
+- The workstation installer (M1), installing `v0.1.0.dev4`:
+  - an install and an uninstall on 6 December ([evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md));
+  - a re-run, an induced failure and its revert, an uninstall and a reinstall on 7 December ([evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)).
+
+  Those runs used installers built with the status-read fixes listed below, which this release is the first to ship.
+
+There is no recorded run of any other method (M2 to M6), or of any release on a vSRX. [`docs/install.md`](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/install.md) labels each fact it relies on verified (by Juniper's documentation or by a lab run), inferred or unknown.
 
 - Version: `@@VERSION@@`
 - Source commit: `@@COMMIT@@`
 - Built by `.github/workflows/release.yml` at that commit, and rebuilt byte for byte on Python 3.7 (the SRX's), 3.9 and 3.13 before publication.
+
+## What changed since v0.1.0.dev4
+
+**The daemon (`jwicket.py`):**
+
+- **Session lists:** J-Wicket lists sessions only when at most 500 match the request; above that it returns the count and asks for a narrower filter. Before, the limit was 5,000. The change followed load tests on the lab SRX4100 (owner decisions D24 and D25).
+- **`pressure.py`:** a CPU sampler for read back-off ([ADR 0016](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/adr/0016-reads-back-off-under-routing-engine-load.md)). It is in the bundle, but nothing imports it yet, so it never runs.
+
+**The installers (the wheel and the op script):**
+
+- **Status reads:** Junos 25.2R1-S1.4 rejected the native JET status RPC. That made the published dev4 installer leave its runtime stage unconfirmed, and Junos rolled it back. The installers now fall back to the fixed command `show extension-service status jwicket.py`, with a 60 s timeout.
+- **Uninstall check C13** fails closed. It deletes files only when two status reads 10 s apart both say J-Wicket is not running.
+- **Check C4** ends at once, quoting the file, when J-Wicket writes a new `startup-refused.txt`, instead of waiting 90 s. This has not yet run on a device.
+- **Sign-in accounts:** after an install with the `netconf` backend, the summary prints example Junos statements for three sign-in accounts: read-only, a security class and super-user. The installer applies none of them.
+- **`jwicket-install guide`** (new): an interactive setup, preview and optional install on a lab device. It never logs in as root or asks for the root password.
+- **Windows:** `jwicket-install` refuses to run on native Windows, and points to WSL2.
 
 ## Assets
 
