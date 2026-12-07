@@ -9,7 +9,7 @@ What it settles:
 
 - **Q-LOAD-02**: the cost of a session list at 1k, 2k, 5k, 10k and 20k sessions, and whether
   `MAX_UNFILTERED = 5000` stands on this platform class ([Spec 004, 7.4](../specs/004-live-sessions-and-logs.md#74-cost-of-listing-and-the-refusal-threshold)). Phase 2 answered it: the owner lowered the cap to 1,000 on
-  2026-12-07 (governance D24); the sizes and criteria below were written for 5,000.
+  2026-12-07 (governance D24), and to 500 the same day after the B1 runs (D25); the sizes and criteria below were written for 5,000.
 - **Q-LOAD-04** (proposed): whether J-Wicket's daemon can read CPU locally on the device, whether
   that figure matches `show chassis routing-engine`, what the RPC's CPU windows measure, what a
   sample costs, and the values P1 to P14 of [Spec 004, 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy).
@@ -138,7 +138,7 @@ B2 also into Q-LOAD-02.
 
 | Criterion | Pass | Fail |
 | --- | --- | --- |
-| Q-LOAD-02 pass (governance) and AC-004-22 | At `MAX_UNFILTERED` matching sessions (1,000; D24), one operator listing at 5 s adds at most B1 [15 points] of sustained routing-engine busy over phase 0, every list completes within B1's 20 s, and no abort criterion fires | It adds more, or an abort fires: the cap is lowered to the largest size that passed, and Spec 004 open question 2 records it |
+| Q-LOAD-02 pass (governance) and AC-004-22 | At `MAX_UNFILTERED` matching sessions (500 since D25; 1,000 under D24), one operator listing at 5 s adds at most B1 [15 points] of sustained routing-engine busy over phase 0, every list completes within B1's 20 s, and no abort criterion fires | It adds more, or an abort fires: the cap is lowered to the largest size that passed, and Spec 004 open question 2 records it |
 | `MAX_UNFILTERED` per platform class | The largest tested size that passes B1 is recorded; the cap stands if it is that size or larger | Recorded size below the cap: the cap changes in a pull request with this evidence |
 | Four operators | With the daemon-wide single list slot built, four operators at `MAX_UNFILTERED` add at most B2 [30 points] | More: Spec 004 open question 18 (one list in flight daemon-wide) is answered yes |
 | Refusal above the cap (AC-004-02 on a device) | At 6k J-Wicket answers `refused` and the device logs no list RPC for that request | Any list RPC logged |
