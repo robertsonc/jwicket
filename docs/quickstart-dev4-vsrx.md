@@ -84,9 +84,42 @@ Replace `jwicket` in the command if you chose another account. Continue only wit
 
 ## 3. Download and verify the workstation installer
 
-Check `python3 --version` and `gh --version`. Use Python 3.9.2–3.13 and GitHub CLI 2.93.0 or newer ([why update gh](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9)). If `gh auth status` says you are not signed in, run `gh auth login --hostname github.com` before downloading.
+**The workstation must be Linux or macOS.** On Windows 11, install WSL2 with Ubuntu
+(`wsl --install -d Ubuntu` in an administrator PowerShell, then reboot) and run every workstation
+command of this guide inside the Ubuntu shell, not in PowerShell. The installer cannot run on
+native Windows: it checks the owner of its record files with a POSIX call (`os.geteuid`) that Windows
+Python does not have, so it refuses to start. Python 3.9.2–3.13 has to be installed
+(`sudo apt install python3 python3-venv` on Ubuntu).
 
-In the same **workstation** shell, create a new empty directory and run:
+Choose **one** way to download and check the two files. Both are a check independent of the release
+page.
+
+**Without a GitHub account** (no `gh`): compare the release's `SHA256SUMS` with the copy on `main`
+(the release record, added by a reviewed pull request), then check the files against it.
+
+```sh
+mkdir jwicket-dev4-install && cd jwicket-dev4-install &&
+base=https://github.com/robertsonc/jwicket/releases/download/v0.1.0.dev4 &&
+for f in jwicket.py jwicket-install-op.py jwicket_install-0.1.0.dev4-py3-none-any.whl requirements-install.txt SHA256SUMS; do
+  curl -fsSLO "$base/$f" || break
+done &&
+curl -fsSL https://raw.githubusercontent.com/robertsonc/jwicket/main/docs/releases/v0.1.0.dev4.sha256sums | cmp - SHA256SUMS &&
+sha256sum -c SHA256SUMS
+```
+
+`cmp` prints nothing when the two are identical; every line of `sha256sum -c` must say `OK`. On
+macOS use `shasum -a 256 -c SHA256SUMS`. Then skip to the `python3 -m venv` line below and run from
+there.
+
+**With the GitHub CLI.** You need a GitHub account (`gh auth status`; if not signed in,
+`gh auth login --hostname github.com`) and GitHub CLI 2.93.0 or newer
+([why update gh](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9)). Older clients
+have no `gh release verify-asset` ("unknown command"); Ubuntu's own package is one of them (2.46.0
+on Ubuntu 26.04, reported by a tester on 2026-11-29). Install gh from
+[GitHub's own package repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)
+instead, or use the route without an account above.
+
+With the GitHub CLI, in the same **workstation** shell, create a new empty directory and run:
 
 ```sh
 mkdir jwicket-dev4-install && cd jwicket-dev4-install

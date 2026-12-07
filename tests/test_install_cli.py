@@ -891,3 +891,27 @@ class LabHardwareCliTests(CliBase):
         body = json.loads(console.out.getvalue())["uninstall"]
         self.assertTrue(body["lab_hardware"])
         self.assertIn("outbound-ssh client: sd-cloud", body["production_signs"])  # for uninstall.yml, before the gate
+
+
+
+class NotPosixTests(unittest.TestCase):
+    """Native Windows has no os.geteuid; the installer says so and stops before any device step."""
+
+    def test_refuses_without_geteuid(self) -> None:
+        from unittest import mock
+
+        from jwicket_install import cli
+
+        said: List[str] = []
+        console = cli.Console(json_mode=False)
+        with mock.patch.object(cli, "posix_workstation", return_value=False), mock.patch.object(
+            console, "say", side_effect=said.append
+        ):
+            code = cli.main(["status", "--host", "192.0.2.10", "--user", "lab"], console=console)
+        self.assertEqual(code, plan.EXIT_INPUT)
+        self.assertTrue(any("WSL2" in line for line in said), said)
+
+    def test_posix_here(self) -> None:
+        from jwicket_install import cli
+
+        self.assertTrue(cli.posix_workstation())
