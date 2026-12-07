@@ -1,0 +1,65 @@
+desk UTC 2026-12-07T21:51:19Z
+### show system commit | no-more
+0   2026-12-07 14:30:56 CST by root via cli
+    Confirm three password-only J-Wicket lab logins
+1   2026-12-07 14:30:51 CST by root via cli commit confirmed, rollback in 5mins
+    Add password-only J-Wicket lab accounts
+2   2026-12-07 14:02:53 CST by jwicket via netconf
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 runtime confirmed
+3   2026-12-07 14:02:15 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 runtime lab-install
+4   2026-12-07 14:02:11 CST by jwicket via netconf
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 diagnostics confirmed
+5   2026-12-07 14:02:05 CST by jwicket via netconf commit confirmed, rollback in 5mins
+### show configuration system extensions | display set | no-more
+set system extensions extension-service application file jwicket.py checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+set system extensions extension-service application file jwicket.py daemonize
+set system extensions extension-service application file jwicket.py respawn-on-normal-exit
+set system extensions extension-service application file jwicket.py username jwicket
+set system extensions extension-service application file jwicket_probe.py checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+set system extensions extension-service application file jwicket_probe.py username jwicket
+set system extensions extension-service application file jwicket_selftest.py checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e
+set system extensions extension-service application file jwicket_selftest.py username jwicket
+### show configuration system scripts | display set | no-more
+set system scripts language python3
+### show configuration system services | display set | match "netconf|extension-service" | no-more
+set system services netconf ssh rate-limit 32
+set system services netconf rfc-compliant
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net services netconf
+### file list detail /var/db/scripts/jet/
+
+/var/db/scripts/jet/:
+total blocks: 16536
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+-rw-r--r--  1 jwicket wheel   2763907 Dec 7  14:01 jwicket.py
+-rw-r--r--  1 jwicket wheel   2763907 Dec 7  14:02 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2763907 Dec 7  14:01 jwicket_selftest.py
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 7
+### file list detail /var/db/jwicket/
+
+/var/db/jwicket/:
+total blocks: 88
+-rw-------  1 jwicket wheel      3038 Dec 7  14:57 audit.jsonl
+-rw-------  1 jwicket wheel      2625 Dec 7  14:02 install-receipt.json
+-rw-------  1 jwicket wheel       545 Dec 7  14:02 jwicket.ini
+-rw-------  1 jwicket wheel      5688 Dec 7  14:57 jwicket.log
+-rw-------  1 jwicket wheel       303 Dec 7  14:02 probe-result.json
+-rw-------  1 jwicket wheel      1747 Dec 7  14:02 selftest-result.json
+-rw-r--r--  1 jwicket wheel      1078 Dec 7  14:02 tls.crt
+-rw-------  1 jwicket wheel      1708 Dec 7  14:02 tls.key
+total files: 8
+### show system alarms
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 14:31:06 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 14:31:06 CST  Minor  License for feature IDP-SIG(29) is about to expire
+### show system connections | match 7804
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0
+### https 9443
+200 0.036198s

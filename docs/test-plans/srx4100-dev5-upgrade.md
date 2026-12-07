@@ -1,8 +1,9 @@
 # SRX4100: upgrade J-Wicket from v0.1.0.dev4 to v0.1.0.dev5 with the released M1 installer
 
-**Status: plan, 2026-12-07.** The owner approved the run in chat ("Device check: install it on the
-srx"). Results will be owner-verified ([ADR 0017](../adr/0017-sole-maintainer-interim.md)), never
-certified.
+**Status: run 2026-12-07, failed safely and stopped** ([record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)).
+The runtime stage's checksum commit did not restart J-Wicket, check C4 failed, and Junos rolled the
+stage back. The owner approved the run in chat ("Device check: install it on the srx"). Results are
+owner-verified ([ADR 0017](../adr/0017-sole-maintainer-interim.md)), never certified.
 
 ## What and why
 

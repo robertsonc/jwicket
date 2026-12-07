@@ -1,0 +1,52 @@
+desk UTC 2026-12-07T22:02:09Z
+### show system commit | no-more
+0   2026-12-07 16:31:36 CST by root via other
+1   2026-12-07 16:26:15 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+2   2026-12-07 16:26:10 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics confirmed
+3   2026-12-07 16:26:04 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics lab-install
+### show configuration | compare rollback 4 | no-more
+[edit system extensions extension-service application file jwicket_probe.py]
+-       checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
++       checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
+[edit system extensions extension-service application file jwicket_selftest.py]
+-       checksum sha-256 d70416f6d2e0b5102dd34682dc0706ab6e5270ba686eadad126e690be4ef979e;
++       checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
+### show extension-service status jwicket.py
+Extension service application details:
+Name : jwicket
+Process-id: 94837
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+### show system processes extensive | match "PID|cscript" | no-more
+last pid: 75839;  load averages:  2.19,  2.13,  1.97  up 339+00:31:57    16:35:40
+  PID USERNAME    PRI NICE   SIZE    RES STATE    C   TIME    WCPU COMMAND
+ 8410 nobody       21    0    16M  6800K kqread   1  60:00   0.00% webapid
+ 8288 root         26    0   802M    64M select   0  45:34   0.00% appidd{appidd}
+ 8288 root         23    0   802M    64M select   0   1:35   0.00% appidd{appidd}
+94837 jwicket      20    0    75M    46M select   0   0:02   0.00% cscript{cscript}
+ 8344 root         68    0    16M  6516K pause    0   0:00   0.00% webapid
+94837 jwicket      20    0    75M    46M usem     1   0:00   0.00% cscript{cscript}
+ 8288 root         68    0   802M    64M select   0   0:00   0.00% appidd{appidd}
+### file show /var/db/jwicket/jwicket.log | match "start|0.1.0" | no-more
+2026-12-07 19:54:58,253 ERROR jwicket startup refused: cannot listen on 192.0.2.10:9443 in routing instance mgmt_junos: Can't assign requested address
+2026-12-07 19:55:04,067 ERROR jwicket startup refused: cannot listen on 192.0.2.10:9443 in routing instance mgmt_junos: Can't assign requested address
+2026-12-07 19:55:09,976 ERROR jwicket startup refused: cannot listen on 192.0.2.10:9443 in routing instance mgmt_junos: Can't assign requested address
+2026-12-07 19:55:15,691 ERROR jwicket startup refused: cannot listen on 192.0.2.10:9443 in routing instance mgmt_junos: Can't assign requested address
+2026-12-07 20:02:16,259 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev4 payload=96503930ac5041e3
+### show log messages | match "UI_COMMIT|UI_EXTENSION_SERVICE" | match "Dec  7 16:2[5-9]|Dec  7 16:3[0-2]" | no-more
+Dec  7 16:26:02  LAB_HOSTNAME mgd[67874]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics lab-install)
+Dec  7 16:26:04  LAB_HOSTNAME mgd[67874]: UI_COMMIT_CONFIRMED_REMINDER: 'commit confirmed' must be confirmed within 5 minutes
+Dec  7 16:26:04  LAB_HOSTNAME mgd[67874]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  7 16:26:06  LAB_HOSTNAME mgd[67874]: UI_EXTENSION_SERVICE_SIGNALED: Extension-service application 'jwicket_selftest.py' (PID: 68872) exited with return: 0
+Dec  7 16:26:08  LAB_HOSTNAME mgd[67874]: UI_EXTENSION_SERVICE_SIGNALED: Extension-service application 'jwicket_probe.py' (PID: 68891) exited with return: 0
+Dec  7 16:26:09  LAB_HOSTNAME mgd[67874]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics confirmed)
+Dec  7 16:26:10  LAB_HOSTNAME mgd[67874]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  7 16:26:13  LAB_HOSTNAME mgd[67874]: UI_COMMIT: User 'jwicket' requested 'commit' operation (comment: jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install)
+Dec  7 16:26:15  LAB_HOSTNAME mgd[67874]: UI_COMMIT_CONFIRMED_REMINDER: 'commit confirmed' must be confirmed within 5 minutes
+Dec  7 16:26:15  LAB_HOSTNAME mgd[67874]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  7 16:31:33  LAB_HOSTNAME mgd[8215]: UI_COMMIT_NOT_CONFIRMED: Commit was not confirmed; automatic rollback in process
+Dec  7 16:31:36  LAB_HOSTNAME mgd[72705]: UI_COMMIT_COMPLETED:  : commit complete
+Dec  7 16:31:36  LAB_HOSTNAME mgd[72705]: UI_COMMIT_NOT_CONFIRMED: Commit was not confirmed; automatic rollback complete

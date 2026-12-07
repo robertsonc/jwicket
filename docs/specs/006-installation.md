@@ -1467,8 +1467,12 @@ R-UPGRADE-NOCHECKSUM):
    from `jwicket.py` (still the old build) before the deadline, and Junos rolls the checksums back.
 4. **Runtime:** lock; re-read; copy `jwicket.py` to `jwicket-prev.py`, verify the old hash; copy the
    staging file onto `jwicket.py`, verify; load the new S13; structural check; `commit confirmed` at
-   once (a change to the app's statements restarts it, **verified**, spike T6); C4 to C11 against the
-   new version and payload; confirm; delete `jwicket-prev.py` and the staging file.
+   once; C4 to C11 against the new version and payload; confirm; delete `jwicket-prev.py` and the
+   staging file. That the checksum commit restarts the app is **false** on the lab SRX4100, Junos
+   25.2R1-S1.4: the app ran on and C4 failed
+   ([2026-12-07 record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). Spike T6 on vSRX
+   recorded only that a committed change to the app's configuration restarted it. Until an explicit
+   restart is added and tested on a device, this upgrade fails safely at C4 on that release.
 5. **A failed check:** `jwicket-prev.py` copied back and verified before the deadline; no confirm;
    after the rollback the old S13 value is required (the old start line is not yet checked; that a
    rollback restarts the app is **inferred**, Q-INST-03). After a session drop, the committed checksum
@@ -1480,7 +1484,9 @@ R-UPGRADE-NOCHECKSUM):
    never deleted to make room (INV-06).
 
 `request extension-service restart-daemonize-app` (23.2R1, [ext-restart], **verified** to exist;
-behaviour unverified) is not used: the checksum commit restarts the app under `commit confirmed`.
+behaviour unverified) is not used yet. It was left out on the assumption that the checksum commit
+restarts the app, which the SRX4100 run showed false. It is the first candidate for the explicit
+restart, once its behaviour is tested (Q-INST-03).
 
 ### 9.5 Uninstall
 
