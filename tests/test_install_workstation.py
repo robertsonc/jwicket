@@ -840,6 +840,55 @@ class UpgradeTests(Base):
         self.assertFalse([c for c in self.later() if c[0] == "rpc" and c[1] == "extension-service-daemonize-restart"])
         self.assertIn("Junos restarted J-Wicket with the commit", console.text())
 
+    def test_the_process_id_is_read_before_the_stage_changes_anything(self) -> None:
+        """Dev5 upgrade re-run on SRX4100: a status read made after the stage had replaced jwicket.py and
+        loaded its candidate gave no process id (the fake's default models it), and the installer took the
+        unchanged process for a new one. The id is read before any write and at the stage's start, and never
+        between the stage's lock and its commit."""
+        assert self.device.daemon is not None
+        old_pid = self.device.daemon.pid
+        code, console = self.install(self.new)
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        self.assertIn(f"J-Wicket runs as process {old_pid} (read before any change).", console.text())
+        self.assertNotIn("Junos restarted J-Wicket with the commit", console.text())
+        names = [c[1] if c[0] == "rpc" else c[0] for c in self.later()]
+        self.assertLess(names.index("jet-application-status"), names.index("scp-put"))
+        runtime_commit = [i for i, n in enumerate(names) if n == "commit"][2]
+        lock = max(i for i, n in enumerate(names[:runtime_commit]) if n == "lock")
+        self.assertIn("jet-application-status", names[names.index("scp-put") : lock])  # the stage's own read
+        self.assertNotIn("jet-application-status", names[lock:runtime_commit])
+        restarts = [c for c in self.later() if c[0] == "rpc" and c[1] == "extension-service-daemonize-restart"]
+        self.assertEqual(len(restarts), 1)
+
+    def test_an_unreadable_process_id_refuses_the_upgrade_before_any_write(self) -> None:
+        self.device.inject.status_replies = ["RPCERROR:modelled: status unavailable"]
+        code, console = self.install(self.new)
+        self.assertEqual(code, plan.EXIT_REFUSED, console.text())
+        self.assertIn(
+            "J-Wicket's process id could not be read before the upgrade (unknown: modelled: status unavailable).",
+            console.text(),
+        )
+        self.assertIn("Refused before any write. Nothing was changed.", console.text())
+        later = self.later()
+        self.assertFalse([c for c in later if c[0] in ("commit", "lock", "scp-put")])
+        writes = ("file-copy", "file-delete", "extension-service-daemonize-restart")
+        self.assertFalse([c for c in later if c[0] == "rpc" and c[1] in writes])
+        self.assertEqual(self.device.files[plan.DAEMON_PATH].data, self.old)
+
+    def test_no_process_id_after_the_commit_still_restarts_and_says_what_the_read_gave(self) -> None:
+        running = self.device.status_output()
+        self.device.inject.status_replies = [running, running] + ["RPCERROR:modelled: status unavailable"] * 6
+        code, console = self.install(self.new)
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        restarts = [c for c in self.later() if c[0] == "rpc" and c[1] == "extension-service-daemonize-restart"]
+        self.assertEqual(len(restarts), 1)
+        self.assertIn(
+            "(the last status read gave no process id: unknown: modelled: status unavailable)", console.text()
+        )
+        self.assertNotIn("Junos restarted J-Wicket with the commit", console.text())
+        assert self.device.daemon is not None
+        self.assertEqual(self.device.daemon.payload, "4c" * 32)
+
     def test_a_refused_restart_fails_the_stage_and_keeps_the_old_build(self) -> None:
         self.device.inject.refuse_restart = True
         assert self.device.daemon is not None
