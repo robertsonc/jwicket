@@ -1,0 +1,36 @@
+{"authenticated": false, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "ro", "step": "session-before", "time": "2026-12-07T20:22:56Z"}
+{"authenticated": true, "credential": "password", "http": 200, "method": "POST", "path": "/api/login", "role": "ro", "step": "login", "time": "2026-12-07T20:22:58Z"}
+{"authenticated": true, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "ro", "step": "session-after-login", "time": "2026-12-07T20:22:58Z"}
+{"http": 200, "method": "GET", "panels": {"clock": "denied", "config": "denied", "device": "ok", "ha": "ok", "management": "denied"}, "path": "/api/inventory?scope=root", "role": "ro", "step": "inventory", "time": "2026-12-07T20:23:02Z"}
+{"http": 200, "method": "GET", "panels": {"route_engine": "ok", "route_engine.engines[]": "OK:1", "spu": "ok"}, "path": "/api/health", "role": "ro", "step": "health", "time": "2026-12-07T20:23:06Z"}
+{"http": 200, "method": "GET", "panels": {"sessions": "not-requested", "summary": "ok"}, "path": "/api/sessions?rows=none", "role": "ro", "step": "sessions-summary", "time": "2026-12-07T20:23:09Z"}
+{"http": 200, "method": "GET", "panels": {"sessions": "ok", "summary": "ok"}, "path": "/api/sessions?proto=tcp&dport=22&limit=20", "role": "ro", "step": "sessions-list", "time": "2026-12-07T20:23:13Z"}
+{"http": 200, "method": "GET", "panels": {"sources": "denied"}, "path": "/api/logs/sources", "role": "ro", "step": "log-sources", "time": "2026-12-07T20:23:17Z"}
+{"http": 200, "method": "GET", "panels": {"log": "denied"}, "path": "/api/logs?source=file:messages&lines=20", "role": "ro", "step": "log-messages", "time": "2026-12-07T20:23:20Z"}
+{"authenticated": false, "http": 200, "method": "POST", "path": "/api/logout", "role": "ro", "step": "logout", "time": "2026-12-07T20:23:20Z"}
+{"authenticated": false, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "ro", "step": "session-after-logout", "time": "2026-12-07T20:23:20Z"}
+{"error": "You signed out in another tab or window.", "http": 401, "method": "GET", "path": "/api/inventory?scope=root", "reason": "signed-out", "role": "ro", "step": "old-cookie-read", "time": "2026-12-07T20:23:20Z"}
+{"authenticated": false, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "rw", "step": "session-before", "time": "2026-12-07T20:23:23Z"}
+{"authenticated": true, "credential": "password", "http": 200, "method": "POST", "path": "/api/login", "role": "rw", "step": "login", "time": "2026-12-07T20:23:24Z"}
+{"authenticated": true, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "rw", "step": "session-after-login", "time": "2026-12-07T20:23:24Z"}
+{"http": 200, "method": "GET", "panels": {"clock": "ok", "config": "ok", "device": "ok", "ha": "ok", "management": "ok", "scope.address_books": "ok", "scope.applications": "ok", "scope.policies": "ok", "scope.zones": "ok"}, "path": "/api/inventory?scope=root", "role": "rw", "step": "inventory", "time": "2026-12-07T20:23:28Z"}
+{"http": 200, "method": "GET", "panels": {"route_engine": "ok", "route_engine.engines[]": "OK:1", "spu": "ok"}, "path": "/api/health", "role": "rw", "step": "health", "time": "2026-12-07T20:23:32Z"}
+{"http": 200, "method": "GET", "panels": {"sessions": "not-requested", "summary": "ok"}, "path": "/api/sessions?rows=none", "role": "rw", "step": "sessions-summary", "time": "2026-12-07T20:23:35Z"}
+{"http": 200, "method": "GET", "panels": {"sessions": "ok", "summary": "ok"}, "path": "/api/sessions?proto=tcp&dport=22&limit=20", "role": "rw", "step": "sessions-list", "time": "2026-12-07T20:23:39Z"}
+{"http": 200, "method": "GET", "panels": {"sources": "ok"}, "path": "/api/logs/sources", "role": "rw", "step": "log-sources", "time": "2026-12-07T20:23:43Z"}
+{"http": 200, "method": "GET", "panels": {"log": "denied"}, "path": "/api/logs?source=file:messages&lines=20", "role": "rw", "step": "log-messages", "time": "2026-12-07T20:23:46Z"}
+{"authenticated": false, "http": 200, "method": "POST", "path": "/api/logout", "role": "rw", "step": "logout", "time": "2026-12-07T20:23:46Z"}
+{"authenticated": false, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "rw", "step": "session-after-logout", "time": "2026-12-07T20:23:46Z"}
+{"error": "You signed out in another tab or window.", "http": 401, "method": "GET", "path": "/api/inventory?scope=root", "reason": "signed-out", "role": "rw", "step": "old-cookie-read", "time": "2026-12-07T20:23:46Z"}
+{"authenticated": false, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "root", "step": "session-before", "time": "2026-12-07T20:23:49Z"}
+{"authenticated": true, "credential": "password", "http": 200, "method": "POST", "path": "/api/login", "role": "root", "step": "login", "time": "2026-12-07T20:23:51Z"}
+{"authenticated": true, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "root", "step": "session-after-login", "time": "2026-12-07T20:23:51Z"}
+{"http": 200, "method": "GET", "panels": {"clock": "ok", "config": "ok", "device": "ok", "ha": "ok", "management": "ok", "scope.address_books": "ok", "scope.applications": "ok", "scope.policies": "ok", "scope.zones": "ok"}, "path": "/api/inventory?scope=root", "role": "root", "step": "inventory", "time": "2026-12-07T20:23:55Z"}
+{"http": 200, "method": "GET", "panels": {"route_engine": "ok", "route_engine.engines[]": "OK:1", "spu": "ok"}, "path": "/api/health", "role": "root", "step": "health", "time": "2026-12-07T20:23:58Z"}
+{"http": 200, "method": "GET", "panels": {"sessions": "not-requested", "summary": "ok"}, "path": "/api/sessions?rows=none", "role": "root", "step": "sessions-summary", "time": "2026-12-07T20:24:02Z"}
+{"http": 200, "method": "GET", "panels": {"sessions": "ok", "summary": "ok"}, "path": "/api/sessions?proto=tcp&dport=22&limit=20", "role": "root", "step": "sessions-list", "time": "2026-12-07T20:24:05Z"}
+{"http": 200, "method": "GET", "panels": {"sources": "ok"}, "path": "/api/logs/sources", "role": "root", "step": "log-sources", "time": "2026-12-07T20:24:09Z"}
+{"http": 200, "method": "GET", "panels": {"log": "ok"}, "path": "/api/logs?source=file:messages&lines=20", "role": "root", "step": "log-messages", "time": "2026-12-07T20:24:13Z"}
+{"authenticated": false, "http": 200, "method": "POST", "path": "/api/logout", "role": "root", "step": "logout", "time": "2026-12-07T20:24:13Z"}
+{"authenticated": false, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "root", "step": "session-after-logout", "time": "2026-12-07T20:24:13Z"}
+{"error": "You signed out in another tab or window.", "http": 401, "method": "GET", "path": "/api/inventory?scope=root", "reason": "signed-out", "role": "root", "step": "old-cookie-read", "time": "2026-12-07T20:24:13Z"}

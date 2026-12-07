@@ -1,0 +1,6 @@
+Dec  7 14:30:52  LAB_HOSTNAME sshd[10853]: Accepted password for ACCOUNT_RO from LAB_SERVER_IP port 42198 ssh2
+Dec  7 14:30:53  LAB_HOSTNAME sshd[11011]: Accepted password for ACCOUNT_RW from LAB_SERVER_IP port 42208 ssh2
+Dec  7 14:30:54  LAB_HOSTNAME sshd[11182]: Accepted password for ACCOUNT_ROOT from LAB_SERVER_IP port 42222 ssh2
+Dec  7 14:56:26  LAB_HOSTNAME sshd[24058]: Accepted password for ACCOUNT_RO from 127.0.0.1 port 49920 ssh2
+Dec  7 14:56:52  LAB_HOSTNAME sshd[24571]: Accepted password for ACCOUNT_RW from 127.0.0.1 port 65259 ssh2
+Dec  7 14:57:19  LAB_HOSTNAME sshd[25108]: Accepted password for ACCOUNT_ROOT from 127.0.0.1 port 58258 ssh2
