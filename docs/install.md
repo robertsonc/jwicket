@@ -1,6 +1,6 @@
 # Installing J-Wicket on a lab SRX
 
-> This installer has not yet run on any device. Every device step is unverified until lab test Q-INST-06 is certified.
+> Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
 
 **LAB ONLY. Pre-release. Unsupported.** J-Wicket is at its foundation stage and has passed neither
 gate G1 ([governance](governance.md#3-gates-g0-to-g5)) nor a security review (Q-SEC-01). Nothing

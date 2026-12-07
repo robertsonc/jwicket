@@ -587,8 +587,9 @@ class ReleaseNotesTests(unittest.TestCase):
         except release_record.RecordError:
             # Without the installer package, the spec's texts (section 8.4) stand in.
             return {
-                "DEVICE_STATUS": "This installer has not yet run on any device. Every device step is unverified "
-                "until lab test Q-INST-06 is certified.",
+                "DEVICE_STATUS": "Only the workstation installer (M1) has run on a device: one lab SRX4100, "
+                "owner-verified, not certified. The other methods have not run on any device. Every device step "
+                "stays uncertified until lab test Q-INST-06 is certified.",
             }
 
     def test_the_template_renders_with_every_value_checked(self) -> None:
