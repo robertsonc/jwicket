@@ -540,7 +540,14 @@ class PyezNetconf:
         kwargs = {key.replace("-", "_"): value for key, value in args.items()}
         try:
             if name == "command":
-                reply = self._dev.rpc.cli(JET_STATUS_COMMAND, format="xml")
+                # The same <command> RPC that rpc.cli() builds for format="xml", sent through execute(),
+                # because rpc.cli() takes no dev_timeout: this read gets the same explicit bound and
+                # retries as every other read instead of the session default.
+                from lxml import etree
+
+                rpc = etree.Element("command")
+                rpc.text = JET_STATUS_COMMAND
+                reply = self._dev.execute(rpc, normalize=False, dev_timeout=timeout)
             else:
                 method = getattr(self._dev.rpc, name.replace("-", "_"))
                 reply = method(dev_timeout=timeout, **kwargs)
