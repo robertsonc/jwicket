@@ -69,7 +69,8 @@ difference visible, not erase it.
    reviewer's first task once named.
 6. **What self-review cannot do.** It cannot merge a change that weakens a control (bind, TLS,
    file trust, throttles, the RPC allowlist's read-only rule, a refusal in the installers); that
-   still waits for D1. It cannot add a write RPC or any J-Wicket configuration write. It cannot pass
+   still waits for D1. It cannot add a write RPC or any J-Wicket configuration write ([amendment
+   1](#amendment-1-installer-write-rpcs-2026-12-07) allows one narrow case for the installers). It cannot pass
    a gate: G1 and G4 keep the security reviewer's sign-off and every gate keeps certified evidence.
    Adding a read RPC to `ALLOWED_RPCS` is allowed on self-review with a recorded reply from a lab
    device, and is queued.
@@ -101,3 +102,46 @@ difference visible, not erase it.
   (decisions 7 and 8).
 - An owner-verified result that a later certified run contradicts: the interim's verification is
   not trustworthy enough, and the owner-verified statuses are reopened.
+
+## Amendment 1: installer write RPCs (2026-12-07)
+
+Status: Proposed (2026-12-07). Written by a contributor at the owner's direction of the same day. The
+owner was asked how decision 6 should treat the installers' writes and chose "Amend ADR 0017", whose
+option read: "Keep the rule for J-Wicket itself. Allow an installer write that has been tested on your
+own lab hardware to merge on your dated self-review, with a review-queue row." The owner accepts the
+amendment by merging its pull request. It changes what self-review may merge, so it is itself an entry
+in the review queue (decision 5).
+
+**Context.** Decision 6 says self-review "cannot add a write RPC", and the
+[governance table](../governance.md#26-interim-sole-maintainer) lists "a write RPC" beside the
+installers' refusals. The rule was written with J-Wicket's own controls in view, but its words also
+cover the installers' fixed RPC list (`INSTALL_RPCS`), which exists to write: it already holds the file
+and commit writes, each sent only after the lab gate. The upgrade from `v0.1.0.dev4` to
+`v0.1.0.dev5` on the lab SRX4100 showed that a commit changing only J-Wicket's checksum does not
+restart it, so an upgrade needs one more write, `request extension-service restart-daemonize-app`
+([record](https://github.com/robertsonc/jwicket/pull/59)). Moving J-Wicket's state directory
+into the account's home directory, as the owner decided the same day, will probably need another.
+
+**Decision.** Decision 6 stands for J-Wicket itself. Self-review still cannot add a write RPC to the
+daemon or any J-Wicket configuration write. A write RPC may be added to the installers' fixed list on
+the owner's dated self-review only when all of these hold:
+
+1. **Recorded on lab hardware.** Its request form and its effect were recorded on the owner's own lab
+   hardware, under a written plan (decision 3), and filed as evidence. The form comes from
+   `| display xml rpc` or an equivalent record, and the effect from at least one run.
+2. **Fixed arguments.** Its arguments name only J-Wicket's own files, applications or directories,
+   from the installers' constants. No operator input reaches it.
+3. **Behind the gate.** It is sent only after the lab gate, inside a stage under `commit confirmed` or
+   in the installer's recovery from a failed stage. Like every write, it is never retried.
+4. **Schema-checked.** Its input leaves are in the YANG fixture that AC-006-29 checks, or the reason
+   they cannot be is recorded beside the list.
+5. **Queued.** It joins the review queue, with the question it leaves for the reviewer.
+
+This does not let self-review remove or weaken an installer refusal, a check, the lab gate or
+`commit confirmed`. Those still wait for D1.
+
+**Consequences.**
+- The upgrade fix can merge on self-review once its CI is green and its review-queue row is in place.
+- Each such write is in the queue, for the reviewer named later.
+- Self-review of an installer write is weaker than independent review. The device record of its form
+  and effect is what keeps it checkable.
