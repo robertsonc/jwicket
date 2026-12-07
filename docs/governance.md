@@ -764,6 +764,10 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Pass:** each user's J-Wicket reads equal their CLI reads; regexps behave over NETCONF as on the
   CLI, or the difference is recorded; the fallback behaves as documented.
 - **Platforms:** lab vSRX on each release.
+- **Configuration map and test plan:** [remote authentication and RBAC](test-plans/remote-auth-rbac.md)
+  (draft, 2026-12-07). It adds directory users through a RADIUS or TACACS+ server, since
+  `authentication-order` on the lab SRX4100 (25.2R1-S1.4) offers no LDAP or LDAPS option, plus
+  multi-factor, accounting volume and directory lockout.
 - **Status:** not run.
 
 #### Q-AUTH-03 Least privilege
