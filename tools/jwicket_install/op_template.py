@@ -1324,6 +1324,19 @@ class OpExecutor:
         return plan.EXIT_OK
 
     def _install_stages(self, built: InstallPlan) -> int:
+        if any(stage.restart_after_commit for stage in built.stages):
+            try:
+                problem = self._process_before_upgrade()
+            except TransportError as exc:
+                problem = f"the device could not be read: {exc}"
+            if problem is not None:
+                self.say(
+                    f"J-Wicket's process id could not be read before the upgrade ({problem}). The upgrade needs it "
+                    "to tell whether the runtime commit restarted J-Wicket."
+                )
+                self.say("Refused before any write. Nothing was changed.")
+                return plan.EXIT_REFUSED
+            self.say(f"J-Wicket runs as process {self.pid_before_commit} (read before any change).")
         code = self._files(built)
         if code:
             return code
@@ -1594,11 +1607,19 @@ class OpExecutor:
                 self.refusal_cleared = self._delete(plan.STARTUP_REFUSED_PATH)
             before_raw = self._config("committed", False)
             before_eff = self._config("committed", True) if layout is Layout.GROUP else None
+            # Again before the stage changes anything: the process id is compared after the commit.
+            problem = self._process_before_upgrade() if stage.restart_after_commit else None
         except (ReadTimeout, SessionLost, OutcomeUnknown, DeviceRefused) as exc:
             self.say(f"Stage {stage.name}: the device could not be read: {exc}")
             return StageResult(plan.EXIT_REFUSED)
         except Stop as stop:
             return StageResult(stop.code)
+        if problem is not None:
+            self.say(
+                f"Stage {stage.name}: J-Wicket's process id could not be read ({problem}); nothing was committed in "
+                "this stage."
+            )
+            return StageResult(plan.EXIT_REFUSED)
         confirmed = False
         try:
             with self.box.exclusive() as candidate:
@@ -1672,8 +1693,6 @@ class OpExecutor:
                 self._refusal("R-PENDING", problem)
                 return StageResult(plan.EXIT_REFUSED, foreign_pending=True)
             self.new_build_started = False
-            if stage.restart_after_commit:
-                self.pid_before_commit = self._status_pid()
             start = self.clock.monotonic()
             try:
                 candidate.commit(stage.comment, stage.confirm_minutes)
@@ -1963,6 +1982,17 @@ class OpExecutor:
     def _status_state(self) -> health.ProcessState:
         return health.process_state(transport.read_jet_status(self._read))
 
+    def _process_before_upgrade(self) -> Optional[str]:
+        """Spec 9.4 step 4 (as the workstation executor): the process id is read before the upgrade changes
+        anything, since a read after the stage had replaced jwicket.py and loaded its candidate gave none on
+        SRX4100 25.2R1-S1.4. None once the id is read; otherwise what the read said."""
+        found = self._status_state()
+        if found.kind == health.RUNNING and found.pid is not None:
+            self.pid_before_commit = found.pid
+            return None
+        self.pid_before_commit = None
+        return health.state_text(found)
+
     def _log_result(self, check: plan.Check, context: Dict[str, Any]) -> Result:
         data = (self._file_text(plan.LOG_PATH) or "").encode("utf-8")
         return health.start_line(data, int(context["offsets"].get(plan.LOG_PATH, 0)), check.expect, context["since"])
@@ -2082,10 +2112,11 @@ class OpExecutor:
         before = self.pid_before_commit
         waited = 0
         while True:
-            now = self._status_pid()
-            if now is not None and now != before:
+            found = self._status_state()
+            now = found.pid if found.kind == health.RUNNING else None
+            if before is not None and now is not None and now != before:
                 self.new_build_started = True
-                self.say(f"  Junos restarted J-Wicket with the commit (process {before or 'none'}, now {now}).")
+                self.say(f"  Junos restarted J-Wicket with the commit (process {before}, now {now}).")
                 return
             if waited >= RESTART_SETTLE_S:
                 break
@@ -2093,6 +2124,8 @@ class OpExecutor:
             waited += RESTART_POLL_S
         command = plan.cli_restart(plan.DAEMON_FILE)
         self.say(f"  the commit did not restart J-Wicket: restarting it (same as '{command}')")
+        if now is None:
+            self.say(f"  (the last status read gave no process id: {health.state_text(found)})")
         try:
             reply = self.box.write("extension-service-daemonize-restart", **{"application-name": plan.DAEMON_FILE})
         except DeviceRefused as exc:

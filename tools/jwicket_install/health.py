@@ -310,6 +310,11 @@ def process_state(reply: state.ReplyInput) -> ProcessState:
     return ProcessState(UNKNOWN, detail=plan.sanitize_display(text, 200))
 
 
+def state_text(found: ProcessState) -> str:
+    """A process state for the operator: its kind and, when there is one, the reply's sanitized detail."""
+    return f"{found.kind}: {found.detail}" if found.detail else found.kind
+
+
 def process_id_from_reply(reply: state.ReplyInput) -> Optional[int]:
     """The PID when J-Wicket's process is listed (C7); None otherwise. C13 uses process_state()."""
     found = process_state(reply)

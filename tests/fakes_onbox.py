@@ -218,6 +218,11 @@ class Injections:
     # 25.2R1-S1.4 a checksum-only commit, and its rollback, left the running daemon as it was (verified).
     commit_restarts: bool = False
     refuse_restart: bool = False  # extension-service-daemonize-restart answers an error
+    # Dev5 upgrade re-run (SRX4100 25.2R1-S1.4): a status read made after the runtime stage had replaced
+    # jwicket.py and loaded its candidate gave no process id, although J-Wicket ran; the same read after the
+    # commit gave it. Which of the two blinded the read, and the reply's text, are unrecorded: this models
+    # both as a reply without a process id. On by default, as observed.
+    blind_status_mid_change: bool = True
     jet_status_syntax_error: bool = False
     # JET status replies scripted in order, consumed one per status read (native or CLI fallback); an entry
     # starting "RPCERROR:" is a refused read with that message. Empty: the device answers as modelled.
@@ -536,6 +541,15 @@ class FakeBox:
         parts.append("</directory></directory-list></rpc-reply>")
         return "".join(parts)
 
+    def status_blind(self) -> bool:
+        """True while the device answered a status read without a process id on SRX4100 (modelled)."""
+        if not self.inject.blind_status_mid_change or self.daemon is None:
+            return False
+        file = self.files.get(plan.DAEMON_PATH)
+        pinned = self.effective().values(" ".join(plan.STANZA_KEYS["F-DAEMON"]) + " checksum sha-256")
+        mismatched = bool(pinned) and (file is None or pinned != (file.sha256,))
+        return mismatched or self.candidate != self.committed
+
     def status_output(self) -> str:
         if self.daemon is None:
             return "<rpc-reply><output>warning: No active extension-services</output></rpc-reply>"
@@ -618,6 +632,8 @@ class FakeBox:
             if scripted.startswith("RPCERROR:"):
                 raise FakeErrors.RpcError(scripted[len("RPCERROR:") :])
             return scripted
+        if name in ("jet-application-status", "command") and self.status_blind():
+            raise FakeErrors.RpcError("modelled: no process id (the SRX4100 reply is unrecorded)")
         if name == "jet-application-status":
             if self.inject.jet_status_syntax_error:
                 raise FakeErrors.RpcError("syntax error")

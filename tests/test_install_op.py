@@ -683,6 +683,35 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(self._restarts(box), [])
         self.assertIn("Junos restarted J-Wicket with the commit", harness.output)
 
+    def test_the_process_id_is_read_before_the_stage_changes_anything(self) -> None:
+        """As the workstation executor: never a status read between the stage's lock and its commit, where
+        the SRX4100 gave no process id (the fake's default models it)."""
+        box, _ = f.installed_box()
+        assert box.daemon is not None
+        old_pid = box.daemon.pid
+        self._operator_repins(box, confirm=False)
+        harness = f.Harness(box, bundle=self.NEW)
+        self.assertEqual(harness.run("", f.HOST), plan.EXIT_OK, harness.output)
+        self.assertIn(f"J-Wicket runs as process {old_pid} (read before any change).", harness.output)
+        self.assertNotIn("Junos restarted J-Wicket with the commit", harness.output)
+        self.assertEqual(len(self._restarts(box)), 1)
+
+    def test_an_unreadable_process_id_refuses_the_upgrade_before_any_write(self) -> None:
+        box, _ = f.installed_box()
+        old_sha = box.files[plan.DAEMON_PATH].sha256
+        self._operator_repins(box, confirm=False)
+        box.inject.status_replies = ["RPCERROR:modelled: status unavailable"]
+        mark = len(box.calls)
+        harness = f.Harness(box, bundle=self.NEW)
+        self.assertEqual(harness.run("", f.HOST), plan.EXIT_REFUSED, harness.output)
+        self.assertIn("J-Wicket's process id could not be read before the upgrade (unknown:", harness.output)
+        self.assertIn("Refused before any write. Nothing was changed.", harness.output)
+        writes = ("file-copy", "file-delete", "extension-service-daemonize-restart", "file-put")
+        self.assertFalse([c for c in box.calls[mark:] if c[0] == "rpc" and c[1] in writes])
+        self.assertFalse([c for c in box.calls[mark:] if c[0] == "commit"])
+        self.assertEqual(box.files[plan.DAEMON_PATH].sha256, old_sha)
+        self.assertNotIn(plan.STAGING_PATH, box.files)
+
     def test_a_failed_upgrade_restarts_the_previous_build_and_deletes_the_copies(self) -> None:
         box, _ = f.installed_box()
         old_sha = box.files[plan.DAEMON_PATH].sha256
