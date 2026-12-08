@@ -148,9 +148,9 @@ class ConstantsTests(unittest.TestCase):
     def test_device_status_and_gate_prompt_exact(self) -> None:
         self.assertEqual(
             plan.DEVICE_STATUS,
-            "Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified, not "
-            "certified. The other methods have not run on any device. Every device step stays uncertified "
-            "until lab test Q-INST-06 is certified.",
+            "Only the workstation installer (M1) and its container (M3) have run on a device: one lab "
+            "SRX4100, owner-verified, not certified. The other methods have not run on any device. Every "
+            "device step stays uncertified until lab test Q-INST-06 is certified.",
         )
         self.assertIn("Type the host name of the lab device you intend to change", plan.LAB_GATE_PROMPT)
         self.assertIn("it does not prove it", plan.LAB_GATE_PROMPT)

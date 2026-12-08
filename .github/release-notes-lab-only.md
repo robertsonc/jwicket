@@ -2,7 +2,7 @@
 
 **LAB ONLY. Pre-release. Unsupported.** J-Wicket is at its foundation stage and is not qualified for, or installable on, a production SRX: gate G1 has not passed ([governance](https://github.com/@@REPO@@/blob/main/docs/governance.md)), and neither has the security review (Q-SEC-01). Use it only on a lab device you are allowed to change: a disposable vSRX, or, with `--lab-hardware`, a physical SRX that carries only lab traffic.
 
-> Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
+> Only the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
 
 The line above is the installers' own status text, which every installer prints first. Until this release it said that the installer had not run on any device. The owner had it reworded to match the runs below ([governance D26](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/governance.md#25-decisions-pending)). Those runs are owner-verified only ([ADR 0017](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/adr/0017-sole-maintainer-interim.md)), never certified, and Q-INST-06 is not certified. All of them were on one lab SRX4100 (Junos 25.2R1-S1.4, Python 3.7.10):
 

@@ -1,9 +1,9 @@
 ---
 # J-Wicket M2: install or upgrade J-Wicket on lab SRXs, one host at a time (Spec 006 section 6.3).
 #
-# LAB ONLY. Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified,
-# not certified. The other methods have not run on any device. Every device step stays uncertified
-# until lab test Q-INST-06 is certified.
+# LAB ONLY. Only the workstation installer (M1) and its container (M3) have run on a device: one lab
+# SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device
+# step stays uncertified until lab test Q-INST-06 is certified.
 #
 # The play talks to no device and holds no device logic. For each host it runs the workstation
 # executor, jwicket-install (M1), on this controller, with an argument list:
