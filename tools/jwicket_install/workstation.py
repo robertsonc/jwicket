@@ -31,6 +31,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import logging
+import os
 import secrets
 import sys
 from dataclasses import dataclass, field
@@ -2138,6 +2139,7 @@ class Executor:
             self.say("Nothing of J-Wicket's is on this device. Nothing to remove.")
             self._state_dir_left(uplan)
             return plan.EXIT_OK
+        self._check_evidence_base(pre.prior)
         if not self.run.apply:
             self._state_dir_left(uplan)
             self.say("Dry run: nothing was written. Run again with --apply to remove J-Wicket.")
@@ -2215,7 +2217,7 @@ class Executor:
         for step in uplan.files:
             self.say(f"  {step.action} {step.path}")
         for kept in uplan.kept:
-            self.say(f"Stays: {kept.key}: {kept.reason}")
+            self.say(render.stays_line(kept))
         for path in uplan.leftovers:
             self.say(f"Left in {plan.STATE_DIR} (not J-Wicket's name): {path}")
         for leaf in uplan.unknown_leaves:
@@ -2310,8 +2312,9 @@ class Executor:
             )
         return plan.EXIT_UNINSTALL_INCOMPLETE
 
-    def _fetch_evidence(self, prior: plan.PriorState) -> None:
-        assert self.link is not None  # noqa: S101 - connected
+    @staticmethod
+    def _evidence_names(prior: plan.PriorState) -> List[str]:
+        """The logs and results in the state directory that the uninstaller fetches before removing them."""
         names = [
             name
             for name in plan.STATE_DIR_KNOWN_FILES
@@ -2325,7 +2328,39 @@ class Executor:
                 "install-receipt.json",
             )
         ]
-        present = [n for n in names if f"{plan.STATE_DIR}/{n}" in prior.files]
+        return [n for n in names if f"{plan.STATE_DIR}/{n}" in prior.files]
+
+    def _check_evidence_base(self, prior: plan.PriorState) -> None:
+        """The evidence directory's parent is checked in the dry run and before the gate, not only after the
+        operator has typed the host name (SRX4100 QA sweep, finding 1). Only when there are logs to fetch:
+        without them nothing is written there. Creating the evidence directory itself still waits for
+        _fetch_evidence, which keeps its own refusal for a failure this check cannot foresee."""
+        if self.run.no_evidence or not self._evidence_names(prior):
+            return
+        base = self.run.evidence_base
+        try:
+            exists, is_dir = base.exists(), base.is_dir()
+        except OSError as exc:  # before Python 3.12, a parent that cannot be searched raises here
+            exists, is_dir = True, False
+            problem = f"cannot be checked ({exc.strerror})"
+        else:
+            problem = "is not a directory"
+        if not exists:
+            problem = "does not exist"
+        elif is_dir:
+            if os.access(base, os.W_OK | os.X_OK):
+                return
+            problem = "cannot be written by this account"
+        self.say(
+            f"The evidence directory {base} {problem}, so J-Wicket's logs could not be fetched before they are "
+            "removed. Nothing was written to the device. Give an existing, writable --evidence-dir, or "
+            "--no-evidence to remove the logs unfetched."
+        )
+        raise Stop(plan.EXIT_INPUT)
+
+    def _fetch_evidence(self, prior: plan.PriorState) -> None:
+        assert self.link is not None  # noqa: S101 - connected
+        present = self._evidence_names(prior)
         if not present:
             return
         try:

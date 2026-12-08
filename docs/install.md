@@ -682,7 +682,9 @@ can still be removed; the journal of each run; and the known-hosts file of keys 
 `--accept-new-host-key`. The receipt records the access mode, the listen address and port, the
 routing instance, the certificate's SHA-256 and the lab-hardware attestation. The device keeps an
 advisory copy in `/var/db/jwicket/install-receipt.json`. Uninstall evidence goes to
-`./evidence-<fingerprint>-<time>/` in the current directory, or under `--evidence-dir`. None of these
+`./evidence-<fingerprint>-<time>/` in the current directory, or under `--evidence-dir`, which must
+already exist and be writable: the dry run and `--apply` check it before the host-name prompt, and
+stop with exit 2 if it is not. None of these
 files holds a password, the lab token, the TLS private key or a raw device reply.
 
 ## M2: Ansible playbooks
@@ -1152,7 +1154,8 @@ What it removes is decided by what this installer added, as Junos recorded it:
   > Removing netconf ssh ('delete system services netconf ssh') stops new NETCONF sessions to this device and may end every open one (unverified, lab test Q-INST-05), including tools that started using it after J-Wicket was installed.
 
 - Anything present before the install stays, even with `--remove-shared`. Each kept statement is
-  printed as a `Stays:` line with the reason.
+  printed as a `Stays:` line with the statement, its key and the reason, for example
+  `Stays: 'set system scripts language python3' (S1): present before install (workstation record)`.
 - M4 and M6 installs write no workstation receipt, so their shared statements always stay; remove
   `language python3` yourself, with a `commit confirmed`, once nothing needs it.
 - **After a lab-token install removed NETCONF** (the default when the bootstrap added it), M1, M2
