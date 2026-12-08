@@ -64,15 +64,13 @@ BUNDLE_FILE = "jwicket.py"
 OP_FILE = "jwicket-install-op.py"
 REQUIREMENTS_FILE = "requirements-install.txt"
 # The texts of jwicket_install.plan the template must carry verbatim (AC-006-10): the device status, the
-# posture warning of 'language python3', the warning of each access mode (Spec 006 revision R2: tls, the
-# default, opens an HTTPS listener on the management address; tunnel's SSH forwarding was refused on the
-# lab SRX4100) and root's one-time step for /var/db/jwicket (revision R4: a super-user-class account
+# posture warning of 'language python3', the warning of the access mode (Spec 006 revision R2: tls opens
+# an HTTPS listener on the management address; tunnel was withdrawn, governance D27) and root's one-time step for /var/db/jwicket (revision R4: a super-user-class account
 # cannot create it, verified on that SRX4100).
 PLAN_CONSTANTS = (
     "DEVICE_STATUS",
     "POSTURE_WARNING",
     "TLS_POSTURE_WARNING",
-    "TUNNEL_WARNING",
     "STATE_DIR_ROOT_STEP",
 )
 

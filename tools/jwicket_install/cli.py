@@ -13,8 +13,8 @@ to reach J-Wicket: the URL and certificate fingerprint, or the ``ssh -L`` line; 
 Access (revision R2): ``--access tls`` (the default) listens with TLS on ``--listen-address`` (default:
 ``--host`` when that is an IP address; required otherwise), port 9443 unless ``--daemon-port``; the
 installer makes the certificate in memory and prints only its SHA-256 fingerprint. ``--access tunnel``
-keeps 127.0.0.1 behind ``ssh -L`` (refused on a lab SRX4100, ``TUNNEL_WARNING``). ``--port`` is the SSH
-port. ``--lab-hardware`` (R5) lets a physical SRX through R-MODEL, with a typed 'lab only' after the
+and ``--backend lab-token`` were withdrawn (governance D27, 2026-12-08) and are refused with the reason.
+``--port`` is the SSH port. ``--lab-hardware`` (R5) lets a physical SRX through R-MODEL, with a typed 'lab only' after the
 host name.
 
 Exit codes (spec 9.7): 0 done, dry run printed or nothing to change; 1 refused (R-STATEDIR among them:
@@ -125,12 +125,12 @@ def _bundle_args(parser: argparse.ArgumentParser, *, local: bool = True) -> None
 
 def _plan_args(parser: argparse.ArgumentParser) -> None:
     group = parser.add_argument_group("what to install (spec 7.2)")
-    group.add_argument("--backend", choices=plan.BACKENDS, default="netconf")
+    # No argparse choices: a withdrawn value (lab-token, tunnel) gets plan.Options' reason, not "invalid choice".
+    group.add_argument("--backend", default="netconf", help="netconf (the only backend for installs)")
     group.add_argument(
         "--access",
-        choices=plan.ACCESS_MODES,
         default=None,
-        help="tls (default; lab-token: tunnel): HTTPS on --listen-address; tunnel: 127.0.0.1 behind ssh -L",
+        help="tls (the default and only mode): HTTPS on --listen-address",
     )
     group.add_argument(
         "--listen-address",
@@ -141,7 +141,7 @@ def _plan_args(parser: argparse.ArgumentParser) -> None:
         "--daemon-port",
         type=int,
         default=0,
-        help=f"J-Wicket's port (default {plan.DEFAULT_TLS_PORT} with tls, {plan.DEFAULT_PORT} with tunnel)",
+        help=f"J-Wicket's port (default {plan.DEFAULT_TLS_PORT})",
     )
     group.add_argument("--layout", choices=[layout.value for layout in Layout], default=Layout.DIRECT.value)
     group.add_argument("--no-jet-checksum", action="store_true", help="leave out 'checksum sha-256' (recorded)")
@@ -319,12 +319,11 @@ def target_of(args: argparse.Namespace) -> transport.Target:
 
 
 def listen_address_of(args: argparse.Namespace) -> Optional[str]:
-    """--listen-address, else --host when that is an IP address and the access mode is tls (R2); None
-    for --access tunnel. --access tls without either is exit 2 before anything is contacted."""
-    access = args.access or ("tunnel" if args.backend == "lab-token" else plan.DEFAULT_ACCESS)
+    """--listen-address, else --host when that is an IP address (R2). Neither is exit 2 before anything
+    is contacted. A withdrawn access mode or backend is left to plan.Options, which names the reason."""
     given: Optional[str] = args.listen_address
-    if access != "tls":
-        return given  # a listen address with tunnel is refused by plan.Options (exit 2)
+    if (args.access or plan.DEFAULT_ACCESS) != "tls" or args.backend != "netconf":
+        return given
     if given is None and getattr(args, "host", None):
         given = plan.default_listen_address(args.host)
     if given is None:
@@ -862,7 +861,7 @@ def cmd_render(args: argparse.Namespace, console: Console) -> int:
             "depend on what the device has"
         )
     # The removal units need no listener: no --listen-address is asked for them.
-    options = options_of(args) if args.method == "cli" else plan.Options(user=args.user, access="tunnel")
+    options = options_of(args) if args.method == "cli" else plan.Options(user=args.user)
     overrides = overrides_of(args)
     identity: Optional[plan.BundleId] = None
     prov: Optional[plan.Provenance] = None
@@ -987,7 +986,7 @@ def cmd_fetch(args: argparse.Namespace, console: Console) -> int:
 
 def cmd_open(args: argparse.Namespace, console: Console) -> int:
     """How to reach J-Wicket on this device (R3: nothing is forwarded): the device's host key verified,
-    this workstation's install record found by it, and what it names (tunnel.reach_lines)."""
+    this workstation's install record found by it, and what it names (reach.reach_lines)."""
     target_of(args)
     port = _port(args.daemon_port, "--daemon-port")
     if port is not None and port < 1024:

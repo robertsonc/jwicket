@@ -37,8 +37,8 @@ Constants: ``PLAN_SCHEMA`` = 2 (the plan JSON; new fields are additive), ``RECEI
 ``SELFTEST_FILE``, ``PROBE_FILE``, ``DIAGNOSTIC_FILES``, ``JWICKET_JET_FILES``, ``OP_FILE``,
 ``STATE_DIR_KNOWN_FILES``; ``READ_DIRS`` (the P5 listings) and ``S1_SCRIPT_DIRS``; ``REQUIRED_MODULES`` /
 ``RECORDED_MODULES`` per backend; ``FEATURES`` (bundle header features the installers understand:
-``result-files`` = D2, ``build-line`` = D3); ``BACKENDS``, ``TRANSFERS``, ``ACCESS_MODES`` (``tls``,
-``tunnel``), ``DEFAULT_ACCESS``, ``DEFAULT_PORT`` (8443, tunnel), ``DEFAULT_TLS_PORT`` (9443, tls),
+``result-files`` = D2, ``build-line`` = D3); ``BACKENDS``, ``TRANSFERS``, ``ACCESS_MODES`` (``tls``
+only, governance D27), ``RECEIPT_ACCESS_MODES``, ``DEFAULT_ACCESS``, ``DEFAULT_TLS_PORT`` (9443),
 ``MGMT_INSTANCE`` (``mgmt_junos``), ``MANAGEMENT_INSTANCE_KEY``, ``TLS_KEY_MODE``, ``TLS_CERT_MODE``,
 ``TLS_KEY_BITS``, ``TLS_CERT_DAYS``, ``TLS_SOURCES``; ``PROVENANCE_KINDS``, ``OVERRIDES`` (with
 ``LAB_HARDWARE_FLAG``), ``NOT_EVIDENCE_OVERRIDES``; ``VERIEXEC_ENFORCING``; ``CONFIRM_MINUTES_RANGE``,
@@ -46,8 +46,8 @@ Constants: ``PLAN_SCHEMA`` = 2 (the plan JSON; new fields are additive), ``RECEI
 ``READ_RETRY_BACKOFF_S``; exit codes ``EXIT_OK`` .. ``EXIT_UNINSTALL_INCOMPLETE``.
 
 Texts (one constant each, SC-03/AC-006-10): ``DEVICE_STATUS``, ``POSTURE_WARNING``,
-``POSTURE_ALREADY_SET``, ``TLS_POSTURE_WARNING`` and ``TUNNEL_WARNING`` (``ACCESS_POSTURE_WARNING`` maps
-each access mode to its id), ``NETCONF_WARNING``, ``ALLOW_URL_WARNING``, ``ROOT_BLAST_RADIUS`` (contains
+``POSTURE_ALREADY_SET``, ``TLS_POSTURE_WARNING`` (``ACCESS_POSTURE_WARNING`` maps the access mode to
+its id), ``NETCONF_WARNING``, ``ALLOW_URL_WARNING``, ``ROOT_BLAST_RADIUS`` (contains
 the marker ``<user>``; use ``root_blast_radius(user)``), ``REMOVE_NETCONF_WARNING``,
 ``REMOVE_LANGUAGE_WARNING``, ``LAB_GATE_PROMPT`` (never contains a host name), ``DIRECTORY_FALLBACK``
 (R-STATEDIR's explanation with the one-time root step; ``<user>`` marker, use ``directory_fallback(user)``),
@@ -55,7 +55,7 @@ the marker ``<user>``; use ``root_blast_radius(user)``), ``REMOVE_NETCONF_WARNIN
 ``STATE_DIR_ROOT_REMOVE``, ``LAB_HARDWARE_WARNING``, ``LAB_HARDWARE_PROMPT`` and ``LAB_HARDWARE_ANSWER``
 (``lab_hardware_matches(typed)``), ``MANAGED_WARNING``, ``COMMIT_SCRIPTS_WARNING``, ``VERIEXEC_WARNING``,
 ``NOT_EVIDENCE``, ``PLAIN_HTTP_WARNING``, ``GROUP_LAYOUT_WARNING``, ``OFFLINE_STAMP``, ``KEEP_SESSION_OPEN``,
-``NOT_REMOVED_BY_TOOL``, ``NETCONF_NOT_CHECKED``, ``TUNNEL_C8_REASON``; ``WARNINGS`` maps each warning id
+``NOT_REMOVED_BY_TOOL``, ``NETCONF_NOT_CHECKED``, ``TUNNEL_WITHDRAWN``; ``WARNINGS`` maps each warning id
 (the constant's name) to its text; ``warning_text(id, user)``. ``REFUSALS`` maps each refusal code to
 ``(message, override flag or None)``.
 
@@ -73,8 +73,8 @@ CONTAINER, ONBOX_LOCAL="op", ONBOX_URL="op-url", CLI, ZTP); ``Pending`` (NONE, O
 UNREADABLE). ``Minutes`` is ``NewType("Minutes", int)``.
 
 Inputs (frozen dataclasses, validated in ``__post_init__``): ``BundleId`` (``from_header``),
-``Provenance``, ``Options`` (no ``use_setup_alias``: cut C1; ``access`` "" resolves to tls, or tunnel with
-lab-token; ``listen_address``, required by what listens (``LISTEN_ADDRESS_REQUIRED``); ``port`` 0 means the
+``Provenance``, ``Options`` (no ``use_setup_alias``: cut C1; ``access`` "" resolves to tls, the only
+mode; ``listen_address``, required by what listens (``LISTEN_ADDRESS_REQUIRED``); ``port`` 0 means the
 access mode's default; properties ``bind_address``, ``tls``), ``DeviceFacts`` (``unknown()``),
 ``CommitEntry``, ``FileInfo``, ``StatementSet`` (pairs of path key and leaf value; ``""`` for a
 presence leaf), ``Receipt`` (schema 3; ``to_json``/``from_json``), ``PriorState`` (``fresh()``;
@@ -125,13 +125,16 @@ INSTALLER_NAME = "jwicket-install"
 
 LOOPBACK = "127.0.0.1"
 # Access (revision R2). tls: the daemon listens with TLS on the device address the operator reaches
-# (deploy-lab's TLS-on-fxp0 variant, verified on SRX4100 25.2R1-S1.4 on port 9443). tunnel: 127.0.0.1
-# behind 'ssh -L', which that SRX4100 refused ('administratively prohibited', verified).
-ACCESS_MODES = ("tls", "tunnel")
+# (deploy-lab's TLS-on-fxp0 variant, verified on SRX4100 25.2R1-S1.4 on port 9443). The other mode,
+# tunnel (127.0.0.1 behind 'ssh -L', refused on that SRX4100), was withdrawn by the owner on 2026-12-08
+# (governance D27): new plans take tls only, and a receipt of an earlier tunnel install is still read
+# (RECEIPT_ACCESS_MODES), so that install can be shown and removed.
+ACCESS_MODES = ("tls",)
+RECEIPT_ACCESS_MODES = ("tls", "tunnel")
 DEFAULT_ACCESS = "tls"
-DEFAULT_PORT = 8443  # --access tunnel (deploy-lab step 3)
+DEFAULT_PORT = 8443  # the daemon's own default port (settings.py); the port of earlier tunnel installs
 DEFAULT_TLS_PORT = 9443  # --access tls: the port the SRX4100 lab run used
-DEFAULT_PORTS: Mapping[str, int] = {"tls": DEFAULT_TLS_PORT, "tunnel": DEFAULT_PORT}
+DEFAULT_PORTS: Mapping[str, int] = {"tls": DEFAULT_TLS_PORT}
 NETCONF_LOOPBACK_PORT = 830  # the daemon's own NETCONF session (settings.py default)
 # 'system management-instance' (an empty leaf, junos-es 23.2R1 conf-system YANG, verified) puts fxp0 in the
 # mgmt_junos routing instance; the daemon then creates its listener there ([server] routing_instance,
@@ -232,16 +235,15 @@ SCRIPT_FILE_PATHS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("snmp", ("system", "scripts", "snmp", "file")),
 )
 
-BACKENDS = ("netconf", "lab-token")
+BACKENDS = ("netconf",)  # lab-token: development server only (governance D27)
 TRANSFERS = ("scp", "file-copy", "refresh-from")
 # What check C3 requires of the probe (spec 7.6), per backend; --access tls also requires ssl
-# (ACCESS_MODULES), which --access tunnel only records. The SRX4100 25.2R1-S1.4 probe reported every one
+# (ACCESS_MODULES). The SRX4100 25.2R1-S1.4 probe reported every one
 # of these ok (verified, docs/evidence/2026-11-24-srx4100-lab/probe.json).
 REQUIRED_MODULES: Mapping[str, Tuple[str, ...]] = {
     "netconf": ("http.server", "json", "hmac", "threading", "jnpr.junos", "lxml", "ncclient", "paramiko"),
-    "lab-token": ("http.server", "json", "hmac", "threading"),
 }
-ACCESS_MODULES: Mapping[str, Tuple[str, ...]] = {"tls": ("ssl",), "tunnel": ()}
+ACCESS_MODULES: Mapping[str, Tuple[str, ...]] = {"tls": ("ssl",)}
 RECORDED_MODULES: Tuple[str, ...] = ("ssl",)
 # Bundle header 'features:' the installers understand (spec 10). D1 ("setup") is deferred (cut C1).
 FEATURES = ("result-files", "build-line")
@@ -343,16 +345,6 @@ TLS_POSTURE_WARNING = (
     "certificate is self-signed; compare its SHA-256 fingerprint in the browser with the one the installer "
     "prints. J-Wicket has not passed gate G1 or a security review (Q-SEC-01). Continue only on a lab device "
     "whose management network you control."
-)
-
-TUNNEL_WARNING = (
-    "With --access tunnel, J-Wicket listens on 127.0.0.1 only and is reached through 'ssh -L', which needs "
-    "SSH TCP forwarding on the device. On a lab SRX4100 running Junos 25.2R1-S1.4 the tunnel was refused "
-    "('administratively prohibited') and 'set system services ssh tcp-forwarding' is a syntax error there "
-    "(verified, docs/evidence/2026-11-24-srx4100-lab). The SRX configuration schema at 23.2R1 marks "
-    "tcp-forwarding deprecated and names 'set system services ssh allow-tcp-forwarding'; that statement was "
-    "not tried (unverified, Q-NET-03). Health check C8 is not available with this mode. --access tls is the "
-    "alternative."
 )
 
 NETCONF_WARNING = (
@@ -494,9 +486,9 @@ NETCONF_NOT_CHECKED = (
     "(SSH forwarding was refused on the lab SRX4100). Sign in once to prove it."
 )
 
-TUNNEL_C8_REASON = (
-    "not available with --access tunnel: no check uses an SSH channel (forwarding was refused on SRX4100 "
-    "25.2R1-S1.4)"
+TUNNEL_WITHDRAWN = (
+    "this install used --access tunnel, which the owner withdrew on 2026-12-08 (governance D27): no check "
+    "uses an SSH channel. Install again with --access tls to reach it over HTTPS"
 )
 
 NOT_REMOVED_BY_TOOL = (
@@ -546,7 +538,6 @@ WARNINGS: Mapping[str, str] = {
     "POSTURE_WARNING": POSTURE_WARNING,
     "POSTURE_ALREADY_SET": POSTURE_ALREADY_SET,
     "TLS_POSTURE_WARNING": TLS_POSTURE_WARNING,
-    "TUNNEL_WARNING": TUNNEL_WARNING,
     "NETCONF_WARNING": NETCONF_WARNING,
     "ALLOW_URL_WARNING": ALLOW_URL_WARNING,
     "ROOT_BLAST_RADIUS": ROOT_BLAST_RADIUS,
@@ -568,7 +559,7 @@ WARNINGS: Mapping[str, str] = {
 
 USER_MARKER = "<user>"
 # The posture warning of each access mode, printed after POSTURE_WARNING or POSTURE_ALREADY_SET.
-ACCESS_POSTURE_WARNING: Mapping[str, str] = {"tls": "TLS_POSTURE_WARNING", "tunnel": "TUNNEL_WARNING"}
+ACCESS_POSTURE_WARNING: Mapping[str, str] = {"tls": "TLS_POSTURE_WARNING"}
 
 # Refusals of spec 8.11 (plus R-STATEDIR for revision R4 and R-UNREADABLE for exit 1 "could not be
 # read"). code -> (message, override flag or None). Every refusal is decided before any write.
@@ -697,8 +688,8 @@ REFUSALS: Mapping[str, Tuple[str, Optional[str]]] = {
         "--accept-new-host-key",
     ),
     "R-BIND": (
-        "J-Wicket listens either on 127.0.0.1 behind an SSH tunnel (--access tunnel) or with TLS on one "
-        "unicast IPv4 address of this device that the operator reaches (--access tls --listen-address), never "
+        "J-Wicket listens with TLS on one unicast IPv4 address of this device that the operator reaches "
+        "(--access tls --listen-address), never "
         "on a wildcard (0.0.0.0), loopback, multicast, link-local, reserved or IPv6 address; the detail names "
         "which one this is ('show interfaces terse' lists the device's addresses). On a lab "
         "SRX4100 with 'system management-instance', a 0.0.0.0 listener received on fxp0 but answered through "
@@ -755,12 +746,6 @@ OP_SHOW_COMMIT = "show system commit | no-more"  # operational mode
 # group as well (GRP-01, documented), as the executors' inherit="inherit" read does (JFR-10); this
 # combination of pipes is inferred.
 SHOW_MANAGEMENT_INSTANCE = "show configuration system management-instance | display inheritance | no-more"
-# Workstation lines for M6 (the lab token is generated where it is used, as deploy-lab's variant does).
-# Created under umask 077 in a subshell, so the token file is 0600 from its first byte (never readable by
-# other local users, even briefly); the chmod that follows is only a check. POSIX sh syntax.
-WS_TOKEN_CREATE = "(umask 077 && openssl rand -hex 24 > lab-token)"  # noqa: S105 - a command line, not a secret
-WS_TOKEN_CHMOD = "chmod 600 lab-token"  # noqa: S105 - a workstation command line, not a secret
-WS_TOKEN_REMOVE = "rm lab-token"  # noqa: S105 - a workstation command line, not a secret
 WS_SETTINGS_CHMOD = "chmod 600 jwicket.ini"
 
 
@@ -1565,13 +1550,12 @@ class Options:
     """Operator choices (spec 7.2), validated before anything is rendered. No setup alias (cut C1).
 
     ``access`` (revision R2): ``tls`` listens with TLS on ``listen_address``, which the CLI defaults to
-    --host when that is an IP literal (``default_listen_address``) and requires otherwise; ``tunnel``
-    listens on 127.0.0.1 and takes no listen address. ``""`` means the default, resolved here: ``tls``, or
-    ``tunnel`` with the lab-token backend, which the daemon refuses on a non-loopback bind (an explicit
-    ``tls`` with lab-token is an InputError). A listen address is validated whenever it is given; it is
-    required by what listens (``build_install_plan``, ``render_settings``, ``bind_address``), not by a
-    bootstrap, which never needs one. ``port`` 0 means the access mode's default (``DEFAULT_PORTS``: 9443
-    for tls, 8443 for tunnel), resolved here, so ``options.port`` is always the daemon's port.
+    --host when that is an IP literal (``default_listen_address``) and requires otherwise. ``""`` means
+    ``tls``. ``tunnel`` and the ``lab-token`` backend, which needs a loopback bind, were withdrawn by the
+    owner on 2026-12-08 (governance D27) and are InputErrors. A listen address is validated whenever it
+    is given; it is required by what listens (``build_install_plan``, ``render_settings``,
+    ``bind_address``), not by a bootstrap, which never needs one. ``port`` 0 means 9443
+    (``DEFAULT_PORTS``), resolved here, so ``options.port`` is always the daemon's port.
     """
 
     user: str
@@ -1595,22 +1579,14 @@ class Options:
 
     def __post_init__(self) -> None:
         validate_user(self.user)
-        _require(
-            self.backend in BACKENDS, f"--backend {sanitize_display(str(self.backend))!r} must be netconf or lab-token"
-        )
+        _require(self.backend != "lab-token", LAB_TOKEN_WITHDRAWN)
+        _require(self.backend in BACKENDS, f"--backend {sanitize_display(str(self.backend))!r} must be netconf")
         if self.access == "":
-            object.__setattr__(self, "access", "tunnel" if self.backend == "lab-token" else DEFAULT_ACCESS)
-        _require(self.access in ACCESS_MODES, f"--access {sanitize_display(str(self.access))!r} must be tls or tunnel")
-        if self.access == "tls":
-            if self.listen_address is not None:
-                canonical_address(str(self.listen_address))
-            _require(
-                self.backend != "lab-token",
-                "--backend lab-token needs --access tunnel: the daemon refuses a shared token on a listener "
-                "that faces a network (settings.py)",
-            )
-        else:
-            _require(self.listen_address is None, "--listen-address is only for --access tls")
+            object.__setattr__(self, "access", DEFAULT_ACCESS)
+        _require(self.access != "tunnel", ACCESS_TUNNEL_WITHDRAWN)
+        _require(self.access in ACCESS_MODES, f"--access {sanitize_display(str(self.access))!r} must be tls")
+        if self.listen_address is not None:
+            canonical_address(str(self.listen_address))
         if isinstance(self.port, int) and not isinstance(self.port, bool) and self.port == 0:
             object.__setattr__(self, "port", DEFAULT_PORTS[self.access])
         _check_port(self.port, 1024, "--daemon-port")
@@ -1638,18 +1614,16 @@ class Options:
             )
         if self.transfer == "refresh-from" and str(self.pull_url).startswith("https://"):
             _require(self.cert_file is not None, "--transfer refresh-from over https needs --cert-file (verified)")
-        if self.remove_netconf_after is True:
-            _require(
-                self.backend == "lab-token",
-                "the netconf backend needs NETCONF: --remove-netconf-after is lab-token only",
-            )
+        _require(
+            self.remove_netconf_after is not True,
+            "the netconf backend needs NETCONF: --remove-netconf-after was for the lab-token backend, which "
+            "was withdrawn (governance D27)",
+        )
 
     @property
     def remove_netconf(self) -> bool:
-        """Remove a bootstrap-added netconf ssh at the end: default on for lab-token, never for netconf."""
-        if self.backend == "netconf":
-            return False
-        return self.remove_netconf_after is not False
+        """Remove a bootstrap-added netconf ssh at the end: never, since the netconf backend needs it."""
+        return False
 
     @property
     def tls(self) -> bool:
@@ -1657,17 +1631,23 @@ class Options:
 
     @property
     def bind_address(self) -> str:
-        """The address the daemon binds: the listen address with --access tls, else 127.0.0.1 (INV-10)."""
-        if self.access != "tls":
-            return LOOPBACK
+        """The address the daemon binds: the listen address (INV-10)."""
         _require(self.listen_address is not None, LISTEN_ADDRESS_REQUIRED)
         return str(self.listen_address)
 
 
+ACCESS_TUNNEL_WITHDRAWN = (
+    "--access tunnel was withdrawn by the owner on 2026-12-08 (governance D27): SSH forwarding can be locked "
+    "down, and a lab SRX4100 refused it. Use --access tls (the default) with --listen-address"
+)
+LAB_TOKEN_WITHDRAWN = (
+    "--backend lab-token was withdrawn for installs (governance D27, 2026-12-08): a shared token needs a "
+    "loopback listener, and a device is reached only over TLS. It stays for the local development server"
+)
 LISTEN_ADDRESS_REQUIRED = (
     "--access tls (the default) needs --listen-address: the device address your browser reaches, fxp0's "
     "when the device is managed through fxp0 ('show interfaces terse' lists its addresses). It defaults to "
-    "--host only when that is an IP address. --access tunnel listens on 127.0.0.1 instead."
+    "--host only when that is an IP address."
 )
 
 
@@ -1870,7 +1850,7 @@ class Receipt:
     commits: Tuple[ReceiptCommit, ...] = ()
     time: Optional[str] = None
     not_evidence: bool = False
-    access: str = "tunnel"
+    access: str = "tunnel"  # a receipt without the field predates --access tls
     listen_address: Optional[str] = None
     port: Optional[int] = None
     routing_instance: Optional[str] = None
@@ -1882,7 +1862,7 @@ class Receipt:
 
     def __post_init__(self) -> None:
         _require(self.schema == RECEIPT_SCHEMA, f"receipt schema {self.schema!r} is not {RECEIPT_SCHEMA}")
-        _require(self.access in ACCESS_MODES, "receipt access mode is unknown")
+        _require(self.access in RECEIPT_ACCESS_MODES, "receipt access mode is unknown")
         if self.access == "tls":
             _require(self.listen_address is not None, "receipt of a tls install names no listen address")
             canonical_address(str(self.listen_address))
@@ -2489,8 +2469,7 @@ CHECKS: Mapping[str, CheckSpec] = {
         "api-session",
         "--access tls: an HTTPS GET /api/session from the workstation to <address>:<port>, trusting only the "
         "certificate whose SHA-256 the installer generated (pinned: no CA store, and the pin stands in for "
-        "the host name check), answers 200 with this version (and build). --access tunnel: not available "
-        "(no check uses an SSH channel).",
+        "the host name check), answers 200 with this version (and build).",
     ),
     "C9": CheckSpec(
         "retired",
@@ -2622,9 +2601,7 @@ class InstallPlan:
 
     @property
     def url(self) -> Optional[str]:
-        """Where the operator's browser reaches J-Wicket with --access tls (None with --access tunnel)."""
-        if not self.options.tls:
-            return None
+        """Where the operator's browser reaches J-Wicket (--access tls)."""
         return listen_url(self.options.bind_address, self.options.port)
 
     @property
@@ -2792,10 +2769,9 @@ def settings_sha256(options: Options, *, routing_instance: Optional[str] = None)
 
 
 def render_settings(options: Options, *, routing_instance: Optional[str] = None) -> str:
-    """jwicket.ini for the access mode (INV-10, SC-20); executors write ``InstallPlan.settings_text``.
+    """jwicket.ini (INV-10, SC-20); executors write ``InstallPlan.settings_text``.
 
-    --access tunnel: deploy-lab step 3's values, ``bind = 127.0.0.1``, ``allowed_hosts`` the tunnel's
-    two names. --access tls: deploy-lab's TLS-on-fxp0 variant (verified on SRX4100 25.2R1-S1.4): ``bind``
+    --access tls: deploy-lab's TLS-on-fxp0 variant (verified on SRX4100 25.2R1-S1.4): ``bind``
     the listen address, ``tls_cert`` and ``tls_key``, ``allowed_hosts = <address>:<port>``, and
     ``routing_instance = mgmt_junos`` when the plan found 'system management-instance' (the only value it
     takes). Every other key stays at its default. Deterministic (no time, no version), so an unchanged
@@ -2804,33 +2780,21 @@ def render_settings(options: Options, *, routing_instance: Optional[str] = None)
     listener on the lab SRX4100 (verified), the daemon's own setting did.
     """
     _require(routing_instance in (None, MGMT_INSTANCE), f"routing_instance must be None or {MGMT_INSTANCE}")
-    _require(options.tls or routing_instance is None, "routing_instance is only for --access tls")
     port = options.port
-    if options.tls:
-        address = options.bind_address
-        server = [
-            "# Every value is checked before anything listens. J-Wicket listens with TLS on the device's",
-            "# management address (--access tls); run the installer again to change this file.",
-            "",
-            "[server]",
-            f"bind = {address}",
-            f"port = {port}",
-            f"tls_cert = {TLS_CERT_PATH}",
-            f"tls_key = {TLS_KEY_PATH}",
-            f"allowed_hosts = {host_port(address, port)}",
-        ]
-        if routing_instance is not None:
-            server.append(f"routing_instance = {routing_instance}")
-    else:
-        server = [
-            "# Every value is checked before anything listens. J-Wicket listens on 127.0.0.1 only and is",
-            "# reached through an SSH tunnel (--access tunnel); run the installer again to change this file.",
-            "",
-            "[server]",
-            f"bind = {LOOPBACK}",
-            f"port = {port}",
-            f"allowed_hosts = 127.0.0.1:{port}, localhost:{port}",
-        ]
+    address = options.bind_address
+    server = [
+        "# Every value is checked before anything listens. J-Wicket listens with TLS on the device's",
+        "# management address (--access tls); run the installer again to change this file.",
+        "",
+        "[server]",
+        f"bind = {address}",
+        f"port = {port}",
+        f"tls_cert = {TLS_CERT_PATH}",
+        f"tls_key = {TLS_KEY_PATH}",
+        f"allowed_hosts = {host_port(address, port)}",
+    ]
+    if routing_instance is not None:
+        server.append(f"routing_instance = {routing_instance}")
     lines = [
         f"# {SETTINGS_PATH}: J-Wicket settings, written by {INSTALLER_NAME} (lab only).",
         *server,
@@ -2838,8 +2802,6 @@ def render_settings(options: Options, *, routing_instance: Optional[str] = None)
         "[auth]",
         f"backend = {options.backend}",
     ]
-    if options.backend == "lab-token":
-        lines.append(f"lab_token_file = {LAB_TOKEN_PATH}")
     lines += ["", "[log]", f"file = {LOG_PATH}", f"audit_file = {AUDIT_PATH}", ""]
     return "\n".join(lines)
 
@@ -3656,13 +3618,11 @@ def _bind_refusal(options: Options, overrides: FrozenSet[str]) -> Optional[Refus
     """R-BIND: --access tls never listens on a wildcard, loopback, multicast, link-local or reserved address,
     nor on an IPv6 address (SEC-R3, SPEC-07: INV-10 and spec 8.10 take IPv4 only, as --host and the Ansible
     play do; the lab run listened on IPv4)."""
-    if not options.tls:
-        return None
     address = ipaddress.ip_address(options.bind_address)
     kinds = (
         ("an IPv6 address (the installers take IPv4 only; IPv6 is unverified, Q-NET-01)", address.version == 6),
         ("a wildcard", address.is_unspecified),
-        ("loopback (use --access tunnel)", address.is_loopback),
+        ("loopback (a device is reached only over TLS on its own address, governance D27)", address.is_loopback),
         ("multicast", address.is_multicast),
         ("link-local", address.is_link_local),
         ("reserved", address.is_reserved),
@@ -3679,7 +3639,7 @@ def required_modules(options: Options) -> Tuple[str, ...]:
 
 
 def recorded_modules(options: Options) -> Tuple[str, ...]:
-    """What C3 records without requiring it (ssl with --access tunnel)."""
+    """What C3 records without requiring it (nothing while ssl is required)."""
     required = set(required_modules(options))
     return tuple(m for m in RECORDED_MODULES if m not in required)
 
@@ -3700,13 +3660,6 @@ def start_line(bundle: BundleId, options: Options, routing_instance: Optional[st
 def _c8(bundle: BundleId, options: Options, method: Method) -> Check:
     """R3: HTTPS from the workstation, pinned to the generated certificate; never through an SSH channel."""
     build = bundle.payload_short if bundle.has("build-line") else ""
-    if not options.tls:
-        return _check(
-            "C8",
-            "not-available",
-            {"access": "tunnel", "if_unavailable": "not-available", "reason": TUNNEL_C8_REASON},
-            required=False,
-        )
     address = options.bind_address
     expect = {
         "access": "tls",
@@ -4267,20 +4220,6 @@ def build_install_plan(
                     owner=user,
                 )
             )
-    if options.backend == "lab-token":
-        token_ok = _file_matches(prior, LAB_TOKEN_PATH, None, user, 0o600)
-        files.append(
-            FileStep(
-                LAB_TOKEN_PATH,
-                "lab-token",
-                0o600,
-                None,
-                "keep" if token_ok else "write",
-                "files",
-                source=None if token_ok else "workstation",
-                owner=user,
-            )
-        )
     if not options.keep_diagnostics:
         for name in DIAGNOSTIC_FILES:
             after["runtime"].append(
@@ -4361,7 +4300,7 @@ def build_install_plan(
         f.action == "write"
         and f.path in prior.files
         and (
-            f.content in ("settings", "lab-token")
+            f.content == "settings"
             or (f.content in ("tls-key", "tls-cert") and f.source == "in-memory")
         )
         for f in files

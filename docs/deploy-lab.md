@@ -553,7 +553,7 @@ and are Q-NET-01's.
 The installers' default, `--access tls`, sets up this variant: these settings, with
 `routing_instance` from step 0's `system management-instance`, and the certificate (M1 to M3 make it
 in memory on the workstation and send it by SCP; M4 and M6 use step 1 above). Unverified on a device
-(Q-INST-06); see the [install guide](install.md#choose-the-access-mode).
+(Q-INST-06); see the [install guide](install.md#the-access-mode).
 
 ## Debugging a start failure (verified procedure)
 

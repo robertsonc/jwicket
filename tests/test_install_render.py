@@ -35,8 +35,9 @@ def offline(**option_overrides: object) -> plan.InstallPlan:
     )
 
 
-# (backend, access) pairs the daemon accepts: lab-token needs the tunnel (a shared token never faces a network).
-ACCESS_VARIANTS = (("netconf", "tls"), ("netconf", "tunnel"), ("lab-token", "tunnel"))
+# (backend, access) pairs the installers render: netconf over TLS only (governance D27 withdrew the tunnel and,
+# with it, the lab-token backend for installs).
+ACCESS_VARIANTS = (("netconf", "tls"),)
 
 
 def bootstraps() -> Iterator[plan.Bootstrap]:
@@ -195,13 +196,11 @@ class ReviewFixTests(unittest.TestCase):
         # The root step for an absent directory is harmless on a link: mkdir fails, and '&&' skips chown.
         self.assertIn("&& chown", plan.STATE_DIR_ROOT_STEP)
 
-    def test_the_lab_token_is_created_private(self) -> None:
-        """SEC-09: the token file is 0600 from its first byte; the chmod is only a check."""
-        units = render.render_cli_units(offline(backend="lab-token"))
-        lines = [line for u in units for line in u.lines]
-        create = lines.index(plan.WS_TOKEN_CREATE)
-        self.assertTrue(plan.WS_TOKEN_CREATE.startswith("(umask 077 && "))
-        self.assertLess(create, lines.index(plan.WS_TOKEN_CHMOD))
+    def test_no_unit_makes_a_lab_token(self) -> None:
+        """D27: installs have no shared token, so no unit creates or copies one."""
+        text = self.text_of(render.render_cli_units(offline(), set_files=True))
+        self.assertNotIn("lab-token", text)
+        self.assertNotIn("ssh -L", text)
 
     def test_offline_units_say_a_shared_statement_may_already_be_set(self) -> None:
         """OPD-02: offline, 'language python3' or 'netconf ssh' may already be on the device."""
@@ -354,10 +353,7 @@ class WarningTests(unittest.TestCase):
             plan.directory_fallback(s.USER),
         ):
             self.assertIn(needed, text)
-        self.assertNotIn(plan.TUNNEL_WARNING, text)
-        tunnel = render.units_to_text(render.render_cli_units(offline(access="tunnel")))
-        self.assertIn(plan.TUNNEL_WARNING, tunnel)
-        self.assertNotIn(plan.TLS_POSTURE_WARNING, tunnel)
+        self.assertNotIn("administratively prohibited", text)  # the withdrawn tunnel warning's words
         present = render.units_to_text(
             render.render_cli_units(s.plan_for("python3-netconf-present", method=plan.Method.CLI))
         )
@@ -423,25 +419,11 @@ class JsonTokenTests(unittest.TestCase):
             render.plan_to_json(dataclasses.replace(install, production_signs=("{{ lookup('pipe','id') }}",)))
 
 
-class TunnelTests(unittest.TestCase):
-    """AC-006-08: the tunnel binds 127.0.0.1 explicitly."""
+class OpenUnitTests(unittest.TestCase):
+    """D27: the last unit opens the management address over HTTPS; no unit opens an SSH channel."""
 
-    def test_forms(self) -> None:
-        self.assertEqual(render.render_tunnel(s.USER, 8443), "ssh -L 127.0.0.1:8443:127.0.0.1:8443 labadmin@<device>")
-        self.assertEqual(
-            render.render_tunnel(s.USER, 9443, host=s.HOST, ssh_port=2222),
-            "ssh -p 2222 -L 127.0.0.1:9443:127.0.0.1:9443 labadmin@lab-vsrx-1",
-        )
-        for bad in (
-            {"user": "x y", "port": 8443},
-            {"user": s.USER, "port": 80},
-            {"user": s.USER, "port": 8443, "host": "a;b"},
-        ):
-            with self.assertRaises(plan.InputError):
-                render.render_tunnel(**bad)  # type: ignore[arg-type]
-        last = render.render_cli_units(offline(access="tunnel"))[-1]
-        self.assertEqual(last.lines, ("ssh -L 127.0.0.1:8443:127.0.0.1:8443 labadmin@<device>",))
-        self.assertIn(plan.TUNNEL_WARNING, last.after)
+    def test_the_last_unit_is_the_https_address(self) -> None:
+        self.assertFalse(hasattr(render, "render_tunnel"))
         tls_last = render.render_cli_units(offline())[-1]
         self.assertEqual(tls_last.lines, (f"https://{s.LISTEN}:9443/",))
         self.assertIn("SHA-256 fingerprint", " ".join(tls_last.after))
@@ -482,8 +464,6 @@ class TlsUnitTests(unittest.TestCase):
         lines = render.render_open(install, cert_sha256=s.CERT_SHA)
         self.assertEqual(lines[0], f"https://{s.LISTEN}:9443/")
         self.assertIn(plan.fingerprint_display(s.CERT_SHA), lines[1])
-        tunnel = render.render_open(s.plan_for("fresh-vsrx", access="tunnel"))
-        self.assertEqual(tunnel[0], "ssh -L 127.0.0.1:8443:127.0.0.1:8443 labadmin@<device>")
 
     def test_uninstall_leaves_the_directory_to_root(self) -> None:
         uplan, prior = uninstall_of("running-install")
@@ -549,14 +529,13 @@ GOLDEN_UPDATE = os.environ.get("JWICKET_UPDATE_GOLDEN") == "1"
 
 def golden_renderings() -> List[Tuple[str, str]]:
     netconf = offline()
-    lab = offline(backend="lab-token")
     srx = "lab-srx4100"
     upgrade_prior = s.prior_of("upgrade")
     uplan, uprior = uninstall_of("running-install", remove_shared=True)
     boots = {boot.kind: boot for boot in bootstraps()}
     return [
         ("cli-offline-netconf.txt", render.units_to_text(render.render_cli_units(netconf))),
-        ("cli-offline-lab-token-set-files.txt", render.units_to_text(render.render_cli_units(lab, set_files=True))),
+        ("cli-offline-netconf-set-files.txt", render.units_to_text(render.render_cli_units(netconf, set_files=True))),
         (
             "cli-upgrade.txt",
             render.units_to_text(
@@ -596,7 +575,7 @@ def golden_renderings() -> List[Tuple[str, str]]:
             ),
         ),
         ("plan-python3-netconf-present.json", render.plan_to_json(s.plan_for("python3-netconf-present"))),
-        ("plan-own-bootstrap-lab-token.json", render.plan_to_json(s.plan_for("own-bootstrap", backend="lab-token"))),
+        ("plan-own-bootstrap.json", render.plan_to_json(s.plan_for("own-bootstrap"))),
         ("plan-diff-upgrade.txt", render.render_plan_diff(s.plan_for("upgrade"), upgrade_prior)),
         (
             "plan-text-python3-netconf-present.txt",
@@ -606,14 +585,11 @@ def golden_renderings() -> List[Tuple[str, str]]:
             "plan-text-lab-srx4100.txt",
             render.render_plan_text(s.plan_for(srx, overrides=s.all_overrides(srx)), s.prior_of(srx)),
         ),
-        ("cli-offline-tunnel.txt", render.units_to_text(render.render_cli_units(offline(access="tunnel")))),
         ("jwicket-diagnostics.set", render.render_set_file(netconf.stages[0], D)),
         ("jwicket-runtime.set", render.render_set_file(netconf.stages[1], D)),
         ("jwicket-diagnostics-group.set", render.render_set_file(offline(layout=G).stages[0], G)),
         ("jwicket.ini", plan.render_settings(s.options())),
         ("jwicket-mgmt-junos.ini", plan.render_settings(s.options(), routing_instance=plan.MGMT_INSTANCE)),
-        ("jwicket-tunnel.ini", plan.render_settings(s.options(access="tunnel"))),
-        ("jwicket-lab-token.ini", plan.render_settings(s.options(backend="lab-token"))),
     ]
 
 

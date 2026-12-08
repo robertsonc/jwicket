@@ -4,13 +4,14 @@ Everything here runs against fakes (tests/fakes_onbox.py): a fake ``jcs``, a fak
 ``Config``, and a configuration model. A passing test shows what the op script does with these fakes; it
 proves nothing about what a device sends or does (lab tests Q-INST-01, Q-INST-05 and Q-INST-06). No
 junos-eznc, paramiko, scp or cryptography is needed. The revision's rules are tested here as the op script
-keeps them: R1 (Python 3.7), R2 (tls with the operator's own TLS pair, or tunnel), R3 (C8 without an SSH
+keeps them: R1 (Python 3.7), R2 (tls with the operator's own TLS pair; the tunnel was withdrawn, D27), R3 (C8 without an SSH
 channel, C9 retired), R4 (the state directory is root's) and R5 (--lab-hardware and 'lab only').
 """
 
 from __future__ import annotations
 
 import ast
+import dataclasses
 import hashlib
 import io
 import json
@@ -385,18 +386,16 @@ class DryRunTests(unittest.TestCase):
         self.assertEqual(harness.run(f.HOST), plan.EXIT_OK, harness.output)
         assert harness.jcs is not None
         prompts = [p for p, _, _ in harness.jcs.prompts]
-        self.assertEqual(
-            prompts, [op_template.access_prompt("tls"), op_template.listen_prompt(None), plan.LAB_GATE_PROMPT]
-        )
+        self.assertEqual(prompts, [op_template.listen_prompt(None), plan.LAB_GATE_PROMPT])
         self.assertEqual(harness.jcs.asked(), [plan.LAB_GATE_PROMPT])
         self.assertNotIn(f.HOST, plan.LAB_GATE_PROMPT)
-        self.assertNotIn(f.HOST, harness.output_before_prompt(2))
+        self.assertNotIn(f.HOST, harness.output_before_prompt(1))
         self.assertIn(f"Lab gate passed for {f.HOST}.", harness.output)
 
     def test_the_dry_run_shows_the_listener_and_the_certificate_fingerprint_before_the_gate(self) -> None:
         harness = f.Harness(self.box)
         self.assertEqual(harness.run(""), plan.EXIT_GATE)
-        before = harness.output_before_prompt(2)
+        before = harness.output_before_prompt(1)
         self.assertIn(plan.fingerprint_display(f.CERT_SHA), before)
         self.assertIn(f"https://{f.LISTEN}:{plan.DEFAULT_TLS_PORT}/", before)
         self.assertIn(f"check    {plan.TLS_KEY_PATH} mode 0600 (yours, made in the shell", before)
@@ -817,19 +816,18 @@ class DirectoryTests(unittest.TestCase):
 
 
 class AccessTests(unittest.TestCase):
-    """Revision R2 on the box: tls (the default) with the operator's own TLS pair, or tunnel."""
+    """Revision R2 on the box: tls with the operator's own TLS pair, the only mode (tunnel was withdrawn,
+    governance D27)."""
 
-    def test_tunnel_listens_on_loopback_and_c8_is_not_available(self) -> None:
-        box, harness = f.installed_box(access="tunnel")
+    def test_no_access_mode_is_asked_and_it_listens_with_tls(self) -> None:
+        box, harness = f.installed_box()
+        assert harness.jcs is not None
+        self.assertFalse([p for p, _, _ in harness.jcs.prompts if "How will you reach" in p])
         settings = box.files[plan.SETTINGS_PATH].data.decode("utf-8")
-        self.assertEqual(settings, plan.render_settings(f.plan_options("tunnel")))
-        self.assertIn("bind = 127.0.0.1", settings)
-        self.assertIn(f"C8 not-available: {plan.TUNNEL_C8_REASON}", harness.output)
-        self.assertFalse([c for c in box.calls if c[0] == "https"], "no check through any channel")
-        self.assertIn(plan.TUNNEL_WARNING, harness.output.split("is installed on")[1])
-        self.assertIn(f"ssh -L 127.0.0.1:8443:127.0.0.1:8443 {f.USER}@<device>", harness.output)
-        receipt = harness.receipt()
-        self.assertEqual((receipt.access, receipt.listen_address, receipt.tls_cert_sha256), ("tunnel", None, None))
+        self.assertEqual(settings, plan.render_settings(f.plan_options()))
+        self.assertIn(f"bind = {f.LISTEN}", settings)
+        self.assertNotIn("ssh -L", harness.output)
+        self.assertEqual(harness.receipt().access, "tls")
 
     def test_tls_without_the_operators_pair_is_refused_with_the_shell_unit(self) -> None:
         cases = {
@@ -867,11 +865,11 @@ class AccessTests(unittest.TestCase):
         self.assertIn(f"routing_instance={plan.MGMT_INSTANCE}", box.files[plan.LOG_PATH].data.decode("ascii"))
 
     def test_bad_answers_stop_before_anything(self) -> None:
-        for access, listen in (("both", f.LISTEN), ("tls", "192.0.2.010"), ("tls", "lab-srx-1"), ("tls", "")):
-            with self.subTest(access=access, listen=listen):
+        for listen in ("192.0.2.010", "lab-srx-1", ""):
+            with self.subTest(listen=listen):
                 box = f.FakeBox()
                 box.paste_bootstrap()
-                harness = f.Harness(box, access=access, listen=listen)
+                harness = f.Harness(box, listen=listen)
                 self.assertEqual(harness.run(f.HOST), plan.EXIT_INPUT, harness.output)
                 self.assertIn("Nothing was written.", harness.output)
                 self.assertEqual(box.writes(), [])
@@ -916,12 +914,21 @@ class AccessTests(unittest.TestCase):
         assert harness.jcs is not None
         self.assertNotIn(plan.LAB_GATE_PROMPT, harness.jcs.asked())
 
-    def test_the_device_receipt_suggests_the_defaults(self) -> None:
-        box, harness = f.installed_box(access="tunnel")
-        harness.access = ""  # Enter: the receipt's access mode
-        harness.run("")
-        assert harness.jcs is not None
-        self.assertEqual(harness.jcs.prompts[1][0], op_template.access_prompt("tunnel"))
+    def test_a_receipt_of_an_earlier_tunnel_install_is_moved_to_tls(self) -> None:
+        box, harness = f.installed_box()
+        old = dataclasses.replace(
+            harness.receipt(),
+            access="tunnel",
+            listen_address=None,
+            port=plan.DEFAULT_PORT,
+            routing_instance=None,
+            tls_cert_sha256=None,
+            tls_cert_not_after=None,
+            tls_cert_file_sha256=None,
+        )
+        box.files[plan.RECEIPT_PATH].data = old.to_json().encode("utf-8")
+        harness.run(f.HOST)
+        self.assertIn("The previous install used --access tunnel", harness.output)
 
 
 class LabHardwareTests(unittest.TestCase):
