@@ -1006,8 +1006,9 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 
 - J-Wicket has had no security review against these classes (Q-SEC-01, G1) and no external
   penetration test (Q-SEC-02, G4).
-- Without a Host allowlist, a DNS-rebinding page in the operator's browser can reach the
-  unauthenticated routes through the tunnel ([gap 5](#15-known-gaps-in-the-current-code)).
+- A DNS-rebinding page is refused by the Host allowlist, which is now on by default
+  ([gap 5](#15-known-gaps-in-the-current-code)); an `allowed_hosts` set by hand to a name that an
+  attacker's DNS can also answer would undo that.
 - The operator's password passes through the J-Wicket process, as it does through J-Web. J-Wicket
   keeps no copy; PyEZ's `Device` object holds it for the life of that operator's device session.
   Python cannot guarantee it is wiped.
@@ -1039,8 +1040,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 
 Each is an observation from reading the code on 2026-11-24, for the owners of those files and the
 Q-SEC-01 review, checked again against the code on 2026-11-25 after the UI follow-up. Gaps 1 and 2
-were closed in the code on 2026-11-24 and gap 3 was narrowed; gap 4 was closed on 2026-12-08. They keep their numbers, with what
-changed, so that links to them still lead here.
+were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were closed on
+2026-12-08. They keep their numbers, with what changed, so that links to them still lead here.
 
 1. **Closed: the session-list guard failed open.** It used to pull the rows with no 5,000-session
    check when the summary read failed or a filtered summary had no match count. Now
@@ -1075,8 +1076,15 @@ changed, so that links to them still lead here.
    walks the router the daemon serves: every protected route answers 401 without a cookie and with
    an unknown one, a route added without its own check is still refused, and the public set is
    pinned, so adding a public route changes that test in the same commit.
-5. **No Host allowlist by default.** `allowed_hosts` is empty unless set, so any `Host` is accepted.
-   [deploy-lab.md](deploy-lab.md) sets it; the default does not ([`settings.py`](../src/jwicket/settings.py)).
+5. **Closed: no Host allowlist by default.** `allowed_hosts` used to be empty unless set, so any
+   `Host` was accepted. Since 2026-12-08, when it is not set,
+   [`settings.default_allowed_hosts`](../src/jwicket/settings.py) derives it from the listen address
+   and port: a loopback bind (the development server) accepts `127.0.0.1:<port>`, `[::1]:<port>`,
+   `localhost:<port>` and its own address, as a browser on the same machine sends them; any other
+   bind, such as a device's management address under TLS, accepts only `<address>:<port>`. A
+   wildcard bind (`0.0.0.0` or `::`) has no name to derive, so it is refused at startup unless
+   `allowed_hosts` is set. Any other `Host` gets 421 before routing. The installer already sets
+   `allowed_hosts`, so installed settings do not change.
 6. **Confined users' scope label.** [`list_scopes`](../src/jwicket/junos/inventory.py) always
    labels the top of the reply "Root system". For an LSYS- or TSYS-bound user that label would be
    wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
