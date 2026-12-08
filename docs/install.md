@@ -1195,6 +1195,32 @@ if you canceled or the preview refused.
 4. Verify the starting device state was restored. The guided installer never receives the
    root credential for these steps.
 
+### Verify and restore a disposable lab baseline
+
+For an Alpha Exit test, confirm restoration separately from the uninstall exit code. This
+procedure is for a dedicated, disposable vSRX with an exclusive change window, not a shared or
+production device.
+
+1. Before installing, save the full committed configuration in set format (for example,
+   `show configuration | display set | no-more`) in a private location. Record the initial
+   application files and listener state. The snapshot can contain secrets; do not publish it.
+2. Run the released installer's uninstall preview, then apply. Verify the J-Wicket service, files,
+   and listener are gone. Read the committed configuration again and compare it to the saved
+   baseline. Do not assume exit 0 means the configuration matches.
+3. If the only residuals are an empty J-Wicket-created `system extensions extension-service
+   application` and/or `system scripts language python3`, and the baseline proves those
+   statements were absent, inspect the committed hierarchy and all Python dependencies. Stop if
+   any app, script, inheritance, or unrelated change is present or ownership is uncertain.
+   Do not restore the whole saved configuration over a different live device state.
+4. In an exclusive Junos configuration session, verify the candidate is clean. Delete only the
+   proven residual statements. Use `show | compare` and stop unless it shows exactly those
+   deletions. Use `commit confirmed 5`; before confirming, verify the committed configuration
+   exactly matches the saved baseline, the listener stays closed, and the J-Wicket files stay
+   absent. If any check fails, do not confirm; let Junos roll back and investigate.
+
+Record whether uninstall alone or the separate verified rollback restored the baseline. This
+procedure does not expand what the installer may delete automatically.
+
 ## Revert after a failure
 
 When a check fails after a `commit confirmed`, the installer does not confirm. It prints which check
