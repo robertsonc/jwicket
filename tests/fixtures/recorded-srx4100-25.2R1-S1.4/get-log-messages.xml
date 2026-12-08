@@ -1,0 +1,19 @@
+<nc:rpc-reply  xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos" xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0" message-id="urn:uuid:12894453-de01-4456-ac31-9f41207489a2">
+<file-content filename="messages" junos:seconds="1796704053" filesize="426802" encoding="text">
+Dec  7 12:45:00 LAB_HOSTNAME newsyslog[46442]: logfile turned over due to size&gt;1024K
+Dec  7 12:45:00  LAB_HOSTNAME nstraced[8334]: LIBJNX_SEND_NOTIFY_ROTATE: trace_rotate: rotating /var/log/dns_cap
+Dec  7 12:45:22  LAB_HOSTNAME last message repeated 87 times
+Dec  7 12:45:22  LAB_HOSTNAME sshd[46641]: Accepted publickey for jwicket from DESK_IP port 61575 ssh2: ED25519 SHA256:&lt;redacted&gt;
+Dec  7 12:45:22  LAB_HOSTNAME nstraced[8334]: LIBJNX_SEND_NOTIFY_ROTATE: trace_rotate: rotating /var/log/dns_cap
+Dec  7 12:45:23  LAB_HOSTNAME last message repeated 4 times
+Dec  7 12:45:23  LAB_HOSTNAME sshd[46646]: Received disconnect from DESK_IP port 61575:11: disconnected by user
+Dec  7 12:45:23  LAB_HOSTNAME sshd[46646]: Disconnected from user jwicket DESK_IP port 61575
+Dec  7 12:45:23  LAB_HOSTNAME inetd[8220]: /usr/sbin/sshd[46641]: exited, status 255
+Dec  7 12:45:23  LAB_HOSTNAME sshd[46809]: Accepted publickey for jwicket from DESK_IP port 61578 ssh2: ED25519 SHA256:&lt;redacted&gt;
+Dec  7 12:45:23  LAB_HOSTNAME nstraced[8334]: LIBJNX_SEND_NOTIFY_ROTATE: trace_rotate: rotating /var/log/dns_cap
+Dec  7 12:48:07  LAB_HOSTNAME mgd[48430]: UI_DBASE_LOGIN_EVENT: User 'jwicket' entering configuration mode
+Dec  7 12:48:10  LAB_HOSTNAME craftd[8214]: Minor alarm cleared, License for feature IDP-SIG(29) is about to expire
+Dec  7 13:54:57  LAB_HOSTNAME cscript[87050]: CSCRIPT_SECURITY_WARNING: unsigned python script '/var/run/scripts/jet//jwicket.py' without checksum is executed
+Dec  7 17:10:33  LAB_HOSTNAME aamwd[8332]: AAMWD_NETWORK_CONNECT_FAILED: &lt;2&gt; Access host srxapi.us-west-2.sky.junipersecurity.net on ip 32.190.48.166 port 443 proxy None port None error:00000006:lib(0):func(0):EVP lib.
+</file-content>
+</nc:rpc-reply>
