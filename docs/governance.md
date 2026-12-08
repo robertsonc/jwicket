@@ -255,7 +255,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D6 | Confirm Junos-FIPS mode devices as a non-goal for the unsigned app, and that J-Wicket replaces the management UI only, not firewall web authentication or Juniper Secure Connect | Ledger rows; charter non-goals | [Charter, section 7](charter.md#junos-fips-mode) |
 | D7 | Place the tests that the gate definitions do not name ([3.1](#31-tests-the-gate-definitions-do-not-place)), and accept or reject the **proposed** additions to the exit criteria in [section 3](#3-gates-g0-to-g5): the Spec 001 and 004 acceptance criteria at G1, the `out-of-scope` and `replace` clauses at G2, and the G2 check with operators new to Junos that [ADR 0010](adr/0010-usable-without-knowing-junos.md) proposes | G1, G2 planning | This page |
 | D8 | Does G5 require the `P2` and `P3` rows, or can a read-only J-Wicket reach customer production after G2 with a signed package and a support statement? | G5 scope | This page |
-| D9 | Set the budgets for Q-HW-01 and Q-LOAD-01 to Q-LOAD-03 before they run | Those tests | This page |
+| D9 | **Partly decided** (owner, 2026-12-07, in the owner's words: "Accept those bugedts", to the budgets L1 to L8 as proposed in chat). Q-LOAD-01's budgets are L1 to L7 and Q-LOAD-03's is L8, written into [Q-LOAD-01](#q-load-01-sustained-ui-load) and [Q-LOAD-03](#q-load-03-log-volume-from-polling). They were drafted from the SRX4100 B1 runs ([B1 at about 500](evidence/2026-12-07-srx4100-re-load-b1-500/README.md)) and the [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md). Q-LOAD-02's are B1 and B2 (D22). Still open: Q-HW-01's budgets. Was: set the budgets for Q-HW-01 and Q-LOAD-01 to Q-LOAD-03 before they run | Q-HW-01 | This page |
 | D10 | Adopt the J-Web 24.4 reference observation as a qualification item ([4.12](#412-proposed-additions)), and the installer tests Q-INST-01 to Q-INST-06 that Spec 006 proposes | Spec 002 open question 16; catalog unknowns; every device step of the installers | [Catalog, unknowns](catalog.md#unknowns-and-what-settles-them); [Spec 006, section 18](specs/006-installation.md#18-qualification-needed) |
 | D11 | Accept, amend or reject ADRs 0001 to 0009. A contributor wrote and committed them on 2026-11-24 as "Accepted", but no owner acceptance is recorded, so they read "Proposed" ([2.1](#21-architecture-decision-records)). Also ADR 0012, Spec 006's installer design, with the security reviewer. [ADR 0015](adr/0015-verified-installer-profiles.md), verified installer profiles, and the adaptive preflight it points to, [Spec 006 section 7.12](specs/006-installation.md#712-adaptive-preflight), were accepted by the owner on 2026-11-26 ("Accept"; see D19); the security reviewer's review of them is still pending (D1), and nothing in them is built | Any ADR-based claim that a decision is settled | [ADR index](adr/README.md) |
 | D12 | Approve a hardware variant of the lab procedure. **Interim** (2026-11-29, [2.6](#26-interim-sole-maintainer)): the owner approves runs on the owner's own lab hardware with a written plan; what remains blocked is a listener in a revenue zone. [deploy-lab.md](deploy-lab.md) is written for a disposable virtual SRX, or lab hardware whose owner approves the run, with a loopback bind and an SSH tunnel and a TLS-on-fxp0 variant; it was followed on the owner's lab SRX4100 (24 and 25 November 2026) at the owner's direction, with its deviations recorded. It is not a hardware procedure: the hardware runs and the revenue-zone part of Q-NET-01 need their own. Lab owner, with the security reviewer | Certified hardware results; the revenue-zone part of Q-NET-01 | [Section 4](#4-qualification-test-catalogue) |
@@ -534,9 +534,9 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 | [Q-NET-02](#q-net-02-port-8443-collisions) | Port 8443 collisions | G2 (proposed) | Not run |
 | [Q-NET-03](#q-net-03-ssh-local-forwarding) | SSH local forwarding | G1 (proposed) | **Fails** on SRX4100 25.2R1-S1.4 (`administratively prohibited`; the documented statement is a syntax error); **partial** on vSRX 24.4R2-S3.5: forwarding refused under default settings (`administratively prohibited`), to an existing device service, not the full method; recorded in the lab follow-up that ran the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`), though this check used no J-Wicket code ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-HW-01](#q-hw-01-srx300-class-runtime-and-resources) | SRX300-class runtime and resources | G2 | Not run |
-| [Q-LOAD-01](#q-load-01-sustained-ui-load) | Sustained UI load | G1 | Not run |
+| [Q-LOAD-01](#q-load-01-sustained-ui-load) | Sustained UI load | G1 | Not run; budgets L1 to L7 set (D9, owner 2026-12-07) |
 | [Q-LOAD-02](#q-load-02-session-list-pull-cost) | Session-list pull cost | G1 | Not run |
-| [Q-LOAD-03](#q-load-03-log-volume-from-polling) | Log volume from polling | G1 | Not run |
+| [Q-LOAD-03](#q-load-03-log-volume-from-polling) | Log volume from polling | G1 | Not run; budget L8 set (D9, owner 2026-12-07). Where NETCONF reads are logged was observed on SRX4100 25.2R1-S1.4 ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md), not certified) |
 | [Q-REL-01](#q-rel-01-recorded-replies) | Recorded replies | G1 | **Partial**: nineteen replies on SRX4100 25.2R1-S1.4, covering every RPC in `ALLOWED_RPCS` and each configuration filter, six of them a `read-only` class's refusals ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md); the report replies hold no records), and five session and log replies on [vSRX 24.4R2-S3.5](evidence/2026-11-26-vsrx-vlab/README.md#synthetic-policy-and-log-reply-capture); the replay tests pass; of three vSRX mismatches, two are fixed in the parser (`sess-state` now fills its own `validity` field and column, and `state` stays the HA state from `session-state`, by owner decision 2026-11-26; wing `tunnel` falls back to `tunnel-id` and other wing fields are kept as extras, [Spec 004 section 5.2](specs/004-live-sessions-and-logs.md)) and one is open (the full inventory filter rejected at `tenants`); coverage incomplete (vSRX part counted by owner decision D20, 2026-11-26) |
 | [Q-HA-01](#q-ha-01-chassis-cluster) | Chassis cluster | G2 | Not run |
 | [Q-HA-02](#q-ha-02-identify-the-local-node) | Identify the local node | G2 | Not run |
@@ -1040,8 +1040,28 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   requests per second for five minutes. Record J-Wicket's memory and CPU, routing-engine CPU and
   memory, mgd CPU, NETCONF sessions and response times. Time a CLI `show` and `commit check` before
   and during the load.
-- **Pass:** within the budget set before the run (D9); J-Wicket's memory does not grow over the
-  hour; no errors other than designed 429 responses; the CLI timings recorded.
+- **Budgets** (owner, 2026-12-07, D9: "Accept those bugedts"). The baseline is a 10-minute stretch
+  with no J-Wicket reads just before the run; points are percentage points of routing-engine busy
+  (the one-minute figure) over it:
+  - **L1:** the four operators add at most 30 points to the hour's mean (the same figure as
+    Q-LOAD-04's B2).
+  - **L2:** none of the abort criteria of
+    [the SRX4100 load plan](test-plans/srx4100-re-load.md#5-abort-criteria-any-one-stops-the-phase-generator-and-pulls-off-at-once)
+    fires: routing-engine busy, canary, CLI, log lines, the cloud manager's `outbound-ssh` session,
+    or data-plane CPU.
+  - **L3:** J-Wicket's resident memory is at most 128 MiB at every sample, and its mean over the
+    last 30 minutes is within 10 % of its mean over minutes 10 to 20. This is what "does not grow"
+    means here.
+  - **L4:** every session list completes within 20 s (B1). Every other read: 95th percentile at
+    most 3 s, none above 10 s.
+  - **L5:** the median times of a CLI `show version` and of `commit check` during the load are at
+    most twice their baseline medians.
+  - **L6:** J-Wicket never holds more NETCONF sessions on the device than there are signed-in
+    operators, and holds none 2 minutes after the last sign-out.
+  - **L7:** in T7 (ten requests per second for five minutes) every request is answered within 5 s,
+    with data or a designed 429, and L1 holds.
+- **Pass:** within budgets L1 to L7 (D9); no errors other than designed 429 responses; the CLI
+  timings recorded.
 - **Platforms:** lab vSRX (G1); SRX300 class with Q-HW-01 (G2).
 - **Status:** not run. The spike measured idle only.
 
@@ -1082,9 +1102,15 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Method:** with a syslog file that records authorization messages at info level, open one view
   at a time at 2, 5, 10 and 30 second intervals and count lines per minute; count lines per
   inventory read; work out how soon `messages` rotates at its default size.
+- **Budget** (owner, 2026-12-07, D9: "Accept those bugedts"):
+  - **L8:** one open view, at its default interval, adds at most 30 lines a minute to the file
+    that records them (`interactive-commands` on SRX4100 25.2R1-S1.4).
+  - At the 154 bytes a line measured there, that is under 5 KB a minute: a 1 MiB file lasts about
+    3.8 hours.
+  - Expected from Spec 004's polling costs: about 24 lines a minute for Sessions, 15 for the
+    Overview and 13 for Logs.
 - **Pass:** lines per view per minute recorded; the one-line-per-RPC inference confirmed or
-  corrected; default intervals confirmed or changed so that one open view stays within the budget
-  (D9).
+  corrected; default intervals confirmed or changed so that one open view stays within L8 (D9).
 - **Platforms:** lab vSRX on each release; SRX300 class.
 - **Status:** not run. A first observation on SRX4100 25.2R1-S1.4, from the log lines of two
   scripted NETCONF captures, not J-Wicket's polling
