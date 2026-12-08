@@ -87,6 +87,18 @@ export const view = {
 
 // ---- helpers -------------------------------------------------------------------------------------
 
+/** Client elapsed time only: the session endpoint does not stream progress. */
+export function sessionReadProgress(elapsedMs, hasResults, previousFilters) {
+  const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  // Don't flash a status line for quick background refreshes.
+  if (hasResults && !previousFilters && seconds === 0) return null;
+  const elapsed = seconds > 0 ? `${seconds}s elapsed` : '';
+  const text = !hasResults ? 'Reading sessions from Junos…'
+    : previousFilters ? 'Refreshing… using the last read from the previous device filters.'
+      : 'Refreshing… showing the last successful read.';
+  return { text, elapsed };
+}
+
 function prefGet(key) {
   try {
     return window.localStorage.getItem(key);
@@ -601,6 +613,7 @@ class SessionsView {
 
     // poll state
     this.payload = null;
+    this.payloadDeviceKey = null;
     this.readAt = 0;
     this.lastOkAt = 0;
     this.failure = null;
@@ -686,6 +699,8 @@ class SessionsView {
       this.timer = 0;
       if (this.inflight) this.inflight.abort();
       this.inflight = null;
+      this.strip.classList.remove('reading');
+      this.renderReadProgress();
       this.nextAt = 0;
       this.renderNext();
     }
@@ -779,6 +794,10 @@ class SessionsView {
 
     // head: title, read-as line, live controls
     this.sub = h('p', { class: 'view-sub' }, 'Reading the session table…');
+    this.readProgressLabel = h('span', { role: 'status' });
+    // Announce the status once, not every elapsed second.
+    this.readProgressTime = h('span', { class: 'num', role: 'timer', 'aria-live': 'off' });
+    this.readProgress = h('p', { class: 'sx-read-progress', hidden: true }, this.readProgressLabel, this.readProgressTime);
     this.livePill = h('button', { class: 'live-pill', type: 'button', on: { click: () => this.togglePause() } });
     this.intervalSeg = h('div', { class: 'seg sx-every', role: 'group', 'aria-label': 'Poll interval' });
     this.refreshBtn = h('button', { class: 'btn', type: 'button', title: 'Read the session table now (r)', on: { click: () => this.poll(true) } }, icon('refresh'), h('span', { class: 'sx-hide-sm' }, 'Refresh'));
@@ -890,7 +909,7 @@ class SessionsView {
     this.facets = h('aside', { class: 'sx-facets', id: 'sx-facets', 'aria-label': 'Facets' });
     this.body = h('div', { class: 'sx-body' }, this.gridCard, this.facets);
 
-    this.el.append(head, this.strip, this.qbHost, this.notices, tools, this.body);
+    this.el.append(head, this.readProgress, this.strip, this.qbHost, this.notices, tools, this.body);
 
     this.list = new RowWindow({
       container: this.scroller,
@@ -1335,14 +1354,26 @@ class SessionsView {
     if (this.limit !== DEFAULT_LIMIT) params.limit = String(this.limit);
     const ctl = new AbortController();
     ctl.key = this.deviceKey;
+    ctl.startedAt = performance.now();
     this.inflight = ctl;
     const seq = (this.pollSeq += 1);
     const key = this.deviceKey;
     this.strip.classList.add('reading');
-    const res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal });
-    if (this.inflight === ctl) this.inflight = null;
+    this.renderReadProgress();
+    let res;
+    try {
+      res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal });
+    } finally {
+      // A superseded read must not remove the new read's status or timer.
+      if (this.inflight === ctl) {
+        this.inflight = null;
+        if (!this.dead) {
+          this.strip.classList.remove('reading');
+          this.renderReadProgress();
+        }
+      }
+    }
     if (this.dead || res.aborted || seq !== this.pollSeq) return;
-    this.strip.classList.remove('reading');
     if (res.status === 401) return; // the shell returns to sign-in
     let wait = this.intervalS() * 1000;
     if (res.status !== 429 && this.limited) {
@@ -1478,6 +1509,7 @@ class SessionsView {
     const readMs = Date.parse((data.meta && data.meta.read_at) || '');
     const readAt = Number.isFinite(readMs) ? readMs : now;
     this.payload = data;
+    this.payloadDeviceKey = this.deviceKey;
     this.readAt = now;
     this.lastOkAt = now;
     this.polls += 1;
@@ -2049,7 +2081,21 @@ class SessionsView {
     if (box.title !== title) box.title = title;
   }
 
+  renderReadProgress() {
+    const pending = this.inflight;
+    const hasResults = this.payload?.sessions?.status === 'ok';
+    const progress = pending && sessionReadProgress(
+      performance.now() - pending.startedAt, hasResults, this.payloadDeviceKey !== pending.key,
+    );
+    this.readProgress.hidden = !progress;
+    const label = progress ? progress.text : '';
+    const time = progress ? progress.elapsed : '';
+    if (this.readProgressLabel.textContent !== label) this.readProgressLabel.textContent = label;
+    if (this.readProgressTime.textContent !== time) this.readProgressTime.textContent = time;
+  }
+
   renderAge() {
+    this.renderReadProgress();
     this.renderActiveOf();
     if (!this.payload) return;
     this.readTime.textContent = `${this.fmt.time(this.payload.meta && this.payload.meta.read_at)} UTC`;
@@ -2218,7 +2264,14 @@ class SessionsView {
       card = () => this.stateFor(table || { status: 'failed' }, hard ? [history] : null);
     } else if (!this.rows.length) {
       const listed = this.listedCount || 0;
-      if (listed && this.browserActive) {
+      if (this.payloadDeviceKey !== this.deviceKey) {
+        sig = 'empty-previous-device-filters';
+        card = () => stateCard({
+          status: 'empty',
+          title: 'No rows from the previous read match the new filters',
+          message: 'The device has not returned a list for these filters yet.',
+        });
+      } else if (listed && this.browserActive) {
         sig = `empty-browser|${listed}|${this.deviceSentence()}|${this.q.toQueryString(this.plan.browser)}`;
         card = () => stateCard({
           status: 'empty',

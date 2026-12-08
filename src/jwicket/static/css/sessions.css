@@ -380,6 +380,21 @@
   --state-soft: var(--reject-soft);
 }
 
+.sx-read-progress {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.sx-read-progress[hidden] {
+  display: none;
+}
+
 /* before the first read, while another read of this session holds the device turn (429) */
 .sx-waitnote {
   flex: none;
