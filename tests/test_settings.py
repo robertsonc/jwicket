@@ -120,7 +120,7 @@ class TransportRuleTests(unittest.TestCase):
 class DefaultHostAllowlistTests(unittest.TestCase):
     """Architecture section 15, gap 5: with allowed_hosts unset, only the listen address's own names."""
 
-    def test_loopback_bind_accepts_the_tunnel_names(self) -> None:
+    def test_loopback_bind_accepts_the_local_names(self) -> None:
         got = parse_settings(ini(server="port = 9000"))
         self.assertEqual(got.server.allowed_hosts, ("127.0.0.1:9000", "[::1]:9000", "localhost:9000"))
 

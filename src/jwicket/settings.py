@@ -323,7 +323,8 @@ def _get_ip(sec: configparser.SectionProxy, key: str, default: str) -> str:
 def default_allowed_hosts(bind: str, port: int) -> Tuple[str, ...]:
     """The ``Host`` values accepted when ``allowed_hosts`` is not set (architecture section 15, gap 5):
     the names a browser sends for the listen address and port. A loopback bind also accepts
-    ``localhost`` and both loopback addresses, as a tunnel's near end sends them. A wildcard bind has
+    ``localhost`` and both loopback addresses, as a browser on the same machine sends them (the
+    development server; a device is reached only by TLS on its management address). A wildcard bind has
     no name to derive, so it needs ``allowed_hosts``."""
     addr = ipaddress.ip_address(bind)
     if addr.is_unspecified:

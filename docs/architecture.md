@@ -1080,12 +1080,12 @@ were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were 
 5. **Closed: no Host allowlist by default.** `allowed_hosts` used to be empty unless set, so any
    `Host` was accepted. Since 2026-12-08, when it is not set,
    [`settings.default_allowed_hosts`](../src/jwicket/settings.py) derives it from the listen address
-   and port: a loopback bind accepts `127.0.0.1:<port>`, `[::1]:<port>`, `localhost:<port>` and its
-   own address, which is what a tunnel's near end sends; any other bind accepts only
-   `<address>:<port>`. A wildcard bind (`0.0.0.0` or `::`) has no name to derive, so it is refused
-   at startup unless `allowed_hosts` is set. Any other `Host` gets 421 before routing. The installer
-   and [deploy-lab.md](deploy-lab.md) already set `allowed_hosts`, so their settings do not change.
-   A tunnel whose local port differs from the daemon's still needs `allowed_hosts` set, as before.
+   and port: a loopback bind (the development server) accepts `127.0.0.1:<port>`, `[::1]:<port>`,
+   `localhost:<port>` and its own address, as a browser on the same machine sends them; any other
+   bind, such as a device's management address under TLS, accepts only `<address>:<port>`. A
+   wildcard bind (`0.0.0.0` or `::`) has no name to derive, so it is refused at startup unless
+   `allowed_hosts` is set. Any other `Host` gets 421 before routing. The installer already sets
+   `allowed_hosts`, so installed settings do not change.
 6. **Confined users' scope label.** [`list_scopes`](../src/jwicket/junos/inventory.py) always
    labels the top of the reply "Root system". For an LSYS- or TSYS-bound user that label would be
    wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
