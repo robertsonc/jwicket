@@ -531,6 +531,10 @@ class CredentialTests(CliBase):
         for extra, reason in (
             (("--backend", "lab-token"), plan.LAB_BACKEND_WITHDRAWN),
             (("--access", "tunnel"), plan.ACCESS_TUNNEL_WITHDRAWN),
+            # The NETCONF-removal flags went with lab-token: an older command line gets the reason, not
+            # argparse's "unrecognized arguments"; --keep-netconf too, since keeping NETCONF needs no flag now.
+            (("--remove-netconf-after",), cli.NETCONF_FLAGS_WITHDRAWN),
+            (("--keep-netconf",), cli.NETCONF_FLAGS_WITHDRAWN),
         ):
             with self.subTest(extra=extra):
                 code, console = self.run_cli(self.install_args("--apply", *extra))
@@ -756,7 +760,7 @@ class FollowUpTests(unittest.TestCase):
             "--port 2222 --daemon-port 9444"
         ).split()
         for extra in (
-            ["--listen-address", "192.0.2.10", "--keep-netconf"],
+            ["--listen-address", "192.0.2.10"],
             ["--backend", "netconf", "--access", "tls", "--listen-address", "192.0.2.10"],
         ):
             with self.subTest(extra=extra):

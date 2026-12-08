@@ -727,12 +727,18 @@ class ValidationTests(unittest.TestCase):
         s.options(transfer="refresh-from", pull_url=url, cert_file="/var/db/jwicket/lab-ca.pem")
 
     def test_remove_netconf_and_lab_token_are_withdrawn(self) -> None:
-        """D27: netconf is the only sign-in, so nothing installed may remove NETCONF afterwards."""
-        with self.assertRaises(plan.InputError):
-            s.options(remove_netconf_after=True)
+        """D27: netconf is the only sign-in, so nothing installed may remove NETCONF afterwards: Options has no
+        such option, and an install whose bootstrap added netconf ssh plans no netconf-removal stage."""
+        self.assertNotIn("remove_netconf_after", {f.name for f in dataclasses.fields(plan.Options)})
+        with self.assertRaises(TypeError):
+            s.options(remove_netconf_after=False)
         with self.assertRaisesRegex(plan.InputError, "development server"):
             s.options(backend="lab-token")
-        self.assertFalse(s.options().remove_netconf)
+        self.assertNotIn("netconf-removal", plan.INSTALL_STAGE_ORDER)
+        install = s.plan_for("own-bootstrap")
+        self.assertEqual(install.receipt.bootstrap_added, ("S8",))
+        self.assertEqual([st.name for st in install.stages], ["bootstrap", "diagnostics", "runtime"])
+        self.assertNotIn("REMOVE_NETCONF_WARNING", install.warnings)
 
     def test_bundle_header(self) -> None:
         head = (

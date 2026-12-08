@@ -722,12 +722,6 @@ class Executor:
             if result.code == plan.EXIT_OK:
                 self._progress_receipt(built)
                 continue
-            if stage.name == "netconf-removal":
-                # J-Wicket itself is installed and confirmed; only the removal of NETCONF did not complete.
-                self.say("'netconf ssh' stays on the device: remove it later with 'uninstall --apply --remove-shared'.")
-                self._write_receipts(built)
-                self._summary(built)
-                return result.code
             if result.after_commit:
                 self._after_failed_install(built, result)
             elif result.code == plan.EXIT_REFUSED and self.confirmed:

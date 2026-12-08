@@ -297,7 +297,9 @@ only mode. `--access tunnel` (a loopback listener behind `ssh -L`) was withdrawn
 2026-12-08 ([governance D27](governance.md#25-decisions-pending)): SSH forwarding can be locked down,
 and the lab SRX4100 (Junos 25.2R1-S1.4) refused it. `--backend lab-token`, which needed that loopback
 listener, was withdrawn for installs with it; it stays for the local development server. Both are
-refused with their reason (exit 2) before anything reaches the device.
+refused with their reason (exit 2) before anything reaches the device. So are `--remove-netconf-after`
+and `--keep-netconf`: only lab-token installs removed NETCONF after installing, so an install now
+always keeps it, and only `uninstall --remove-shared` removes it ([Uninstall](#uninstall)).
 
 | | `--access tls` |
 | --- | --- |

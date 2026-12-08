@@ -48,16 +48,17 @@ only, governance D27), ``RECEIPT_ACCESS_MODES``, ``DEFAULT_ACCESS``, ``DEFAULT_T
 Texts (one constant each, SC-03/AC-006-10): ``DEVICE_STATUS``, ``POSTURE_WARNING``,
 ``POSTURE_ALREADY_SET``, ``TLS_POSTURE_WARNING`` (``ACCESS_POSTURE_WARNING`` maps the access mode to
 its id), ``NETCONF_WARNING``, ``ALLOW_URL_WARNING``, ``ROOT_BLAST_RADIUS`` (contains
-the marker ``<user>``; use ``root_blast_radius(user)``), ``REMOVE_NETCONF_WARNING``,
-``REMOVE_LANGUAGE_WARNING``, ``LAB_GATE_PROMPT`` (never contains a host name), ``DIRECTORY_FALLBACK``
-(R-STATEDIR's explanation with the one-time root step; ``<user>`` marker, use ``directory_fallback(user)``),
-``STATE_DIR_ROOT_STEP`` (the verified root command; ``state_dir_root_step(user)``), ``STATE_DIR_LEFT``,
-``STATE_DIR_ROOT_REMOVE``, ``LAB_HARDWARE_WARNING``, ``LAB_HARDWARE_PROMPT`` and ``LAB_HARDWARE_ANSWER``
-(``lab_hardware_matches(typed)``), ``MANAGED_WARNING``, ``COMMIT_SCRIPTS_WARNING``, ``VERIEXEC_WARNING``,
-``NOT_EVIDENCE``, ``PLAIN_HTTP_WARNING``, ``GROUP_LAYOUT_WARNING``, ``OFFLINE_STAMP``, ``KEEP_SESSION_OPEN``,
-``NOT_REMOVED_BY_TOOL``, ``NETCONF_NOT_CHECKED``, ``TUNNEL_WITHDRAWN``; ``WARNINGS`` maps each warning id
-(the constant's name) to its text; ``warning_text(id, user)``. ``REFUSALS`` maps each refusal code to
-``(message, override flag or None)``.
+the marker ``<user>``; use ``root_blast_radius(user)``), ``REMOVE_NETCONF_WARNING`` (uninstall's
+``--remove-shared`` only, since D27), ``REMOVE_LANGUAGE_WARNING``, ``LAB_GATE_PROMPT`` (never contains a
+host name), ``DIRECTORY_FALLBACK`` (R-STATEDIR's explanation with the one-time root step; ``<user>`` marker,
+use ``directory_fallback(user)``), ``STATE_DIR_ROOT_STEP`` (the verified root command;
+``state_dir_root_step(user)``), ``STATE_DIR_LEFT``, ``STATE_DIR_ROOT_REMOVE``, ``LAB_HARDWARE_WARNING``,
+``LAB_HARDWARE_PROMPT`` and ``LAB_HARDWARE_ANSWER`` (``lab_hardware_matches(typed)``), ``MANAGED_WARNING``,
+``COMMIT_SCRIPTS_WARNING``, ``VERIEXEC_WARNING``, ``NOT_EVIDENCE``, ``PLAIN_HTTP_WARNING``,
+``GROUP_LAYOUT_WARNING``, ``OFFLINE_STAMP``, ``KEEP_SESSION_OPEN``, ``NOT_REMOVED_BY_TOOL``,
+``NETCONF_NOT_CHECKED``, ``TUNNEL_WITHDRAWN``; ``WARNINGS`` maps each warning id (the constant's name) to
+its text; ``warning_text(id, user)``. ``REFUSALS`` maps each refusal code to ``(message, override flag or
+None)``.
 
 CLI text (render.py composes these; nothing else spells Junos commands): ``CLI_CONFIGURE``,
 ``CLI_SHOW_COMMIT``, ``CLI_COMPARE``, ``CLI_EXIT``, ``CLI_ROLLBACK_0``, ``cli_commit_confirmed``,
@@ -1310,8 +1311,10 @@ GROUP_KEY = "G-GROUP"  # delete groups jwicket (group layout uninstall)
 SHARED_KEYS = ("S1", "S8", "S9")
 ALL_KEYS: FrozenSet[str] = frozenset({*SPEC_BY_KEY, *STANZA_KEYS, APPLY_KEY, GROUP_KEY})
 
+# netconf-removal: only uninstall --remove-shared plans it since D27 withdrew lab-token installs, which ran it
+# last; it stays a known name, so a receipt of such an older install still loads.
 STAGE_NAMES = ("bootstrap", "diagnostics", "runtime", "netconf-removal", "revert", "uninstall")
-INSTALL_STAGE_ORDER = ("bootstrap", "diagnostics", "runtime", "netconf-removal")
+INSTALL_STAGE_ORDER = ("bootstrap", "diagnostics", "runtime")
 
 # Roots under which each stage's changes may appear, direct layout (path keys). A group-layout stage
 # uses the same roots under "groups jwicket" plus "apply-groups". headers_outside() narrows these to the
@@ -1572,7 +1575,6 @@ class Options:
     cert_file: Optional[str] = None
     allow_plain_http: bool = False
     keep_diagnostics: bool = True
-    remove_netconf_after: Optional[bool] = None
     keep_partial: bool = False
     access: str = ""
     listen_address: Optional[str] = None
@@ -1614,16 +1616,6 @@ class Options:
             )
         if self.transfer == "refresh-from" and str(self.pull_url).startswith("https://"):
             _require(self.cert_file is not None, "--transfer refresh-from over https needs --cert-file (verified)")
-        _require(
-            self.remove_netconf_after is not True,
-            "the netconf backend needs NETCONF: --remove-netconf-after was for the lab-token backend, which "
-            "was withdrawn (governance D27)",
-        )
-
-    @property
-    def remove_netconf(self) -> bool:
-        """Remove a bootstrap-added netconf ssh at the end: never, since the netconf backend needs it."""
-        return False
 
     @property
     def tls(self) -> bool:
@@ -2737,6 +2729,8 @@ def rollback_now_comment(bundle: BundleId) -> str:
     return comment
 
 
+# 'netconf-removal' with a version: the install stage of lab-token installs, withdrawn by D27 and never planned
+# since; still matched, so an older install's commits in Junos's history read as this installer's.
 INSTALLER_COMMENT_RE = re.compile(
     r"^(?:jwicket [0-9A-Za-z][0-9A-Za-z.+!_-]{0,63} sha256:[0-9a-f]{12} "
     r"(?:(?:bootstrap|diagnostics|runtime|netconf-removal|revert) (?:lab-install|confirmed)|rolled back by installer)"
@@ -3756,7 +3750,7 @@ def _checks_for(
             _c8(bundle, options, method),
         ]
         return (*checks, c10, c11)
-    if name in ("netconf-removal", "revert", "uninstall"):
+    if name in ("revert", "uninstall"):
         return (_check("C12", name, {"keys": ",".join(removed_keys)}), c10, c11)
     return (c10, c11)
 
@@ -4259,10 +4253,6 @@ def build_install_plan(
                 ),
             )
         )
-    if own is not None and "S8" in own.keys and options.remove_netconf:
-        stages.append(
-            _stage("netconf-removal", bundle, options, (), (make_statement("S8", "netconf-removal"),), overrides)
-        )
 
     # -- warnings (SC-03, 8.4) ------------------------------------------------------------------------
     all_adds = [s for st in stages for s in st.add]
@@ -4279,8 +4269,6 @@ def build_install_plan(
         warnings.append("NETCONF_WARNING")
     if any(s.key == "S9" for s in all_adds):
         warnings.append("ALLOW_URL_WARNING")
-    if any(st.name == "netconf-removal" for st in stages):
-        warnings.append("REMOVE_NETCONF_WARNING")
     if layout is Layout.GROUP:
         warnings.append("GROUP_LAYOUT_WARNING")
     if prior.outbound_ssh_clients:

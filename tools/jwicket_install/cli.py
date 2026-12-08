@@ -62,6 +62,13 @@ METHODS = {"workstation": Method.WORKSTATION, "ansible": Method.ANSIBLE, "contai
 QUIET_LOGGERS = ("ncclient", "paramiko", "jnpr", "scp")
 
 
+NETCONF_FLAGS_WITHDRAWN = (
+    "--remove-netconf-after and --keep-netconf were withdrawn with the lab-token backend (governance D27, "
+    "2026-12-08): the netconf backend needs NETCONF, so an install never removes it. Leave the flag out; "
+    "'uninstall --apply --remove-shared' removes 'netconf ssh', with its own typed confirmation"
+)
+
+
 class CliError(Exception):
     """Bad arguments or inputs (exit 2)."""
 
@@ -152,9 +159,17 @@ def _plan_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--cert-file", default=None, help="M5 refresh-from over https: a PEM under /var/db/jwicket/")
     group.add_argument("--allow-plain-http", action="store_true", help="M5 over http (recorded as consent)")
     group.add_argument("--remove-diagnostics", action="store_true", help="remove the diagnostic copies after install")
-    netconf = group.add_mutually_exclusive_group()
-    netconf.add_argument("--remove-netconf-after", dest="remove_netconf_after", action="store_true", default=None)
-    netconf.add_argument("--keep-netconf", dest="remove_netconf_after", action="store_false")
+    # Withdrawn with the lab-token backend (D27): parsed only to refuse with NETCONF_FLAGS_WITHDRAWN, so an
+    # older command line that names either gets the reason, not "unrecognized arguments". Not in --help, and
+    # in no mutually exclusive group (Python 3.9's usage formatter fails on a group whose options are hidden).
+    group.add_argument(
+        "--remove-netconf-after",
+        dest="remove_netconf_after",
+        action="store_true",
+        default=None,
+        help=argparse.SUPPRESS,
+    )
+    group.add_argument("--keep-netconf", dest="remove_netconf_after", action="store_false", help=argparse.SUPPRESS)
 
 
 def _override_args(parser: argparse.ArgumentParser, flags: Sequence[str]) -> None:
@@ -332,6 +347,8 @@ def listen_address_of(args: argparse.Namespace) -> Optional[str]:
 
 
 def options_of(args: argparse.Namespace) -> plan.Options:
+    if getattr(args, "remove_netconf_after", None) is not None:
+        raise CliError(NETCONF_FLAGS_WITHDRAWN)
     return plan.Options(
         user=args.user,
         backend=args.backend,
@@ -349,7 +366,6 @@ def options_of(args: argparse.Namespace) -> plan.Options:
         cert_file=args.cert_file,
         allow_plain_http=args.allow_plain_http,
         keep_diagnostics=not args.remove_diagnostics,
-        remove_netconf_after=args.remove_netconf_after,
         keep_partial=bool(getattr(args, "keep_partial", False)),
     )
 
@@ -455,7 +471,7 @@ def _no_follow_up(reason: str) -> str:
 def _follow_up(args: argparse.Namespace) -> Tuple[str, ...]:
     """The command unit E of the NETCONF bootstrap prints (OPX-03): this run's own command line rebuilt from
     the parsed options, every option that differs from its default echoed (the repository, identity file,
-    ports, layout, minutes, transfer, NETCONF removal, provenance options and overrides among them), so the
+    ports, layout, minutes, transfer, provenance options and overrides among them), so the
     run that follows the bootstrap installs what the dry run reviewed. Each word is shell-quoted.
 
     Never a cut or altered value inside the command. A command longer than a unit shows on one line is
@@ -475,8 +491,8 @@ def _follow_up(args: argparse.Namespace) -> Tuple[str, ...]:
             continue
         flag = action.option_strings[0]
         if action.nargs == 0:
-            # A flag (store_true, or the NETCONF pair --remove-netconf-after / --keep-netconf, which share one
-            # dest): echoed when the parsed value is the one this flag stores.
+            # A flag (store_true, or the withdrawn NETCONF pair, which share one dest and which options_of
+            # refuses first): echoed when the parsed value is the one this flag stores.
             if action.const == value:
                 chunks.append((flag, [flag]))
         elif isinstance(value, list):
