@@ -1119,7 +1119,9 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   [browser test](evidence/2026-12-08-vsrx-dev6-browser-polling/README.md) measured Sessions and Logs
   across all four selectable intervals. At 5 seconds, Sessions exceeded both limits and Logs met
   both. Sessions at 10 seconds met the byte limit but not the conservative total-line count; at
-  30 seconds it met both. Overview, the remaining matrix rows and certification are open.
+  30 seconds it met both. A separate [Overview window](evidence/2026-12-08-vsrx-dev6-browser-polling/README.md#overview-follow-up)
+  met the byte limit (4.33 KiB/min) but exceeded the conservative total-line limit (35.48/min).
+  Defaults, the remaining matrix rows and certification are open.
 - **Earlier evidence:** A first observation on SRX4100 25.2R1-S1.4, from the log lines of two
   scripted NETCONF captures, not J-Wicket's polling
   ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md#findings), 7 December, not

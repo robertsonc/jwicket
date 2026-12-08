@@ -59,3 +59,30 @@ default. Repeat on the approved release and platform matrix before certification
 SRX4100 was not accessed, and the four standing QA vSRXs were not changed.
 
 Aggregate evidence: [browser.jsonl](browser.jsonl).
+
+## Overview follow-up
+
+A separate disposable standalone vSRX ran the same released dev6 daemon and
+Junos 24.4R2.21. Chromium 146.0.7680.80 used the pinned HTTPS listener, a real
+lab operator, and J-Wicket's unmodified Overview view. The operator stayed
+signed in on Policies for a 90-second idle baseline, then opened Overview.
+The observed window excluded the initial navigation and lasted 301 seconds by
+the device clock. The operator signed out and the topology was stopped.
+
+| Measure | Signed-in idle | Overview |
+|---|---:|---:|
+| Browser reads | 0 | 59 (29 Health, 19 Logs, 11 Sessions) |
+| Explicit operator `UI_NETCONF_CMD` rows in `interactive-commands` | 0 | 94 (18.74/min) |
+| All added `interactive-commands` lines | 0 | 178 (35.48/min) |
+| All added `interactive-commands` bytes | 0 | 22,247 (4.33 KiB/min) |
+
+All reads returned HTTP 200. The sampled panels reported 50 `ok` and nine
+`not-requested` statuses; there were no repeat-summary rows or rotation in
+this window. No tagged operator command was written to `messages`. Health
+accounted for 58 of the 94 explicit commands (two RPCs per request). The raw
+output here is the [sanitized aggregate](overview.jsonl), not device logs.
+
+Overview met the 5 KiB/min budget but exceeded L8 when counting all added
+lines conservatively. L8 would pass if counting only explicit tagged rows,
+so the counts are reported separately. No defaults changed and Q-LOAD-03
+remains partial. This is one build on one vSRX release, not certification.
