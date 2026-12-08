@@ -865,8 +865,8 @@ class FakeConfig:
 
 class FakeJcs:
     """Junos's jcs module: get_input pops the next answer ("" when none is left) and records the prompt
-    with how much output had been printed when it was asked. The access and listen-address prompts are
-    answered from their own values (``access``, ``listen``), and, when ``overrides`` is given, each
+    with how much output had been printed when it was asked. The listen-address prompt is answered from
+    its own value (``listen``), and, when ``overrides`` is given, each
     override prompt with its flag if the flag is in it (else Enter), so most tests list only the gate's
     answers."""
 
@@ -876,14 +876,12 @@ class FakeJcs:
         out: io.StringIO,
         box: FakeBox,
         *,
-        access: str = "",
         listen: str = LISTEN,
         overrides: Optional[Sequence[str]] = None,
     ) -> None:
         self.answers = list(answers)
         self.out = out
         self.box = box
-        self.access = access
         self.listen = listen
         self.overrides = None if overrides is None else set(overrides)
         self.prompts: List[Tuple[str, int, int]] = []
@@ -891,8 +889,6 @@ class FakeJcs:
     def get_input(self, prompt: str) -> str:
         self.prompts.append((prompt, len(self.out.getvalue()), len(self.box.calls)))
         self.box.record(("prompt", prompt[:40]))  # a hook may act while the operator reads the prompt
-        if prompt.startswith(op_template.ACCESS_PROMPT_HEAD):
-            return self.access
         if prompt.startswith(op_template.LISTEN_PROMPT_HEAD):
             return self.listen
         if self.overrides is not None and " can be overridden: type " in prompt:
@@ -901,9 +897,8 @@ class FakeJcs:
         return self.answers.pop(0) if self.answers else ""
 
     def asked(self) -> List[str]:
-        """The prompts other than the access and listen-address ones, in order."""
-        heads = (op_template.ACCESS_PROMPT_HEAD, op_template.LISTEN_PROMPT_HEAD)
-        return [p for p, _, _ in self.prompts if not p.startswith(heads)]
+        """The prompts other than the listen-address one, in order."""
+        return [p for p, _, _ in self.prompts if not p.startswith(op_template.LISTEN_PROMPT_HEAD)]
 
 
 class FakeLocalFiles(op_template.LocalFiles):
@@ -973,7 +968,6 @@ class Harness:
     answers: List[str] = field(default_factory=list)
     sysctl: Tuple[Optional[str], str] = (ENFORCING, "")
     home_copy: bool = False
-    access: str = ""  # Enter at the access prompt: tls, the default
     listen: str = LISTEN
     overrides: Optional[Tuple[str, ...]] = None
     out: io.StringIO = field(default_factory=io.StringIO)
@@ -991,7 +985,6 @@ class Harness:
             [*self.answers, *answers],
             self.out,
             self.box,
-            access=self.access,
             listen=self.listen,
             overrides=self.overrides,
         )
@@ -1046,11 +1039,10 @@ def installed_box(box: Optional[FakeBox] = None, **harness: Any) -> Tuple[FakeBo
     return box, run
 
 
-def plan_options(access: str = "tls") -> plan.Options:
+def plan_options() -> plan.Options:
     """The options the op script uses for a release-URL install: the netconf backend, and --access tls on
-    LISTEN, port 9443 (or --access tunnel, 127.0.0.1:8443)."""
-    listen = LISTEN if access == "tls" else None
-    return plan.Options(user=USER, transfer="file-copy", pull_url=URL, access=access, listen_address=listen)
+    LISTEN, port 9443."""
+    return plan.Options(user=USER, transfer="file-copy", pull_url=URL, listen_address=LISTEN)
 
 
 def lab_srx4100_box(*, manual_install: bool = True) -> FakeBox:

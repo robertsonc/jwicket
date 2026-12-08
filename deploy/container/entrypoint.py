@@ -9,10 +9,8 @@ set-up, then replaces itself with the installer (``os.execve``), passing every a
 * It refuses ``open`` (unless with ``-h``/``--help``). ``open`` forwards nothing (Spec 006 revision R3):
   it names the way in and, with ``--access tls``, checks it with C8's pinned HTTPS read, which from here
   would test the container's network, not the path from the caller's browser. With ``--access tls``
-  (the installer's default) the browser goes to ``https://<listen address>:<port>/``. With
-  ``--access tunnel`` the ``ssh -L`` line the installer prints runs on the workstation, and SSH
-  forwarding was refused on a lab SRX4100 running 25.2R1-S1.4 (verified,
-  docs/evidence/2026-11-24-srx4100-lab).
+  (the installer's only mode: ``--access tunnel`` was withdrawn, governance D27) the browser goes to
+  ``https://<listen address>:<port>/``.
 * Every other command that contacts a device or downloads (``install``, ``uninstall``, ``status``,
   ``render``, ``fetch``; dry runs included, because the installer keeps a run directory with the pinned
   SSH configuration and a downloaded bundle in its state directory, and the image's own ``/state``
@@ -89,10 +87,9 @@ STATELESS_COMMANDS: FrozenSet[str] = frozenset({"bootstrap"})
 UNAVAILABLE_COMMANDS: Mapping[str, str] = {
     "open": (
         "it forwards nothing, and its check of the way in would test this container's network, not the path "
-        "from your browser. With --access tls (the default) browse to https://<listen address>:<port>/ "
-        "and compare the certificate's SHA-256 fingerprint the install printed. With --access tunnel, run the "
-        "'ssh -L 127.0.0.1:<port>:127.0.0.1:<port> <account>@<device>' line the install printed on the "
-        "workstation itself (SSH forwarding was refused on a lab SRX4100 running 25.2R1-S1.4)"
+        "from your browser. Browse to https://<listen address>:<port>/ and compare the certificate's "
+        "SHA-256 fingerprint the install printed (--access tunnel, whose forwarding a lab SRX4100 refused, "
+        "was withdrawn: governance D27)"
     ),
 }
 # Exact spellings only: an abbreviation is not taken as a request for help.

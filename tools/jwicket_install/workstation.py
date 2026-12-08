@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, List, Mapping, Optional, Sequence, Set, TextIO, Tuple
 
-from . import health, hostkeys, plan, receipt, render, state, transport, tunnel
+from . import health, hostkeys, plan, reach, receipt, render, state, transport
 from .health import Result
 from .plan import FileStep, InstallPlan, Layout, Method, Stage, StatementSet, UninstallPlan
 from .transport import (
@@ -993,8 +993,6 @@ class Executor:
     def _content(self, step: FileStep, built: InstallPlan) -> bytes:
         if step.content == "settings":
             return built.settings_text.encode("utf-8")  # the plan's own text: its SHA-256 is in the step
-        if step.content == "lab-token":
-            return (secrets.token_hex(24) + "\n").encode("ascii")  # 48 hex; never stored, printed or logged
         raise plan.InvariantError(f"no content for {step.path}")
 
     # -- --access tls: the certificate and key (revision R2) -------------------------------------------
@@ -1393,8 +1391,8 @@ class Executor:
                 result = Result(check.id, health.FAIL, f"a read failed: {exc}")
             left = int(deadline - self.clock.monotonic())
             self.say(f"  {result.check} {result.status}: {result.detail} ({left} s left before the deadline)")
-            # SPEC-10: each check's id and status is kept in the run's journal, so 'not-available' (C8 with
-            # --access tunnel) is evidence that outlives the console.
+            # SPEC-10: each check's id and status is kept in the run's journal, so 'not-available' is
+            # evidence that outlives the console.
             self.step("check", result.status, stage=stage.name, check=result.check)
             results.append(result)
             if not result.acceptable:
@@ -1487,11 +1485,11 @@ class Executor:
     def _c8(self, check: plan.Check, pin: Optional[str], deadline: float) -> Result:
         """C8 (R3): with --access tls an HTTPS GET /api/session from this workstation to the listen
         address, trusting only the certificate whose SHA-256 is ``pin``; never through an SSH channel.
-        With --access tunnel the plan records it "not available". A read: a connection that does not open
+        A plan without TLS records it "not available". A read: a connection that does not open
         is tried again after 1, 2 and 4 s while the confirm margin allows; another certificate is not."""
         expect = check.expect
         if expect.get("access") != "tls" or check.target == "not-available":
-            return health.not_available("C8", expect.get("reason") or plan.TUNNEL_C8_REASON)
+            return health.not_available("C8", expect.get("reason") or plan.TUNNEL_WITHDRAWN)
         if expect.get("from") != "workstation":
             return health.not_available("C8", "read by the operator in a browser, not by this executor")
         if pin is None:
@@ -2005,7 +2003,8 @@ class Executor:
 
     def status(self, *, port: Optional[int] = None, identity: Optional[plan.BundleId] = None) -> int:
         """Read-only (9.6). C8 from the workstation's record of the listener: --access tls reads
-        /api/session over HTTPS with the recorded certificate pinned; --access tunnel: not available.
+        /api/session over HTTPS with the recorded certificate pinned; a record of an earlier --access
+        tunnel install: not available (D27).
         ``port`` overrides the recorded daemon port."""
         with self.store.run_dir() as run_dir:
             try:
@@ -2021,7 +2020,7 @@ class Executor:
         if record is None:
             return health.not_available("C8", "this workstation has no install record to pin a certificate with")
         if record.access != "tls" or record.listen_address is None:
-            return health.not_available("C8", plan.TUNNEL_C8_REASON)
+            return health.not_available("C8", plan.TUNNEL_WITHDRAWN)
         if record.tls_cert_sha256 is None:
             return Result("C8", health.FAIL, "the install record names no certificate fingerprint to pin")
         daemon_port = port or record.port or plan.DEFAULT_TLS_PORT
@@ -2086,9 +2085,7 @@ class Executor:
             self.json_doc["certificate_expiry"] = expiry
             healthy = healthy and not plan.certificate_expired(not_after)
         if receipt_ws is not None:
-            for line in tunnel.reach_lines(
-                receipt_ws, user=self.user, host=self.target.host, ssh_port=self.target.ssh_port, port=port
-            ):
+            for line in reach.reach_lines(receipt_ws, port=port):
                 self.say(line)
         self.json_doc.update(
             {
@@ -2475,8 +2472,8 @@ class Executor:
     def reach(self, *, port: Optional[int] = None) -> int:
         """`open` (R3: it forwards nothing): the device's host key verified as for every run (a key
         exchange only, no sign-in), this workstation's record of that device, and the way in it names:
-        the URL and the certificate's fingerprint with --access tls, checked with C8's pinned read; the
-        'ssh -L' line and TUNNEL_WARNING with --access tunnel."""
+        the URL and the certificate's fingerprint, checked with C8's pinned read (a record of an earlier
+        --access tunnel install says that mode was withdrawn, D27)."""
         try:
             key = self.trusted_key()
         except Stop as stop:
@@ -2487,9 +2484,7 @@ class Executor:
         except (receipt.StoreError, plan.PlanError, ValueError) as exc:
             self.say(f"The install record for this device cannot be used: {exc}")
             return plan.EXIT_REFUSED
-        for line in tunnel.reach_lines(
-            record, user=self.user, host=self.target.host, ssh_port=self.target.ssh_port, port=port
-        ):
+        for line in reach.reach_lines(record, port=port):
             self.say(line)
         if record is None:
             return plan.EXIT_REFUSED
@@ -2554,9 +2549,8 @@ class Executor:
         self.say(f"Workstation receipt: {path}")
 
     def _summary(self, built: InstallPlan) -> None:
-        """A9 and UI-006-06: the host name, the way in (the URL and the certificate's fingerprint with
-        --access tls; the 'ssh -L' line and TUNNEL_WARNING with --access tunnel), the backend, the
-        uninstall command. The receipt path was printed with the receipts."""
+        """A9 and UI-006-06: the host name, the way in (the URL and the certificate's fingerprint), the
+        backend, the uninstall command. The receipt path was printed with the receipts."""
         options = built.options
         user = options.user
         port_flag = f" --port {self.target.ssh_port}" if self.target.ssh_port != 22 else ""
@@ -2565,27 +2559,16 @@ class Executor:
         restart = "RESTART_NEEDED" in built.warnings
         if restart:
             self.say(plan.RESTART_NEEDED)
-        if options.tls:
-            opened = render.render_open(built, cert_sha256=self._pin(built))
-            if restart and self.tls_cert_sha256 is not None:
-                # The new pair is on the device but the running process still serves the old certificate.
-                opened = tuple(f"After that restart: {line}" for line in opened)
-            for line in opened:
-                self.say(line)
-        else:
-            line = render.render_tunnel(
-                user, options.port, host=tunnel.ssh_host(self.target.host), ssh_port=self.target.ssh_port
-            )
-            self.say(f"Reach it through an SSH tunnel: {line}")
-            self.say(f"Then browse to http://{plan.LOOPBACK}:{options.port}/ while that SSH session stays open.")
-            self.say(plan.TUNNEL_WARNING)
+        opened = render.render_open(built, cert_sha256=self._pin(built))
+        if restart and self.tls_cert_sha256 is not None:
+            # The new pair is on the device but the running process still serves the old certificate.
+            opened = tuple(f"After that restart: {line}" for line in opened)
+        for line in opened:
+            self.say(line)
         self.say(f"'jwicket-install open --host {self.target.host} --user {user}{port_flag}' prints this again.")
-        if options.backend == "lab-token":
-            self.say(f"Sign in with the lab token: read it on the device with 'file show {plan.LAB_TOKEN_PATH}'.")
-        else:
-            self.say("Sign in with a Junos account (the netconf backend).")
-            for line in render.render_signin_accounts():
-                self.say(line)
+        self.say("Sign in with a Junos account (the netconf backend).")
+        for line in render.render_signin_accounts():
+            self.say(line)
         self.say(f"Remove it later: {self._uninstall_command(user)}")
 
     def _uninstall_command(self, user: str) -> str:

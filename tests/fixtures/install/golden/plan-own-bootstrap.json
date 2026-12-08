@@ -1,6 +1,6 @@
 {
-  "access": "tunnel",
-  "backend": "lab-token",
+  "access": "tls",
+  "backend": "netconf",
   "blocked": false,
   "bootstrap": {
     "comment": "jwicket-bootstrap netconf k3v9qt",
@@ -95,18 +95,28 @@
       "mode": "0600",
       "path": "/var/db/jwicket/jwicket.ini",
       "phase": "files",
-      "sha256": "26ee78cbdc4e6ec87f174d5525ecb8bb0c4a284f6772bf1ee802dbc92baef593",
+      "sha256": "8971fabcc10e8b5373b5f7f2ea6472bccbb2ccaf3af9070a745e0fc4d78384e2",
       "source": "workstation",
       "stage": null
     },
     {
       "action": "write",
-      "content": "lab-token",
+      "content": "tls-key",
       "mode": "0600",
-      "path": "/var/db/jwicket/lab-token",
+      "path": "/var/db/jwicket/tls.key",
       "phase": "files",
       "sha256": null,
-      "source": "workstation",
+      "source": "in-memory",
+      "stage": null
+    },
+    {
+      "action": "write",
+      "content": "tls-cert",
+      "mode": "0644",
+      "path": "/var/db/jwicket/tls.crt",
+      "phase": "files",
+      "sha256": null,
+      "source": "in-memory",
       "stage": null
     }
   ],
@@ -125,12 +135,12 @@
   "installer": "jwicket-install 0.1.0.dev6",
   "lab_hardware": false,
   "layout": "direct",
-  "listen_address": null,
+  "listen_address": "192.0.2.10",
   "method": "workstation",
   "no_change": false,
   "offline": false,
   "overrides": [],
-  "port": 8443,
+  "port": 9443,
   "present_before": [],
   "production_signs": [
     "model: vsrx",
@@ -272,32 +282,6 @@
       "post_confirm_checks": [],
       "remove": [],
       "restore_on_failure": []
-    },
-    {
-      "add": [],
-      "already_committed": false,
-      "checks": [
-        "C12",
-        "C10",
-        "C11"
-      ],
-      "comment": "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f netconf-removal lab-install",
-      "confirm_comment": "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f netconf-removal confirmed",
-      "confirm_minutes": 5,
-      "files_after_confirm": [],
-      "files_before_commit": [],
-      "lines": [
-        "delete system services netconf ssh"
-      ],
-      "name": "netconf-removal",
-      "post_confirm_checks": [],
-      "remove": [
-        {
-          "key": "S8",
-          "line": "delete system services netconf ssh"
-        }
-      ],
-      "restore_on_failure": []
     }
   ],
   "status_checks": [
@@ -312,9 +296,9 @@
   "warnings": [
     "DEVICE_STATUS",
     "POSTURE_WARNING",
-    "TUNNEL_WARNING",
+    "TLS_POSTURE_WARNING",
     "ROOT_BLAST_RADIUS",
     "NETCONF_WARNING",
-    "REMOVE_NETCONF_WARNING"
+    "NETCONF_NOT_CHECKED"
   ]
 }
