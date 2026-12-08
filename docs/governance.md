@@ -273,6 +273,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D24 | **Decided** (owner, 2026-12-07, in the owner's words: "Make the cap 1,000 and 1m is too long for the operator to wait for a response"). `MAX_UNFILTERED` drops from 5,000 to 1,000 on every platform (Spec 004 open question 2), and `rpc_timeout_s` stays at its 30 s default. From [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md): on the SRX4100 an unfiltered list of about 1,000 rows took 21 to 31 s and about 2,000 rows 30 to 45 s. **Follow-up decided** (owner, 2026-12-07, in the owner's words: "Agreed", to the proposal): B1, B2 and the Q-LOAD-02 pass point are measured at `MAX_UNFILTERED` rather than at 5,000; B1 also requires each list at the cap to complete within 20 s; B2 is measured with the single list slot built; P12 becomes 200 (provisional). The time limit may lower the cap again on the SRX4100, where lists of about 1,030 rows took 21 to 31 s; a run at exactly 1,000 sessions decides it | Q-LOAD-02 | Q-LOAD-04 phase 2 |
 | D25 | **Decided** (owner, 2026-12-07, in the owner's words: "500"). `MAX_UNFILTERED` drops from 1,000 to 500 on every platform; `rpc_timeout_s` stays at 30 s. On the SRX4100, lists at the 1,000 cap took a median 20.8 s and up to 28.6 s, 8 of 11 over B1's 20 s limit ([B1 at the cap](evidence/2026-12-07-srx4100-re-load-b1-at-cap/README.md)); lists of 505 to 561 rows took a median 14.2 s and at most 17.7 s, adding about 12 to 13 points of busy, and a repeat with the management ping agreed (17 lists, max 17.9 s, ping 0 of 1,794 lost) ([B1 at about 500](evidence/2026-12-07-srx4100-re-load-b1-500/README.md)). Busy passed at both sizes; time set the cap. Still open: P12 (200) is now two fifths of the cap rather than a fifth | Q-LOAD-02 | Q-LOAD-04 B1 runs |
 | D26 | **Decided** (owner, 2026-12-07, in the owner's words: "Update it/reword it to be accurate"). `DEVICE_STATUS`, which every installer prints first, said "This installer has not yet run on any device", no longer true after the owner-verified M1 runs on the lab SRX4100 ([2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md), [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). From `v0.1.0.dev5` it reads: "Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified." This certifies nothing and passes no gate; Q-INST-06 still changes it again when the lab owner certifies it. Reworded again under this decision after M3's first device run ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md), 2026-12-07), from the next pre-release: "Only the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified." | Q-INST-06 | Owner-verified M1 runs; the M3 run |
+| D27 | **Decided** (owner, 2026-12-08, in the owner's words: "The 127.0.0.1 was abandoned in previous testing we are not going to do the ssh tunnel since it could be locked down", and "Yes proceed" to the plan that followed). On a device, J-Wicket is reached only by TLS on the management address (`--access tls`). SSH local forwarding to a loopback listener is not a supported access path, for lab work or anything later: it needs SSH TCP forwarding, which a device's SSH settings can lock down, and the lab SRX4100 (25.2R1-S1.4) refused it ([Q-NET-03](#q-net-03-ssh-local-forwarding)). Consequences: the installers drop `--access tunnel` (a follow-up change; until it lands, the option still exists but is not used); a loopback bind stays the daemon's default and serves the local development server only; `lab-token` sign-in, which requires a loopback bind, is for the development server only; Q-NET-03 leaves the G1 proposal and stays as a record; the parts of [ADR 0003](adr/0003-tls-off-loopback.md) and [deploy-lab.md](deploy-lab.md) that make the tunnel the lab access path are superseded. No gate moves | Nothing now (decided) | Q-NET-03; ADR 0003 |
 
 ### 2.6 Interim: sole maintainer
 
@@ -341,9 +342,9 @@ flowchart LR
 
 Until G5, J-Wicket is not installable on a production SRX, and the project asks no one to enable a
 listener, disable J-Web or change a production firewall. The reference way to run it on a device is
-[deploy-lab.md](deploy-lab.md), on a disposable lab vSRX or owner-approved lab hardware: a loopback bind
-behind an SSH tunnel where the release allows forwarding, or TLS on fxp0 (the SRX4100 run, where
-the tunnel was refused, and the installers' default `--access tls`).
+[deploy-lab.md](deploy-lab.md), on a disposable lab vSRX or owner-approved lab hardware, with TLS on
+the management address (the installers' `--access tls`). SSH-tunnel access to a loopback listener
+is not used (D27, 2026-12-08).
 
 **Installers are lab-gated until G1** (owner decision, 2026-11-24,
 [ADR 0011](adr/0011-owner-decisions-lab-gated-install.md)). The installers of
@@ -369,10 +370,10 @@ earlier than G5. **Proposed** placement, for the owner (D7):
 
 | Test | Proposed gate | Why |
 | --- | --- | --- |
-| Q-NET-03 SSH local forwarding | G1 | Every G1 lab test reaches the UI through the tunnel ([ADR 0003](adr/0003-tls-off-loopback.md)); this is a precondition, not a feature |
+| Q-NET-03 SSH local forwarding | None (withdrawn, D27) | Was proposed for G1 as the tunnel's precondition. The tunnel is not used (D27, 2026-12-08), so the test stays only as a record of the refusals |
 | Q-RT-04 survives reboot | G2 (G5 already names it) | SEs' lab devices reboot. G5 requires it in any case |
-| Q-AUTH-04 lockout versus throttle | G2 | Before several SEs share a lab device; behind the tunnel every operator shares one per-source failure budget, and a named account can be locked out deliberately ([architecture, gap 3](architecture.md#15-known-gaps-in-the-current-code)) |
-| Q-NET-01 reachability on hardware | G2 | Needed before any non-loopback listener on hardware; the tunnel needs none |
+| Q-AUTH-04 lockout versus throttle | G2 | Before several SEs share a lab device; operators behind one NAT address share one per-source failure budget, and a named account can be locked out deliberately ([architecture, gap 3](architecture.md#15-known-gaps-in-the-current-code)) |
+| Q-NET-01 reachability on hardware | G2 | Needed before any non-loopback listener on hardware, which since D27 is the only way to reach J-Wicket on a device |
 | Q-NET-02 8443 collision | G2 | Before 8443 is relied on as the default port on hardware |
 
 ### 3.2 What "qualified platform" means
@@ -421,7 +422,7 @@ evidence to imply production support. G0 to G5 and their current pass criteria r
 2. Record the source revision, local changes, bundle SHA-256 and payload SHA-256 where available.
    Record each workaround and why it was necessary. Do not call a modified bundle the released one.
 3. Keep Veriexec enforcing, verify management endpoint identities, and keep access private
-   through the approved tunnel or scoped, verified TLS. No public listener, silent fallback to
+   through scoped, verified TLS on the management address (D27). No public listener, silent fallback to
    weaker settings, broadening of operator privileges, or J-Wicket configuration writes. A
    separately scoped native Junos write test may collect evidence without adding app writes.
 4. Verify cleanup and file the result, including any failure and what the experiment did not
@@ -462,10 +463,10 @@ renumber them. Every test runs on lab equipment only, never on a production fire
 [deploy-lab.md](deploy-lab.md) unless its method says otherwise. Configuration changes are made
 with `commit confirmed 5`.
 
-deploy-lab.md is written for a disposable virtual SRX, or lab hardware whose owner approves the run,
-with a loopback bind and an SSH tunnel, and a TLS-on-fxp0 variant for a release that refuses the
-tunnel (the lab SRX4100 runs of 2026-11-24 and 25 used it, with the deviations their evidence record
-lists). It is not a hardware procedure, and it never binds a revenue interface or changes a
+deploy-lab.md is written for a disposable virtual SRX, or lab hardware whose owner approves the run.
+It was written with a loopback bind and an SSH tunnel, and a TLS-on-fxp0 variant for a release that
+refuses the tunnel (the lab SRX4100 runs of 2026-11-24 and 25 used it, with the deviations their
+evidence record lists); since D27 (2026-12-08) only the TLS variant is used. It is not a hardware procedure, and it never binds a revenue interface or changes a
 security zone. So every run on
 hardware (any platform other than vSRX in a test's Platforms line: for example the "one hardware
 platform" runs of Q-RT-03, Q-AUTH-01 and Q-NET-03, Q-HW-01, and the hardware pairs of Q-HA-01) and
@@ -532,7 +533,7 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 | [Q-TLS-01](#q-tls-01-on-box-tls) | On-box TLS | G1 | **Met except a provisioning path and a directory-owner refusal** on SRX4100 25.2R1-S1.4 (1.2 and 1.3 served, 1.0 and 1.1 refused, `__Host-` Secure cookie, HSTS, bad key mode refused; no compression, and handshake times recorded with dev6 in the [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md)); **partial** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): certificate-verified HTTPS to an internal lab client on fxp0 observed, the method's checks not run ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-NET-01](#q-net-01-reachability-through-fxp0-and-a-revenue-zone) | Reachability through fxp0 and a revenue zone | G2 (proposed) | **fxp0 part met** on SRX4100 25.2R1-S1.4 (TLS, through `mgmt_junos`); **vSRX part spike-equivalent partial** (`wicket_spike.py`: clear text, one port checked); vSRX part also **partial** on 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): TLS on the fxp0 address reached from an internal lab client, outside the method's hardware set-up ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20); revenue zone on hardware not run |
 | [Q-NET-02](#q-net-02-port-8443-collisions) | Port 8443 collisions | G2 (proposed) | Not run |
-| [Q-NET-03](#q-net-03-ssh-local-forwarding) | SSH local forwarding | G1 (proposed) | **Fails** on SRX4100 25.2R1-S1.4 (`administratively prohibited`; the documented statement is a syntax error); **partial** on vSRX 24.4R2-S3.5: forwarding refused under default settings (`administratively prohibited`), to an existing device service, not the full method; recorded in the lab follow-up that ran the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`), though this check used no J-Wicket code ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
+| [Q-NET-03](#q-net-03-ssh-local-forwarding) | SSH local forwarding | None (withdrawn, D27) | **Fails** on SRX4100 25.2R1-S1.4 (`administratively prohibited`; the documented statement is a syntax error); **partial** on vSRX 24.4R2-S3.5: forwarding refused under default settings (`administratively prohibited`), to an existing device service, not the full method; recorded in the lab follow-up that ran the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`), though this check used no J-Wicket code ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-HW-01](#q-hw-01-srx300-class-runtime-and-resources) | SRX300-class runtime and resources | G2 | Not run |
 | [Q-LOAD-01](#q-load-01-sustained-ui-load) | Sustained UI load | G1 | Not run; budgets L1 to L7 set (D9, owner 2026-12-07) |
 | [Q-LOAD-02](#q-load-02-session-list-pull-cost) | Session-list pull cost | G1 | Not run |
@@ -716,8 +717,8 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   NETCONF-over-SSH session to the device's own loopback as another local user, with that user's
   password, and every RPC on it runs with that user's login class.
 - **Method:** [deploy-lab.md](deploy-lab.md) steps 5 to 7: `set system services netconf ssh`,
-  backend `netconf`, the SSH tunnel. Sign in once with a super-user account and once with a
-  lab-only account in a read-only class. For each, record the J-Wicket audit records, the device's
+  backend `netconf`, TLS on the management address (D27; the SSH tunnel is not used). Sign in
+  once with a super-user account and once with a lab-only account in a read-only class. For each, record the J-Wicket audit records, the device's
   `UI_NETCONF_CMD` lines, and what the UI shows. Sign in with a wrong password. Then give the
   daemon account an SSH key that the lab account accepts (in its `~/.ssh`, and named in its
   `~/.ssh/config`) and sign in as that account with a wrong password: J-Wicket tells PyEZ not to
@@ -854,12 +855,12 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   predictably. By default J-Wicket counts only failed sign-ins that reached Junos: 5 a minute for
   one user name from one source address (`login_failures_per_user_per_min`), 20 a minute from one source
   address over all names (`login_failures_per_source_per_min`), with at most 2 sign-ins checked at once
-  (`login_concurrent`) ([architecture section 3.2](architecture.md#32-sign-in)). Behind the tunnel
-  every source is `127.0.0.1`, so the per-source budget is shared, and a named account can be
-  locked out on purpose by failing its sign-in, as Junos retry options allow.
+  (`login_concurrent`) ([architecture section 3.2](architecture.md#32-sign-in)). Operators behind
+  one NAT address share the per-source budget, and a named account can be locked out on purpose by
+  failing its sign-in, as Junos retry options allow.
 - **Method:** configure Junos's login retry options under `[edit system login]` (the exact
-  statements are recorded from the device with `?`). From one tunnel, then from two operators on
-  the same tunnel, send wrong passwords for one account, then for many names. Send requests that
+  statements are recorded from the device with `?`). Over TLS on the management address from one
+  workstation, then from two operators behind one source address, send wrong passwords for one account, then for many names. Send requests that
   never reach Junos (bad JSON, empty fields, a cross-origin `Origin`) and check they cost nothing.
   Record J-Wicket's 429 responses (with `retry_after_s`), Junos's lockout, the error a locked
   account's NETCONF sign-in returns, and the message J-Wicket shows.
@@ -879,8 +880,8 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   path exists.
 - **Method:** after Q-RT-01 shows `ssl`: create a key and certificate off the device; place them as
   the settings file rules require (owned by the daemon's account or root, key mode `0600`); set
-  `tls_cert` and `tls_key` with the bind still on loopback; connect through the tunnel with a TLS
-  client on the workstation and record the protocol versions offered and refused, compression and
+  `tls_cert` and `tls_key` with the bind on the management address; connect with a TLS client on
+  the workstation and record the protocol versions offered and refused, compression and
   handshake time. Then try the candidate on-device paths (the Junos PKI local certificate store,
   and a certificate J-Wicket generates). Record the settings refusals for wrong owner and mode.
 - **Pass:** TLS 1.2 handshakes succeed (TLS 1.3 recorded if the on-box OpenSSL offers it); TLS 1.0
@@ -992,6 +993,8 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Pass:** the tunnel carries the UI; any statement it needed is recorded verbatim with the
   release; whether forwarding depends on the login class is recorded.
 - **Platforms:** lab vSRX on each release; one hardware platform.
+- **Withdrawn (D27, owner, 2026-12-08):** SSH-tunnel access is not used, so this test is no longer
+  a precondition for anything and is not run again. Its results below stay as the record of why.
 - **Status:** **fails** on SRX4100 25.2R1-S1.4 with a super-user account: the tunnel reported
   `channel 1: open failed: administratively prohibited`, and `set system services ssh
   tcp-forwarding` is a syntax error on that release. The SRX configuration schema (junos-es YANG
@@ -1552,7 +1555,7 @@ installer's transcript, so that installer faults cannot mix with runtime results
 - **Method:** M1, M2, M3, M4, M4U, the M5 pull options and M6 (the paste units, both with `--host` and
   offline) on a lab vSRX 24.4: the dry run's R-STATEDIR before root's one-time directory step, then
   bootstrap, dry run, install with each access mode (`tls`: the certificate, its fingerprint in the
-  browser and check C8; `tunnel` where the release allows SSH forwarding), idempotent re-run, induced
+  browser and check C8; `tunnel` is not used, D27), idempotent re-run, induced
   failure and revert, upgrade to a second pre-release, uninstall (the directory left for root); the
   touched configuration (`show configuration | display set` of those subtrees), the commit history
   and the file listings compared before and after. If the lab owner approves, M1 once on attested lab

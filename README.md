@@ -74,7 +74,7 @@ It starts with these lines (the timestamp at the start of each line left out):
 
 ```text
 WARNING jwicket.devserver FIXTURE MODE: tests/fixtures/branch; users admin, auditor accept any non-empty password
-WARNING jwicket TLS is off; listening on loopback only (127.0.0.1). Reach it through an SSH tunnel.
+WARNING jwicket TLS is off; listening on loopback only (127.0.0.1), for a browser on this machine.
 INFO jwicket listening on 127.0.0.1:8080 tls=False backend=fixture routing_instance=default version=0.1.0.dev1 payload=none
 INFO jwicket.audit {"backend": "fixture", "event": "start", "payload_sha256": null, "source": "local", "ts": "2026-11-24T16:40:48Z", "user": null, "version": "0.1.0.dev1"}
 ```
@@ -472,7 +472,7 @@ flowchart TB
     NC --> MGD
   end
   AAA["RADIUS or TACACS+"]
-  WS -->|"lab: SSH tunnel to loopback; other binds need TLS"| RE
+  WS -->|"TLS to the management address (no SSH tunnel, D27)"| RE
   RE -.->|"Junos authentication order"| AAA
 ```
 
@@ -481,7 +481,7 @@ The routing-engine half has run on one lab SRX4100 ([evidence](docs/evidence/202
 - **Who runs it:** one Python process on the routing engine, started and restarted by Junos as an extension-service application. J-Wicket's bundle ran that way on a lab SRX4100 (Q-RT-02, partial). Where fxp0 is in `mgmt_junos`, `[server] routing_instance` creates the listener there and keeps the NETCONF sessions in the default instance.
 - **Who it reads as:** each operator signs in with their Junos user name and password, and J-Wicket opens one NETCONF session per operator to the device's own loopback, as that operator, so Junos decides who they are and what they may see.
 - **What it may send:** only RPCs on a read-only allowlist; configuration is read through constant filters from the committed database, and no request value becomes CLI text.
-- **The browser path:** the browser receives JSON and assets from J-Wicket alone; in the lab it reaches J-Wicket over TLS on the management address (the SRX4100 run, and the installers' default) or, where the release allows SSH forwarding, the loopback listener through an SSH tunnel.
+- **The browser path:** the browser receives JSON and assets from J-Wicket alone; it reaches J-Wicket over TLS on the management address (the SRX4100 run, and the installers' default). SSH-tunnel access is not used ([governance D27](docs/governance.md#25-decisions-pending)).
 
 Components, trust boundaries and known gaps: [architecture](docs/architecture.md).
 

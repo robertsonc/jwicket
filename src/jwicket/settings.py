@@ -80,9 +80,8 @@ class AuthSettings:
     max_sessions_per_user: int = 2
     # Failed sign-ins per minute for one user name from one source address.
     login_failures_per_user_per_min: int = 5
-    # Failed sign-ins per minute from one source address over all user names (behind the SSH tunnel
-    # every client is 127.0.0.1, so for tunnel users this is a daemon-wide budget). Successful
-    # sign-ins and requests that never reach Junos do not count.
+    # Failed sign-ins per minute from one source address over all user names (operators behind one
+    # NAT address share it). Successful sign-ins and requests that never reach Junos do not count.
     login_failures_per_source_per_min: int = 20
     # Sign-ins the backend checks at once; more at the same moment get 429.
     login_concurrent: int = 2
@@ -395,7 +394,7 @@ def validate(settings: Settings) -> None:
     if not srv.loopback and not srv.tls_enabled:
         raise ConfigError(
             f"[server] bind = {srv.bind} is not a loopback address, so TLS is required: set tls_cert and "
-            "tls_key, or bind to 127.0.0.1 and reach J-Wicket through an SSH tunnel"
+            "tls_key (a loopback bind serves only a browser on the same machine)"
         )
     if auth.session_idle_s > auth.session_absolute_s:
         raise ConfigError("[auth] session_idle_s cannot be longer than session_absolute_s")
