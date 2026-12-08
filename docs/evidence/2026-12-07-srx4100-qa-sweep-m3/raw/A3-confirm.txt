@@ -1,0 +1,16 @@
+# commit confirmed will be rolled back in 5 minutes
+jwicket@LAB_HOSTNAME> configure exclusive 
+warning: uncommitted changes will be discarded on exit
+Entering configuration mode
+
+# commit confirmed will be rolled back in 5 minutes
+[edit]
+jwicket@LAB_HOSTNAME# commit comment "QA sweep: remove the J-Wicket 9443 lab filter and language python3 confirmed" 
+commit complete
+
+[edit]
+jwicket@LAB_HOSTNAME# exit 
+Exiting configuration mode
+
+jwicket@LAB_HOSTNAME> exit 
+

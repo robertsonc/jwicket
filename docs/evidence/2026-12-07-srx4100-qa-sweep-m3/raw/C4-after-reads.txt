@@ -1,0 +1,15 @@
+desk UTC 2026-12-08T00:18:07Z
+### J-Wicket log (start line)
+2026-12-08 00:50:30,663 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev5 payload=335c6ab81117a315
+2026-12-08 00:51:07,000 INFO jwicket.web LAB_SERVER_IP "GET /api/session HTTP/1.1" 200 -
+2026-12-08 00:51:27,457 INFO jwicket.web DESK_IP "GET / HTTP/1.1" 200 -
+### certificate fingerprint served on 9443
+sha256 Fingerprint=95:94:63:78:69:74:4F:42:EA:D7:CB:7D:7C:D3:86:14:3B:51:ED:02:DB:7A:45:A6:98:6B:38:0E:43:0D:ED:B0
+subject=CN=LAB_MGMT_IP
+notBefore=Dec  8 00:11:47 2026 GMT
+notAfter=Mar  8 00:16:47 2027 GMT
+### GET / and /api/session, pinned to the served cert
+GET / 200 0
+{"authenticated":false,"credential":"password","backend":"netconf","fixture":false,"version":"0.1.0.dev5","build":"335c6ab81117a315"}
+
+GET /api/session 200

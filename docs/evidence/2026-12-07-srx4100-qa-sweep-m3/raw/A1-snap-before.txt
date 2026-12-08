@@ -1,0 +1,106 @@
+desk UTC 2026-12-08T00:02:05Z
+### show system commit | no-more
+0   2026-12-07 18:13:50 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime confirmed
+1   2026-12-07 18:13:00 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+2   2026-12-07 17:38:43 CST by root via other
+3   2026-12-07 17:33:18 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+4   2026-12-07 16:31:36 CST by root via other
+5   2026-12-07 16:26:15 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+6   2026-12-07 16:26:10 CST by jwicket via netconf
+### show configuration | display set | match "jwicket|JWICKET|scripts language" | no-more
+set system scripts language python3
+set system login class CLASS_RW permissions configure
+set system login class CLASS_RW permissions security-control
+set system login class CLASS_RW permissions view
+set system login class CLASS_RW permissions view-configuration
+set system login user jwicket uid 2014
+set system login user jwicket class super-user
+set system login user jwicket authentication ssh-ed25519 "<redacted>"
+set system login user ACCOUNT_RO uid 2019
+set system login user ACCOUNT_RO class read-only
+set system login user ACCOUNT_RO authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_ROOT uid 2020
+set system login user ACCOUNT_ROOT class super-user
+set system login user ACCOUNT_ROOT authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_RW uid 2021
+set system login user ACCOUNT_RW class CLASS_RW
+set system login user ACCOUNT_RW authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_RW2 class CLASS_RW
+set system extensions extension-service application file jwicket.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+set system extensions extension-service application file jwicket.py daemonize
+set system extensions extension-service application file jwicket.py respawn-on-normal-exit
+set system extensions extension-service application file jwicket.py username jwicket
+set system extensions extension-service application file jwicket_probe.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+set system extensions extension-service application file jwicket_probe.py username jwicket
+set system extensions extension-service application file jwicket_selftest.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+set system extensions extension-service application file jwicket_selftest.py username jwicket
+set interfaces fxp0 unit 0 family inet filter input JWICKET-9443-LAB
+set firewall family inet filter JWICKET-9443-LAB term allow-lab from source-address LAB_MGMT_NET
+set firewall family inet filter JWICKET-9443-LAB term allow-lab from destination-address LAB_MGMT_IP/32
+set firewall family inet filter JWICKET-9443-LAB term allow-lab from protocol tcp
+set firewall family inet filter JWICKET-9443-LAB term allow-lab from destination-port 9443
+set firewall family inet filter JWICKET-9443-LAB term allow-lab then count JWICKET-ALLOW
+set firewall family inet filter JWICKET-9443-LAB term allow-lab then accept
+set firewall family inet filter JWICKET-9443-LAB term deny-other from destination-address LAB_MGMT_IP/32
+set firewall family inet filter JWICKET-9443-LAB term deny-other from protocol tcp
+set firewall family inet filter JWICKET-9443-LAB term deny-other from destination-port 9443
+set firewall family inet filter JWICKET-9443-LAB term deny-other then count JWICKET-DENY
+set firewall family inet filter JWICKET-9443-LAB term deny-other then discard
+set firewall family inet filter JWICKET-9443-LAB term pass-other then accept
+### show configuration system services | display set | match "netconf|extension-service" | no-more
+set system services netconf ssh rate-limit 32
+set system services netconf rfc-compliant
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net services netconf
+### file list detail /var/db/scripts/jet/
+
+/var/db/scripts/jet/:
+total blocks: 16536
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  18:12 jwicket.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  16:26 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  16:26 jwicket_selftest.py
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 7
+### file list detail /var/db/jwicket/
+
+/var/db/jwicket/:
+total blocks: 88
+-rw-------  1 jwicket wheel      3926 Dec 7  18:13 audit.jsonl
+-rw-------  1 jwicket wheel      2475 Dec 7  18:13 install-receipt.json
+-rw-------  1 jwicket wheel       545 Dec 7  14:02 jwicket.ini
+-rw-------  1 jwicket wheel      7271 Dec 7  18:31 jwicket.log
+-rw-------  1 jwicket wheel       303 Dec 7  16:26 probe-result.json
+-rw-------  1 jwicket wheel      1747 Dec 7  16:26 selftest-result.json
+-rw-r--r--  1 jwicket wheel      1078 Dec 7  14:02 tls.crt
+-rw-------  1 jwicket wheel      1708 Dec 7  14:02 tls.key
+total files: 8
+### file list detail /var/home/jwicket/
+
+/var/home/jwicket/:
+total blocks: 24
+drwx------  2 jwicket 20         512 Dec 7  14:30 .ssh/
+total files: 0
+### show extension-service status all
+Extension service application details:
+Name : jwicket
+Process-id: 26848
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+### show system alarms
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 18:14:07 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 18:14:07 CST  Minor  License for feature IDP-SIG(29) is about to expire
+### show system connections | match 7804
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0
+### https 9443
+200 0.052081s

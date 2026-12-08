@@ -1,0 +1,75 @@
+jwicket@LAB_HOSTNAME> show system commit | no-more | match "^0 " 
+0   2026-12-07 18:37:03 CST by jwicket via netconf
+
+jwicket@LAB_HOSTNAME> configure private 
+warning: uncommitted changes will be discarded on exit
+Entering configuration mode
+
+[edit]
+jwicket@LAB_HOSTNAME# delete interfaces fxp0 unit 0 family inet filter input JWICKET-9443-LAB 
+
+[edit]
+jwicket@LAB_HOSTNAME# delete firewall family inet filter JWICKET-9443-LAB 
+
+[edit]
+jwicket@LAB_HOSTNAME# delete system scripts language python3 
+
+[edit]
+jwicket@LAB_HOSTNAME# show | compare | no-more 
+[edit system]
+-   scripts {
+-       language python3;
+-   }
+[edit interfaces fxp0 unit 0 family inet]
+-       filter {
+-           input JWICKET-9443-LAB;
+-       }
+[edit]
+-  firewall {
+-      family inet {
+-          filter JWICKET-9443-LAB {
+-              term allow-lab {
+-                  from {
+-                      source-address {
+-                          LAB_MGMT_NET;
+-                      }
+-                      destination-address {
+-                          LAB_MGMT_IP/32;
+-                      }
+-                      protocol tcp;
+-                      destination-port 9443;
+-                  }
+-                  then {
+-                      count JWICKET-ALLOW;
+-                      accept;
+-                  }
+-              }
+-              term deny-other {
+-                  from {
+-                      destination-address {
+-                          LAB_MGMT_IP/32;
+-                      }
+-                      protocol tcp;
+-                      destination-port 9443;
+-                  }
+-                  then {
+-                      count JWICKET-DENY;
+-                      discard;
+-                  }
+-              }
+-              term pass-other {
+-                  then accept;
+-              }
+-          }
+-      }
+-  }
+
+[edit]
+jwicket@LAB_HOSTNAME# rollback 0 
+
+[edit]
+jwicket@LAB_HOSTNAME# exit 
+Exiting configuration mode
+
+jwicket@LAB_HOSTNAME> exit 
+

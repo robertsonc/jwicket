@@ -1,0 +1,13 @@
+5a6
+> set system scripts language python3
+71c72,79
+< set system extensions extension-service application
+---
+> set system extensions extension-service application file jwicket.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+> set system extensions extension-service application file jwicket.py daemonize
+> set system extensions extension-service application file jwicket.py respawn-on-normal-exit
+> set system extensions extension-service application file jwicket.py username jwicket
+> set system extensions extension-service application file jwicket_probe.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+> set system extensions extension-service application file jwicket_probe.py username jwicket
+> set system extensions extension-service application file jwicket_selftest.py checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558
+> set system extensions extension-service application file jwicket_selftest.py username jwicket

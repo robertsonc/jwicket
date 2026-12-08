@@ -1,0 +1,68 @@
+desk UTC 2026-12-08T00:04:53Z
+### show system commit | no-more
+0   2026-12-07 18:37:52 CST by jwicket via cli
+    QA sweep: remove the J-Wicket 9443 lab filter and language python3 confirmed
+1   2026-12-07 18:37:42 CST by jwicket via cli commit confirmed, rollback in 5mins
+    QA sweep: remove the J-Wicket 9443 lab filter and language python3
+2   2026-12-07 18:37:03 CST by jwicket via netconf
+    jwicket uninstall confirmed
+3   2026-12-07 18:37:01 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket uninstall lab-install
+4   2026-12-07 18:13:50 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime confirmed
+5   2026-12-07 18:13:00 CST by jwicket via netconf commit confirmed, rollback in 5mins
+### show configuration | display set | match "jwicket|JWICKET|scripts language" | no-more
+set system login class CLASS_RW permissions configure
+set system login class CLASS_RW permissions security-control
+set system login class CLASS_RW permissions view
+set system login class CLASS_RW permissions view-configuration
+set system login user jwicket uid 2014
+set system login user jwicket class super-user
+set system login user jwicket authentication ssh-ed25519 "<redacted>"
+set system login user ACCOUNT_RO uid 2019
+set system login user ACCOUNT_RO class read-only
+set system login user ACCOUNT_RO authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_ROOT uid 2020
+set system login user ACCOUNT_ROOT class super-user
+set system login user ACCOUNT_ROOT authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_RW uid 2021
+set system login user ACCOUNT_RW class CLASS_RW
+set system login user ACCOUNT_RW authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_RW2 class CLASS_RW
+### show configuration system services | display set | match "netconf|extension-service" | no-more
+set system services netconf ssh rate-limit 32
+set system services netconf rfc-compliant
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net services netconf
+### file list detail /var/db/scripts/jet/
+
+/var/db/scripts/jet/:
+total blocks: 24
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 4
+### file list detail /var/db/jwicket/
+
+/var/db/jwicket/:
+total blocks: 16
+total files: 0
+### file list detail /var/home/jwicket/
+
+/var/home/jwicket/:
+total blocks: 24
+drwx------  2 jwicket 20         512 Dec 7  14:30 .ssh/
+total files: 0
+### show extension-service status all
+### show system alarms
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 18:38:07 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 18:38:07 CST  Minor  License for feature IDP-SIG(29) is about to expire
+### show system connections | match 7804
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0
+### https 9443
+000 0.009995s
