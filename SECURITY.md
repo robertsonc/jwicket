@@ -43,8 +43,8 @@ not here. If a J-Wicket finding depends on a Junos behaviour, say so in the repo
 No production release has been made. Fixes land on the default branch. Support and
 signed-package positions are decided at gates G4 and G5 ([governance.md](docs/governance.md)).
 Until then J-Wicket runs only on lab devices: by the lab procedure in
-[docs/deploy-lab.md](docs/deploy-lab.md) (a disposable vSRX or owner-approved lab hardware; a loopback bind behind
-an SSH tunnel where the release allows forwarding, or TLS on fxp0 as on the lab SRX4100),
+[docs/deploy-lab.md](docs/deploy-lab.md) (a disposable vSRX or owner-approved lab hardware, with TLS on the
+management address as on the lab SRX4100; SSH-tunnel access is not used, governance D27),
 or by the lab-gated installers of [docs/install.md](docs/install.md), which have not run on any
 device and whose design is [Spec 006](docs/specs/006-installation.md).
 
@@ -115,9 +115,9 @@ report that only restates one is not needed.
    cookie was `__Host-` prefixed and `Secure`, HSTS was sent, and a key at mode 0644 refused the
    start ([evidence](docs/evidence/2026-11-24-srx4100-lab/README.md)). How a trusted certificate
    gets onto a device is undecided, and compression and handshake time were not checked (Q-TLS-01,
-   met except a provisioning path). `Secure` cookies and HSTS apply only under TLS. Without TLS the only access path is
-   a loopback bind reached through an SSH tunnel, and on Junos 25.2 the SSH service refused to
-   forward (Q-NET-03). So the installers default to `--access tls` (the owner's decision of
+   met except a provisioning path). `Secure` cookies and HSTS apply only under TLS. The SSH tunnel
+   to a loopback bind, the only path without TLS, was refused on Junos 25.2 (Q-NET-03) and is not
+   used (the owner's decision of 2026-12-08, governance D27). So the installers default to `--access tls` (the owner's decision of
    2026-11-25, [ADR 0011](docs/adr/0011-owner-decisions-lab-gated-install.md)): a new HTTPS listener
    on the management address, with a self-signed certificate the operator checks by its SHA-256
    fingerprint. That opens J-Wicket's sign-in page to anything that reaches that address; the
@@ -164,9 +164,9 @@ report that only restates one is not needed.
    session cookie, because cookies are not isolated by port (RFC 6265, section 8.5). The sign-in
    limits still allow two deliberate lockouts: anyone who fails a named account's sign-in 5 times a
    minute from the same address blocks that account from that address, as Junos retry options can
-   (Q-AUTH-04); and behind the SSH tunnel every client is `127.0.0.1`, so 20 failed sign-ins a
-   minute under any user names delay every tunnel user's sign-in for up to a minute. Each of those
-   failures reached Junos, which logs it and applies its own retry options.
+   (Q-AUTH-04); and operators who share one source address (behind one NAT, say) share its
+   budget, so 20 failed sign-ins a minute from it under any user names delay all their sign-ins
+   for up to a minute. Each of those failures reached Junos, which logs it and applies its own retry options.
 9. **The audit trail is local, and by default not a file of its own.** With `[log] audit_file`
    unset (the default) audit records go to the diagnostic log, which with `[log] file` unset (also
    the default) goes only to standard error; where a daemonized JET app's standard error goes is
@@ -185,7 +185,7 @@ report that only restates one is not needed.
     client presenting the cookie of a session that ended, it (and every 401) also says why and when
     that session ended; nothing else about it. With the installers' default `--access tls` (the
     owner's decision of 2026-11-25, ADR 0011) it is reachable by anything that reaches the
-    management address, not only through a tunnel, and check C8 reads it there.
+    management address, and check C8 reads it there.
 11. **The installers are new surface, and the gate is an attestation.** Typing the host name proves
     intent, not that the box is a lab device: the model check and the production signs cannot detect
     a production cloud vSRX. With `--lab-hardware` a physical SRX passes the model check once the

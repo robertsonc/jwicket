@@ -31,13 +31,12 @@ BASE_HEADERS: Tuple[Tuple[str, str], ...] = (
 )
 HSTS = ("Strict-Transport-Security", "max-age=31536000")
 
-# Cookies are not isolated by port (RFC 6265 section 8.5): every J-Wicket reached through its own SSH
-# tunnel on one workstation is "127.0.0.1" to the browser, and every daemon listens on 8443 by
-# default, so a fixed name would let signing in to one device overwrite another device's session
-# cookie. Each daemon therefore names its cookie with a random suffix chosen at start-up. Sessions
-# live in memory and end with the process, so a new name at each start loses nothing. This does
-# not keep the cookie from other services on the same host (another port, the same 127.0.0.1): a
-# naming rule cannot, so the plain-HTTP tunnel is for lab use (docs/deploy-lab.md).
+# Cookies are not isolated by port (RFC 6265 section 8.5): two J-Wicket daemons the browser reaches
+# under one host name (two development servers on 127.0.0.1, say) share cookies, so a fixed name
+# would let signing in to one overwrite the other's session cookie. Each daemon therefore names its
+# cookie with a random suffix chosen at start-up. Sessions live in memory and end with the process,
+# so a new name at each start loses nothing. This does not keep the cookie from other services on
+# the same host name (another port): a naming rule cannot (architecture, gap 8).
 INSTANCE_ID = secrets.token_hex(4)
 COOKIE_TLS = f"__Host-jwicket-{INSTANCE_ID}"
 COOKIE_PLAIN = f"jwicket-{INSTANCE_ID}"
