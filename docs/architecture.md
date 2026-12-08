@@ -776,7 +776,13 @@ Where Feature Explorer 8049 does not cover the model or mode (event or stream-ev
 and other unlisted models) the source carries a `note` that reads may fail. Before Junos 23.1R1
 ("Command introduced in Junos OS Release 23.1R1" for `show security log report in-detail`,
 **verified**, [cmd-detail]) it has `supported: false` and a note, and a report read answers
-`unsupported` without an RPC. Stream destinations are listed by host, RADIUS server or local file
+`unsupported` without an RPC. A populated report reply is one `entry` whose text holds one RFC 5424
+structured-syslog line per record (no SD-ID, `session-id`), indented and separated by newlines; with
+no records the `entry` is empty (**verified** on SRX4100 25.2R1-S1.4, recorded 2026-12-08).
+[`logs.report_lines`](../src/jwicket/junos/logs.py) reads every entry's text as stripped lines and
+drops blanks; an `entry` made of child elements, a layout no device has shown, is read as one
+`key="value"` line (synthetic fixtures only). Other releases and platforms are unverified (Q-REL-01).
+Stream destinations are listed by host, RADIUS server or local file
 so the operator sees where logs went. A local stream file is named ("written to local stream
 file(s) X on this device (J-Wicket cannot read stream files yet)") but not read. Log lines are
 returned raw, without control characters; tokenising and highlighting happen in the browser, keeping CPU work off small

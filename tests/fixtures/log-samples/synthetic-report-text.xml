@@ -1,0 +1,16 @@
+<!-- SYNTHETIC: written by hand for J-Wicket's tests on 2026-12-08, not read from a device. It shows one
+     possible layout of a populated on-box report reply: each entry holding one text line, in the form
+     of the documentation's report self-test lines. The real layout is unknown until Q-REL-01 reads a
+     device with records. Addresses are documentation ranges (RFC 5737). -->
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+<security-log-report-in-detail xmlns="http://xml.juniper.net/junos/25.2R0/junos-rtlogd">
+<entry>
+&lt;14&gt;1 2026-12-08T09:00:01 lab-srx RT_FLOW - RT_FLOW_SESSION_CREATE [source-address="192.0.2.10" source-port="50123" destination-address="198.51.100.20" destination-port="443" service-name="junos-https" protocol-id="6" policy-name="trust-to-untrust" source-zone-name="trust" destination-zone-name="untrust" session-id-32="4100001"]
+</entry>
+<entry>
+</entry>
+<entry>
+&lt;14&gt;1 2026-12-08T09:00:05 lab-srx RT_FLOW - RT_FLOW_SESSION_CLOSE [reason="TCP FIN" source-address="192.0.2.10" source-port="50123" destination-address="198.51.100.20" destination-port="443" protocol-id="6" policy-name="trust-to-untrust" source-zone-name="trust" destination-zone-name="untrust" session-id="4100001" packets-from-client="12" bytes-from-client="1840" packets-from-server="10" bytes-from-server="9211" elapsed-time="4"]
+</entry>
+</security-log-report-in-detail>
+</rpc-reply>
