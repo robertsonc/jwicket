@@ -22,9 +22,13 @@ evidence PR](https://github.com/robertsonc/jwicket/pull/71) records the stock un
 | Restricted browser session | The read-only operator signed in and read routing-engine health. The configuration view showed denial. Sign-out cleared the session and reuse of the protected endpoint returned 401. |
 | Recovery | JET respawned the daemon after a scoped SIGTERM. The restricted browser checks passed again. Restart to completed browser round trip was 10 seconds, not a downtime measurement. |
 | Stock uninstall | Confirmed removal of the service; C13 found no daemon on two reads 10 seconds apart. The listener and application files were gone. The original configuration still differed by the Python language setting and the empty application hierarchy. |
-| Narrow rollback control | Deleting only the empty application left an empty parent. The verification failed and the commit was not confirmed. |
+| Narrow rollback control | Deleting only the empty application left an empty parent. The verification failed, the commit was not confirmed, and Junos restored the prior post-uninstall state on timeout. |
+| Documented rollback | After expiry, the exclusive candidate deleted the Python language setting and the empty installer-created extensions hierarchy, which was absent from the pre-install revision. The full configuration snapshot matched before confirmation, the listener stayed closed, and the app files stayed absent. A native Junos comparison against the original pre-install revision found no changes after confirmation. |
 
 The [redacted browser observations](operator.jsonl) include both sign-ins and sign-outs.
+The [restoration result](restoration.json) records both the snapshot and native Junos checks.
+This demonstrates baseline restoration **with the separate rollback**, not uninstall alone.
+The project owner's Alpha Exit decision, named testers, and release-note link remain separate.
 
 The [documented procedure](../../install.md#verify-and-restore-a-disposable-lab-baseline)
 treats full restoration as a separate check and never reloads the whole snapshot or deletes an

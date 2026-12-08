@@ -1,0 +1,14 @@
+{
+  "app_files_absent": true,
+  "baseline_exact": true,
+  "commit_confirmed_after_independent_checks": true,
+  "config_sha256_match": true,
+  "listener_closed": true,
+  "residual_paths_removed": [
+    "system extensions extension-service application",
+    "system scripts language python3"
+  ],
+  "stock_uninstall_alone_restored_baseline": false,
+  "native_junos_compare_differences_after_confirmation": 0,
+  "narrow_trial_timed_out": true
+}
