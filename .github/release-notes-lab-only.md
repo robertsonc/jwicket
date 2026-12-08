@@ -4,37 +4,33 @@
 
 > Only the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
 
-The line above is the installers' own status text, which every installer prints first. Until this release it said that the installer had not run on any device. The owner had it reworded to match the runs below ([governance D26](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/governance.md#25-decisions-pending)). Those runs are owner-verified only ([ADR 0017](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/adr/0017-sole-maintainer-interim.md)), never certified, and Q-INST-06 is not certified. All of them were on one lab SRX4100 (Junos 25.2R1-S1.4, Python 3.7.10):
+The line above is the installers' own status text, which every installer prints first. In `v0.1.0.dev5` it named only the workstation installer (M1); it now names its container (M3) too, after the QA sweep below ([governance D26](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/governance.md#25-decisions-pending)). Every run listed here is owner-verified only ([ADR 0017](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/adr/0017-sole-maintainer-interim.md)), never certified, and Q-INST-06 is not certified. All of them were on one lab SRX4100 (Junos 25.2R1-S1.4, Python 3.7.10):
 
 - J-Wicket, installed by hand, in November ([evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-11-24-srx4100-lab/README.md)).
 - The workstation installer (M1), installing `v0.1.0.dev4`:
   - an install and an uninstall on 6 December ([evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md));
   - a re-run, an induced failure and its revert, an uninstall and a reinstall on 7 December ([evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)).
+- The upgrade from `v0.1.0.dev4` to `v0.1.0.dev5` on 7 December ([evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). The released dev5 installer failed safely at check C4: the commit that changes `jwicket.py`'s checksum does not restart J-Wicket on this device, so no new start line came. A second run, with a first fix, also failed safely at C4. A third run, from source with both upgrade fixes listed below, passed. This release is the first to ship those fixes: **the dev5 installer cannot upgrade a running J-Wicket on this device.**
+- A QA sweep, also on 7 December ([evidence](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)). The released dev5 M1 uninstaller removed J-Wicket. Then the container (M3), built on a lab server from the attested dev5 wheel, installed dev5 afresh from there. That image ran only with `-e USER=app` added to its `docker run`, a fault this release fixes.
 
-  Those runs used installers built with the status-read fixes listed below, which this release is the first to ship.
-
-There is no recorded run of any other method (M2 to M6), or of any release on a vSRX. [`docs/install.md`](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/install.md) labels each fact it relies on verified (by Juniper's documentation or by a lab run), inferred or unknown.
+There is no recorded run of any other method (M2, M4 to M6), or of any release on a vSRX. [`docs/install.md`](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/install.md) labels each fact it relies on verified (by Juniper's documentation or by a lab run), inferred or unknown.
 
 - Version: `@@VERSION@@`
 - Source commit: `@@COMMIT@@`
 - Built by `.github/workflows/release.yml` at that commit, and rebuilt byte for byte on Python 3.7 (the SRX's), 3.9 and 3.13 before publication.
 
-## What changed since v0.1.0.dev4
+## What changed since v0.1.0.dev5
 
-**The daemon (`jwicket.py`):**
-
-- **Session lists:** J-Wicket lists sessions only when at most 500 match the request; above that it returns the count and asks for a narrower filter. Before, the limit was 5,000. The change followed load tests on the lab SRX4100 (owner decisions D24 and D25).
-- **`pressure.py`:** a CPU sampler for read back-off ([ADR 0016](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/adr/0016-reads-back-off-under-routing-engine-load.md)). It is in the bundle, but nothing imports it yet, so it never runs.
+**The daemon (`jwicket.py`):** no change. The bundle is built from the same `src/` as dev5; only its version, `0.1.0.dev6`, and its source commit differ, so its SHA-256 differs too.
 
 **The installers (the wheel and the op script):**
 
-- **Status reads:** Junos 25.2R1-S1.4 rejected the native JET status RPC. That made the published dev4 installer leave its runtime stage unconfirmed, and Junos rolled it back. The installers now fall back to the fixed command `show extension-service status jwicket.py`, with a 60 s timeout.
-- **Uninstall check C13** fails closed. It deletes files only when two status reads 10 s apart both say J-Wicket is not running.
-- **Check C4** ends at once, quoting the file, when J-Wicket writes a new `startup-refused.txt`, instead of waiting 90 s. This has not yet run on a device.
-- **Sign-in accounts:** after an install with the `netconf` backend, the summary prints example Junos statements for three sign-in accounts: read-only, a security class and super-user. The installer applies none of them.
-- **`jwicket-install guide`** (new): an interactive setup, preview and optional install on a lab device. It never logs in as root or asks for the root password.
-- **Windows:** `jwicket-install` refuses to run on native Windows, and points to WSL2.
-- **Status line:** the line every installer prints first is reworded, as above.
+- **Upgrades restart J-Wicket.** On the lab SRX4100 a commit that changes only the app's checksum leaves the old process running (verified, the upgrade record above). An upgrade now reads J-Wicket's process id before it changes anything, and refuses, with nothing changed, when it cannot. After the runtime stage's commit, if no new process id appears within 10 s, it sends one restart, the same as `request extension-service restart-daemonize-app` (verified on that device), and C4 then waits for the new start line. When such a stage fails and Junos has rolled it back, the previous build is restarted the same way. The restart is the installers' one new write, added under [ADR 0017 amendment 1](https://github.com/@@REPO@@/blob/@@COMMIT@@/docs/adr/0017-sole-maintainer-interim.md#amendment-1-installer-write-rpcs-2026-12-07). M1 ran it in the upgrade's third run; the op-script installer (M4) does the same, but has not run on a device.
+- **Uninstall checks `--evidence-dir` early.** The dry run, and `--apply` before it asks for the host name, now check that the directory exists and can be written, and stop with exit 2 if not. Before, `--apply` found out only after the host name and `lab only` had been typed (QA sweep, finding 1).
+- **Uninstall names what it keeps.** `Stays:` lines print the statement, for example `Stays: 'set system scripts language python3' (S1): present before install (workstation record)`, not only its key (QA sweep, finding 6).
+- **Status line:** the line every installer prints first now names M3, as above.
+
+**The container (M3, built from this tag's `deploy/container`):** the image sets `USER` and `LOGNAME`. The guide runs it with `--user "$(id -u):$(id -g)"`, a uid the image does not know; without a user name, paramiko's SSH-configuration lookup raised `KeyError` and every device command failed (QA sweep, finding 2). CI now runs the image as an unknown uid. A dry run with the guide's unmodified `docker run`, from an image built at the fix's commit, read the lab SRX4100 and exited 0; that check is not yet in a record.
 
 ## Assets
 
