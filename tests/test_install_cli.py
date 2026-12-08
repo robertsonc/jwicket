@@ -529,7 +529,7 @@ class CredentialTests(CliBase):
         """D27: --backend lab-token and --access tunnel are refused with their reason, and nothing is read
         from or written to the device (installs are reached over TLS only, so no shared token exists)."""
         for extra, reason in (
-            (("--backend", "lab-token"), plan.LAB_TOKEN_WITHDRAWN),
+            (("--backend", "lab-token"), plan.LAB_BACKEND_WITHDRAWN),
             (("--access", "tunnel"), plan.ACCESS_TUNNEL_WITHDRAWN),
         ):
             with self.subTest(extra=extra):

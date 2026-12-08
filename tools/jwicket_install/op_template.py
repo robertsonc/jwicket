@@ -49,10 +49,11 @@ One run, in the order of spec 6.5 and 9.2:
    with ``get-sha256-checksum-information`` against the SHA-256 embedded in this file. A fixed name in a
    shared temporary directory is never used.
 5. Access (revision R2): ``tls``, the only mode since the owner withdrew ``tunnel`` on 2026-12-08
-   (governance D27). The daemon listens with TLS on the device address the operator types, port 9443, in ``mgmt_junos`` when
-   ``system management-instance`` is set (the plan's ``[server] routing_instance``). This script does not
-   make the key pair: whether an op script may run ``openssl`` under veriexec is unknown, and the key must
-   never leave the device. The operator makes ``tls.key`` (0600) and ``tls.crt`` in ``/var/db/jwicket``
+   (governance D27). The daemon listens with TLS on the device address the operator types, port 9443,
+   in ``mgmt_junos`` when ``system management-instance`` is set (the plan's ``[server]
+   routing_instance``). This script does not make the key pair: whether an op script may run
+   ``openssl`` under veriexec is unknown, and the key must never leave the device. The operator makes
+   ``tls.key`` (0600) and ``tls.crt`` in ``/var/db/jwicket``
    once, in the shell as the daemon account, with ``plan.shell_tls_lines`` (deploy-lab's TLS unit,
    verified on SRX4100 25.2R1-S1.4); until both are there, owned by the account, the run is refused before
    any write and prints that unit. The script reads only the certificate, prints its SHA-256 fingerprint
@@ -1024,7 +1025,10 @@ class OpExecutor:
         receipt = prior.device_receipt
         access = plan.DEFAULT_ACCESS
         if receipt is not None and receipt.access == "tunnel":
-            self.say("The previous install used --access tunnel, withdrawn by the owner (governance D27); this run moves it to TLS.")
+            self.say(
+                "The previous install used --access tunnel, withdrawn by the owner (governance D27); "
+                "this run moves it to TLS."
+            )
         known = receipt.listen_address if receipt is not None and receipt.access == "tls" else None
         typed = self.console.ask(listen_prompt(known))
         address = (typed or "").strip() or known
@@ -1941,9 +1945,10 @@ class OpExecutor:
         return Result(cid, health.FAIL, f"check {cid} is not known to this executor")
 
     def _c8(self, check: plan.Check) -> Result:
-        """C8 on the box (revision R3): in mgmt_junos, not available (this script stays in the default instance); --access tls in the default
-        instance, a pinned HTTPS GET /api/session to the listen address, where a connection that cannot be
-        made is not available (whether an op script may open it is unknown, Q-INST-05)."""
+        """C8 on the box (revision R3): in mgmt_junos, not available (this script stays in the default
+        instance); --access tls in the default instance, a pinned HTTPS GET /api/session to the listen
+        address, where a connection that cannot be made is not available (whether an op script may
+        open it is unknown, Q-INST-05)."""
         expect = check.expect
         if check.target == "not-available" or expect.get("access") != "tls":
             return health.not_available("C8", expect.get("reason") or plan.TUNNEL_WITHDRAWN)

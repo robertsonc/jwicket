@@ -48,7 +48,7 @@ Juniper does not support ([start shell][start-shell], **verified**: "Juniper Net
 support for operations in the shell"): copy the bundle three times with `scp -O`; create
 `/var/db/jwicket` (as root: the account cannot, **verified on SRX4100**); upload `jwicket.ini`;
 commit the diagnostic entries and run the self-test and probe; enable NETCONF; commit the daemon and
-check its log before confirming; open the tunnel (refused on SRX4100, so TLS on fxp0); later remove
+check its log before confirming; open the tunnel (refused on SRX4100, so TLS on fxp0; the tunnel was withdrawn, D27); later remove
 everything, leaving out what step 0 showed was there. What goes wrong: a missed `chmod` or owner
 stops the daemon; a forgotten confirm silently rolls back; a `commit` or even a
 `commit check` confirms a pending confirmed commit (**verified**, 8.5), and so, typed while
@@ -149,11 +149,11 @@ workflow and the repository settings it relies on (section 11).
 | --- | --- |
 | A production SRX | Not before G5 ([governance](../governance.md#3-gates-g0-to-g5)). The lab gate is an attestation, not a detector |
 | Physical SRX without the lab-hardware attestation | R-MODEL (8.2); governance D12's hardware procedure is not written |
-| A listener on a revenue interface, zone or filter changes, `junos/zone-access.set`, a CA-issued certificate | Q-NET-01, Q-TLS-01. The installers listen on loopback (`--access tunnel`) or with TLS on the address the operator names (`--access tls`, by default `--host`), meant to be the management address; the installer does not check that it is (SPEC-04: reading the address's interface needs a new read, a lead or owner decision), so `TLS_POSTURE_WARNING` says so and the plan prints the address before the gate. Never off loopback without TLS (7.5) |
+| A listener on a revenue interface, zone or filter changes, `junos/zone-access.set`, a CA-issued certificate | Q-NET-01, Q-TLS-01. The installers listen with TLS on the address the operator names (`--access tls`, the only mode since governance D27 withdrew `--access tunnel`; by default `--host`), meant to be the management address; the installer does not check that it is (SPEC-04: reading the address's interface needs a new read, a lead or owner decision), so `TLS_POSTURE_WARNING` says so and the plan prints the address before the gate. Never off loopback without TLS (7.5) |
 | Moving the settings path out of `/var/db` | The owner kept the path (2026-11-25, open question 28, decided): root makes the directory once, and the installers print and check that step (9.3) |
 | Touching J-Web (`system services web-management`) | Binding non-goal; its port is read only to avoid a collision (R-PORT) |
 | Login accounts or classes, root authentication, host name | They need `system login`, which holds password hashes and is never read or written; the lab owner creates accounts by hand (6.9) |
-| SSH TCP forwarding configuration | Q-NET-03; refused on SRX4100 25.2R1-S1.4, so `--access tunnel` warns (7.5) |
+| SSH TCP forwarding configuration | Q-NET-03 withdrawn with `--access tunnel` (governance D27); refused on SRX4100 25.2R1-S1.4 |
 | Chassis cluster, MNHA, dual routing engines | Refused until Q-HA-01 and Q-HA-03 (8.11) |
 | Any write by the daemon | It stays read-only; installer writes are lab-procedure writes made by an operator's tool ([Spec 002](002-change-protocol.md) owns product writes at G4) |
 
@@ -202,7 +202,7 @@ A change that breaks one is a change to the safety contract and needs the securi
 | INV-07 | A bundle or op script is accepted for `--apply` only with one provenance source independent of the release page (8.9), or `--trust-release-page-only`, which stamps the receipt "not evidence" | SC-13; AC-006-24 |
 | INV-08 | Credentials, and the TLS private key, never appear in argv, logs, receipt, journal, plan JSON or rendered files, and the key never on the workstation's disk; device secrets are never read (select-only filters; parsed state keeps no URL, secret or hash text) | SC-11; AC-006-22 |
 | INV-09 | Every SSH connection (NETCONF, SCP, veriexec read) verifies the host key against the same trusted entry; two ports must present the same key; C8 trusts only a certificate this installer made and recorded for this device (this run's, or the kept pair named in the workstation record for the same address, 7.5), by SHA-256 fingerprint | SC-12; AC-006-23 |
-| INV-10 | J-Wicket listens on `127.0.0.1` without TLS (`--access tunnel`), or with TLS on one operator-named unicast IPv4 address of the device (`--access tls`; R-BIND refuses an IPv6 one), which the installer does not check is the management address (review finding SPEC-04: by default `--host`; the posture warning says so and the plan prints the address before the gate); never off loopback without TLS, never `0.0.0.0`; no zone or filter changes | SC-20; AC-006-08 |
+| INV-10 | J-Wicket listens with TLS on one operator-named unicast IPv4 address of the device (`--access tls`; R-BIND refuses an IPv6 one), which the installer does not check is the management address (review finding SPEC-04: by default `--host`; the posture warning says so and the plan prints the address before the gate); never off loopback without TLS, never `0.0.0.0`; no zone or filter changes | SC-20; AC-006-08 |
 | INV-11 | Ownership of shared statements comes from Junos's history and the workstation record; the device receipt is advisory, because the daemon's account can write it | SC-15; AC-006-05 |
 | INV-12 | Device text never becomes a template, path, command or configuration line; rendered values are validated tokens and constants | SC-19; AC-006-06, AC-006-31 |
 
@@ -233,7 +233,7 @@ Ranked by how seamless each is for one SE on one lab vSRX; built methods first w
 | M22 | Lab golden image | A few steps | Boot the image | No: documented |
 | M21 | Dev container or Codespaces | A few steps | Open it, then M1 | No: documented |
 | M16 | Configuration-driven pull (`source`, `set refresh`) | After the file exists | — | No: documented |
-| M6 | CLI paste units (`jwicket-install render --method cli`) | Manual | 20 units with `tls` (16 on the device), 19 with `tunnel` (15 on the device), each checked by eye | **Yes** (renderer) |
+| M6 | CLI paste units (`jwicket-install render --method cli`) | Manual | 20 units (16 on the device), each checked by eye | **Yes** (renderer) |
 | M23 | J-Web CLI terminal for M6's units | Manual | As M6 | No: documented |
 | M8 | Lab platforms (containerlab, ISO or cloud-init, vLabs, EVE-NG, console) | Manual | Provision, then M1 | **Partly**: containerlab topology |
 | M7 | Manual shell procedure (deploy-lab) | Manual | 9 steps | Exists; partly verified (spike, SRX4100) |
@@ -278,11 +278,9 @@ floor is the pinned PyEZ's: `junos-eznc` 2.8.3 declares `Requires-Python >=3.8` 
      bootstrap rolls back by itself.
   4. With `--access tls` (the default) the summary prints `https://<listen address>:<port>/` and the
      certificate's SHA-256 fingerprint for the browser. `jwicket-install open --host <device> --user <u>`
-     forwards nothing (R3): with `tls` it prints that URL and fingerprint and runs C8; with
-     `--access tunnel` it prints the line to run by hand,
-     `ssh -L 127.0.0.1:8443:127.0.0.1:8443 <u>@<device>`, the explicit bind keeping it off the LAN
-     ([ssh1], **verified**: "By default, the local port is bound in accordance with the GatewayPorts
-     setting."). 25.2R1-S1.4 refuses the forward (2.3).
+     forwards nothing (R3): it prints that URL and fingerprint and runs C8. For a record of an earlier
+     `--access tunnel` install (withdrawn by governance D27, 2026-12-08: SSH forwarding can be locked
+     down, and 25.2R1-S1.4 refused it, 2.3) it prints `TUNNEL_WITHDRAWN` and no `ssh -L` line.
 - **Developer path:** `make lab-install HOST=<device> USER=<u>` builds the bundle and runs `install`
   (a dry run unless `APPLY=1`) with `--bundle`, its SHA-256 as provenance (`--expect-sha256`,
   `--expect-source local-build`; 8.9).
@@ -628,7 +626,7 @@ which execute what they reach (`ast.parse` cannot see a library call) (AC-006-43
 | --- | --- | --- |
 | `BundleId` | `file_sha256` (as in `SHA256SUMS`), `size`, `version`, `source_ref`, `payload_sha256`, `features` (which of `result-files`, D2, and `build-line`, D3, the header lists) | 64 lowercase hex; header fields matching `tools/bundle.py`'s patterns; at most 16 MB |
 | `Provenance` | `kind` (`immutable-release`, `attestation`, `release-record`, `reproduced`, `operator-hash`, `release-page-only`, `none`), `detail` (tokens), `evidence` (false only for the last two) | 8.9 |
-| `Options` | `user`; `backend` (`netconf`, `lab-token`); `access` (`tls`, the default, or `tunnel`); `listen_address` (`tls` only; `--listen-address`, defaulting to `--host` when that is an IP literal, else required); `lab_hardware` (false); `port` (9443 with `tls`, the lab run's; 8443 with `tunnel`); `ssh_port` (22, for NETCONF and SCP); `netconf_port` (`None` or 830); `layout` (`direct`, or `group`, 7.4); `jet_checksum` (true); `confirm_minutes` (5; 3 to 30); `bootstrap_minutes` (10; 5 to 30); `transfer` (`scp`, `file-copy`, `refresh-from`), `pull_url`, `cert_file`, `allow_plain_http`; `keep_diagnostics` (true); `remove_netconf_after` (`None` = 7.6's default; true only with `lab-token`); `keep_partial` (false). No setup-alias option (cut C1) | `user` matches `^[A-Za-z][A-Za-z0-9._-]{0,31}\Z` (a conservative subset; Junos's rule not researched), not `root`; daemon port 1024 to 65535, SSH 1 to 65535; the listen address an IPv4 literal, not loopback, unspecified, multicast, link-local or reserved (R-BIND, which also refuses an IPv6 literal; IPv6 is unverified, Q-NET-01); `tls` only with `netconf` (the daemon refuses `lab-token` off loopback); URLs `https` (`http` only with `allow_plain_http`), no user info or query, a fixed character set, at most 512 characters; `cert_file` a plain name under `/var/db/jwicket/`, required for `refresh-from` over HTTPS |
+| `Options` | `user`; `backend` (`netconf`; `lab-token` refused with `LAB_BACKEND_WITHDRAWN`, D27); `access` (`tls`; `tunnel` refused with `ACCESS_TUNNEL_WITHDRAWN`, D27); `listen_address` (`--listen-address`, defaulting to `--host` when that is an IP literal, else required); `lab_hardware` (false); `port` (9443, the lab run's); `ssh_port` (22, for NETCONF and SCP); `netconf_port` (`None` or 830); `layout` (`direct`, or `group`, 7.4); `jet_checksum` (true); `confirm_minutes` (5; 3 to 30); `bootstrap_minutes` (10; 5 to 30); `transfer` (`scp`, `file-copy`, `refresh-from`), `pull_url`, `cert_file`, `allow_plain_http`; `keep_diagnostics` (true); `remove_netconf_after` (`None`; true is refused, since only `lab-token` installs removed NETCONF); `keep_partial` (false). No setup-alias option (cut C1) | `user` matches `^[A-Za-z][A-Za-z0-9._-]{0,31}\Z` (a conservative subset; Junos's rule not researched), not `root`; daemon port 1024 to 65535, SSH 1 to 65535; the listen address an IPv4 literal, not loopback, unspecified, multicast, link-local or reserved (R-BIND, which also refuses an IPv6 literal; IPv6 is unverified, Q-NET-01); the daemon refuses `lab-token` off loopback, which is why D27 withdrew it for installs; URLs `https` (`http` only with `allow_plain_http`), no user info or query, a fixed character set, at most 512 characters; `cert_file` a plain name under `/var/db/jwicket/`, required for `refresh-from` over HTTPS |
 | `DeviceFacts` | `hostname`, `model`, `junos_version`, `serial`, `srx_cluster`, `mnha`, `routing_engines`, `fips_configured` | From `get-software-information` (`host-name`, `product-model`, `junos-version`), the cluster read, `get-chassis-inventory` (serial; **inferred** source of PyEZ's `serialnumber`) and the configuration; a string failing its strict pattern is `None`, and `None` where a value is needed refuses |
 | `PriorState` | Effective and direct statements with leaf values; `language`; `load_scripts_from_flash`; other Python scripts and JET files; commit scripts; outbound-SSH client **names**; `jwicket*` stanzas; `groups jwicket` paths (never values); `apply-groups`; `system fips`; `system management-instance`; `web-management` and `rest` ports; the commit state (`Pending`: none, own bootstrap, other, unreadable; `prepared-commit`, `pending-commit`) and history (sequence, user, client, comment, log, commit-confirmed); listings of the seven directories of 8.3 (owner, mode, size, link); device SHA-256 of listed J-Wicket files and of `tls.crt`; receipts; veriexec | `state.py`'s explicit rules (8.3): a standalone box's cluster error is "not a cluster", an absent path "absent"; only an unexpected shape is unreadable (R-UNREADABLE) |
 
@@ -693,21 +691,21 @@ safety rule.
 | `/var/db/scripts/op/jwicket-install-op.py` | M4 and M4U | 0644 | Pinned by S14 (M4) |
 | `/var/db/jwicket/` | Made once by root (9.3); never created, changed or deleted by a tool | 0700 | `file-list /var/db detail`: a directory, not a link, `drwx------`, `<u>` |
 | `/var/db/jwicket/jwicket.ini` | `render_settings(options)`; the old one kept as `jwicket.ini.prev` in an upgrade | 0600 | SHA-256, mode, owner |
-| `/var/db/jwicket/lab-token` | 48 hex from `secrets.token_hex(24)`, `lab-token` only | 0600 | Mode and owner only; never read back, logged or printed |
+| `/var/db/jwicket/lab-token` | Never written since D27; removed by `uninstall` when an earlier `lab-token` install left it | 0600 | Mode and owner only; never read back, logged or printed |
 | `/var/db/jwicket/tls.key`, `tls.crt` | `tls` only: the key and self-signed certificate (8.10) | 0600, 0644 | Mode and owner; the certificate file's SHA-256; the key never read back |
 | `/var/db/jwicket/install-receipt.json`, `uninstall-cli.txt` | The advisory device receipt (7.10); M4's uninstall units | 0600 | SHA-256 |
 
 Every file is owned by `<u>`. **Access** (revision 4). `render_settings` writes the backend, `file =
 /var/db/jwicket/jwicket.log` and `audit_file = /var/db/jwicket/audit.jsonl`, every other key at its
-default but these, and a test parses both forms with `jwicket.settings.parse_settings` (AC-006-08):
+default but these, and a test parses them with `jwicket.settings.parse_settings` (AC-006-08):
 
-| | `--access tls` (default) | `--access tunnel` |
-| --- | --- | --- |
-| `[server]` | `bind = <listen address>`, `port = <port>`, `tls_cert` and `tls_key` under `/var/db/jwicket/`, `allowed_hosts = <listen address>:<port>`; `routing_instance = mgmt_junos` when the configuration has the empty leaf `system management-instance` | `bind = 127.0.0.1`, `port = <port>`, `allowed_hosts = 127.0.0.1:<port>, localhost:<port>` |
-| Certificate | Self-signed RSA-2048, 90 days, subjectAltName the listen address, made in memory with `cryptography` by M1 to M3 (M6: on the box, 6.8; a `paramiko` dependency, hash-pinned in `requirements-install.txt`); only its SHA-256 fingerprint is printed and recorded | None |
-| Reached at | `https://<listen address>:<port>/`, by anything that reaches that address; the operator compares the fingerprint in the browser | `render_tunnel`'s `ssh -L`, with `TUNNEL_WARNING`: forwarding refused on SRX4100 25.2R1-S1.4 (2.3) |
-| C8 | The pinned HTTPS read (7.6) | Recorded "not available" |
-| Status | The lab run's settings (**verified on SRX4100**, with a key made on the box); the installer's certificate and upload **unverified** | deploy-lab's form |
+| | `--access tls` (the only mode; `--access tunnel` was withdrawn, governance D27) |
+| --- | --- |
+| `[server]` | `bind = <listen address>`, `port = <port>`, `tls_cert` and `tls_key` under `/var/db/jwicket/`, `allowed_hosts = <listen address>:<port>`; `routing_instance = mgmt_junos` when the configuration has the empty leaf `system management-instance` |
+| Certificate | Self-signed RSA-2048, 90 days, subjectAltName the listen address, made in memory with `cryptography` by M1 to M3 (M6: on the box, 6.8; a `paramiko` dependency, hash-pinned in `requirements-install.txt`); only its SHA-256 fingerprint is printed and recorded |
+| Reached at | `https://<listen address>:<port>/`, by anything that reaches that address; the operator compares the fingerprint in the browser |
+| C8 | The pinned HTTPS read (7.6) |
+| Status | The lab run's settings (**verified on SRX4100**, with a key made on the box); the installer's certificate and upload **unverified** |
 
 R-PORT still refuses a `web-management` or `rest` port; the JET `routing-instance` is never rendered.
 
@@ -741,7 +739,7 @@ least-privilege gap.
 | bootstrap (7.7) | S8 (NETCONF); or S1 and S14 (op); or S1 and S9 (op-url) | — | None before the gate (it stays unconfirmed). After the gate: K1 the pending commit is exactly the bootstrap; K2 the executor is connected through it (its health check); C10, C11 |
 | diagnostics | S1 (unless the bootstrap added it), S2 to S5, S8 for an on-box `netconf` install | — | C2 self-test `ok: true` with this `version` and `payload_sha256`; C3 every module of `REQUIRED_MODULES[backend]` `ok` (`netconf`: `http.server`, `json`, `hmac`, `threading`, `jnpr.junos`, `lxml`, `ncclient`, `paramiko`; `ssl` too with `tls`, else recorded only; all `ok` on SRX4100, **verified**); C10, C11 |
 | runtime | S10 to S13 | S9 when this run's op-url bootstrap added it | C4 to C11 |
-| netconf-removal (lab-token installs whose bootstrap added S8; default on) | — | S8 | C12 (NETCONF absent); C10, C11; confirm on the same session if still open |
+| netconf-removal (lab-token installs whose bootstrap added S8; never planned since D27) | — | S8 | C12 (NETCONF absent); C10, C11; confirm on the same session if still open |
 | revert (8.8) | — | What this run's confirmed stages added (journal, checked against the history) | C12; C10, C11 |
 | uninstall | — | Owned statements (7.9) | C12 (no `jwicket*` stanza committed); C10, C11; then C13 (no J-Wicket process, 9.5) |
 
@@ -754,7 +752,7 @@ runtime checks:
 | C5 | Exactly one new audit record `"event": "start"` with this `version` (and, with D3, `payload_sha256`) | Yes |
 | C6 | No `startup-refused.txt` (a stale one is deleted before the commit, so one present is new) | Yes |
 | C7 | `show extension-service status jwicket.py` (native `jet-application-status` where supported; on native syntax error, one fixed read-only CLI RPC with XML output, verified on SRX4100 25.2R1-S1.4; other matrix entries still need Q-INST-01) gives the same `Process-id` at two reads 30 s apart, and C4 still one new line | Yes |
-| C8 | `tls`: an HTTPS `GET /api/session` from the workstation to `<listen address>:<port>`, `Host: <listen address>:<port>`, trusting only the certificate this run made (its SHA-256 fingerprint compared in place of a CA store and host-name check; SC-17's timeout), answers 200 with this `version` and, with D3, `build` = the payload's first 16 hex; the endpoint is unauthenticated ([SECURITY.md](../../SECURITY.md) known gap 10) | With `tls`; with `tunnel` "not available", printed with a warning and kept in the run's journal (each check's id and status per stage; the receipt holds no check results): no check opens an SSH `direct-tcpip` channel (refused on SRX4100) |
+| C8 | An HTTPS `GET /api/session` from the workstation to `<listen address>:<port>`, `Host: <listen address>:<port>`, trusting only the certificate this run made (its SHA-256 fingerprint compared in place of a CA store and host-name check; SC-17's timeout), answers 200 with this `version` and, with D3, `build` = the payload's first 16 hex; the endpoint is unauthenticated ([SECURITY.md](../../SECURITY.md) known gap 10) | Always (`status` on a record of an earlier `tunnel` install: "not available", with `TUNNEL_WITHDRAWN`); no check opens an SSH `direct-tcpip` channel (refused on SRX4100) |
 | C9 | **Retired.** It read NETCONF's banner through an SSH channel. The `netconf` backend's readiness rests on C3's probe and is "not checked end to end": the plan's `NETCONF_NOT_CHECKED` warning, printed before the gate | — |
 | C10 | The committed touched subtrees equal the plan structurally, and the committed delta (`<get-configuration compare="rollback" rollback="1" format="text"/>` on the still-locked, unchanged candidate, **inferred** to give it) has `[edit ...]` headers only under the stage's hierarchies, catching a commit script's persistent change | Yes, every stage |
 | C11 | `get-commit-information`: this stage's confirmed commit is the newest entry, by `<u>`, with its comment; no `pending-commit` or `prepared-commit` | Yes, every stage |
@@ -879,7 +877,6 @@ characters, with no quote or backslash, because 24.2R1 and later can require one
 | `render_plan_diff(plan, prior)`, `render_plan_text(plan, prior)` | The plan's diff in patch form (`[edit ...]`, `+`/`-`); the whole dry-run printout in UI-006-04's order | M1 to M4, M6 |
 | `plan_to_json(plan)` | `schema: 2`, validated tokens and constants only (stages, keys, lines, paths, modes, hashes, check, refusal and warning IDs); no device text | M1 `--json`, M2 |
 | `op_payload(bundle, urls, *, plan)` | What the op script embeds: `BundleId`, per-tag URLs, `REQUIRED_MODULES`, warning texts, the statement table | M4, M4U (`build_op.py`) |
-| `render_tunnel(user, port, *, host, ssh_port)` | `ssh -L 127.0.0.1:<port>:127.0.0.1:<port> <u>@<device>` | `--access tunnel` |
 
 ### 7.9 Uninstall inverse and ownership
 
@@ -1052,7 +1049,7 @@ Every built method meets every rule; one that cannot is not built before G1.
 | SC-17 | Timeouts everywhere, retries only on reads | SSH connect 30 s, NETCONF open 30 s, RPC 60 s (commit 120 s), SCP socket 30 s, HTTP 30 s, health polling 90 s; reads retried up to three times after 1, 2 and 4 s; writes never | AC-006-25 |
 | SC-18 | No shell but the fixed veriexec read | No `start shell` for files, the directory or configuration; never PyEZ `FS.mkdir`, `FS.rmdir`, `FS.symlink` (shell, unquoted path, [pyez-fs-doc], **verified**), `SW.safe_copy` (runs `request system storage cleanup` by default, **verified**, PyEZ source), `request-shell-execute` or `kill-session` | AC-006-21 |
 | SC-19 | Inputs validated; device text never rendered | 7.2; no quote, newline, semicolon, backslash or brace from input or the device reaches a rendered line or the plan JSON (INV-12) | AC-006-06 |
-| SC-20 | Listener confined | INV-10: `render_settings` binds `127.0.0.1` (`tunnel`) or the validated listen address with TLS (`tls`); the tunnel binds `127.0.0.1` explicitly | AC-006-08 |
+| SC-20 | Listener confined | INV-10: `render_settings` binds the validated listen address with TLS; no rendering binds off loopback without TLS | AC-006-08 |
 | SC-21 | Configured files never written in place or deleted | INV-06; `check_invariants` raises | AC-006-04, AC-006-19 |
 | SC-22 | Every bootstrap confirmed by the tool after the gate | 7.7 | AC-006-11 |
 
@@ -1140,8 +1137,8 @@ wording, and each names the Junos command it concerns (UI-006-03).
   change." `POSTURE_ALREADY_SET` says the same when S1 is present. Then the access mode's text:
   `TLS_POSTURE_WARNING` says plainly that the runtime commit opens a new HTTPS listener on the
   management address, reachable by anything that reaches it, with a self-signed certificate to
-  compare by fingerprint, and that J-Wicket has passed neither G1 nor a security review (Q-SEC-01);
-  `TUNNEL_WARNING` that SSH forwarding was refused on SRX4100 25.2R1-S1.4, so C8 is not available.
+  compare by fingerprint, and that J-Wicket has passed neither G1 nor a security review (Q-SEC-01).
+  (`TUNNEL_WARNING` went with `--access tunnel`, governance D27.)
 - `NETCONF_WARNING`: "This adds 'set system services netconf ssh': NETCONF over SSH on TCP 830 and on
   the SSH port, reachable on fxp0 and on any interface whose security zone admits netconf (830) or
   ssh (22), not only J-Wicket's loopback session." ([nc-ssh], [netconf-pdf], [host-inbound]:
@@ -1321,9 +1318,7 @@ evidence". Also:
 - **Unknown keys** are refused; `--accept-new-host-key` prints the SHA-256 fingerprint for comparison
   with the lab console or platform UI (reading it in the Junos CLI is **unknown**, Q-INST-05) and
   writes `<state>/known_hosts` (0600, 7.10); recorded as an override.
-- The lab token is made in memory, sent by SCP 0600 and never stored, printed or logged on the
-  workstation; the operator reads it on the device (`file show /var/db/jwicket/lab-token`). So is
-  the TLS key (`tls`): RSA-2048 from `cryptography`, held in memory, sent by SCP 0600, never written
+- The TLS key is made in memory (installs make no lab token since D27): RSA-2048 from `cryptography`, held in memory, sent by SCP 0600, never written
   to the workstation's disk; only the certificate's SHA-256 fingerprint is printed and recorded (with
   its notAfter and the file's SHA-256, 7.5), and C8 trusts only a certificate this installer made and
   recorded for this device: this run's, or the kept pair the workstation record names for the same
@@ -1420,11 +1415,11 @@ The RPCs are those of section 12; every step is unverified on a device unless ma
 | A2 | **Retired** (revision 4): no directory step; R-STATEDIR refuses at P7 (9.3) | — |
 | A3 | Own bootstrap pending: lock, re-read (K1), confirm with its comment (`<commit-configuration><log>`), unlock | — |
 | A4 | One SCP (`scp -t`) to the staging name, 0644; checksum; owner and mode (`root` is R-ROOT); `file-copy` to the three names, each checked (a wrong-owner copy replaced by SCP); the staging file deleted | SCP verified with OpenSSH (spike); the library and every owner and mode **unknown** (Q-INST-01) |
-| A5 | Settings, and the token (`tunnel`) or the TLS key and certificate (`tls`): SCP (0600; the certificate 0644), owner and mode, the checksum of all but the key | As A4 |
+| A5 | Settings, and the TLS key and certificate: SCP (0600; the certificate 0644), owner and mode, the checksum of all but the key | As A4 |
 | A6 | Diagnostics (8.6, 8.7): lock; re-read; `<load-configuration action="set">`; structural check (candidate and committed reads); Junos's diff; re-read; `<confirmed/><confirm-timeout>N</confirm-timeout><log>`; old result files deleted; `extension-service-start` for the self-test and probe ([yang-request], **verified** tag with an `output` leaf); C2, C3, C10, C11; confirm | Statements and the CLI start verified (spike; SRX4100); the RPC not |
 | A7 | Runtime: log and audit sizes recorded; a stale `startup-refused.txt` deleted; as A6 with C4 to C11 (the status read; C8's pinned HTTPS read with `tls`) | Start at commit verified (spike; the bundle on SRX4100, Q-RT-02 partial) |
 | A8 | Netconf-removal stage when 7.6 calls for it | — |
-| A9 | Receipts (the workstation's also after each stage; the device's by SCP, 0600); summary, `render_tunnel`, the uninstall command | — |
+| A9 | Receipts (the workstation's also after each stage; the device's by SCP, 0600); summary, the URL and fingerprint, the uninstall command | — |
 
 ### 9.3 The state directory (cut C1)
 
@@ -1819,7 +1814,7 @@ The installers are terminal programs; these are their "UI" requirements, all ope
 | UI-006-03 | Each step shows the Junos command it equals ("listing `/var/db` (same as `file list /var/db detail`)"), so the operator learns Junos ([ADR 0010](../adr/0010-usable-without-knowing-junos.md)) |
 | UI-006-04 | Every run starts with `DEVICE_STATUS`. The plan lists in order: model, release, serial (never the host name before the gate); warnings; production signs; the plan diff per stage; the state directory's state; the access mode; files with modes and SHA-256; what is present and stays; the blast radius (posture, NETCONF reach, the daemon's account); the confirm windows |
 | UI-006-05 | In a confirm window the remaining time is printed with each check; on failure the deadline, what Junos will roll back and what the revert stage will remove |
-| UI-006-06 | The summary gives the host name, the URL with the certificate's fingerprint (`tls`) or `render_tunnel` and `open` (`tunnel`), the backend, the receipt path and the uninstall command. With the `netconf` backend it adds `render_signin_accounts`: example Junos statements an administrator types to add sign-in accounts. Each password is typed at the device's prompt, and no installer creates an account, commits one or sees a password |
+| UI-006-06 | The summary gives the host name, the URL with the certificate's fingerprint, the backend, the receipt path and the uninstall command. With the `netconf` backend it adds `render_signin_accounts`: example Junos statements an administrator types to add sign-in accounts. Each password is typed at the device's prompt, and no installer creates an account, commits one or sees a password |
 | UI-006-07 | No colour or terminal feature is needed; paste units are fenced and separated by prose, so a terminal's copy keeps them whole |
 
 ## 16. Security considerations
@@ -1836,7 +1831,7 @@ The installers are terminal programs; these are their "UI" requirements, all ope
 - **The listener** (`tls`, the default): a new HTTPS listener on the management address, reachable
   by anything that reaches it, before G1 and Q-SEC-01; a self-signed key that passes through the
   workstation's memory and SCP (the lab run made its key on the box); `/api/session` unauthenticated
-  on that network (known gap 10). `tunnel` keeps loopback, but 25.2R1-S1.4 refuses its forwarding.
+  on that network (known gap 10). The loopback `tunnel` was withdrawn (D27): 25.2R1-S1.4 refused its forwarding.
 - **Credentials, secrets, host identity, supply chain, Ansible, injection and device replies:**
   INV-07 to INV-09, INV-12, 6.3, 7.11, 8.9, 8.10, SC-18 and SC-19: agent, key or prompt only;
   select-only reads; host keys on every connection; immutable, attested, reproducible pre-releases
@@ -1885,7 +1880,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | AC-006-05 | Shared statements go only when the history and the workstation receipt agree (or, without history, both receipts) and are unchanged; an inflated device receipt removes nothing; S1 stays while other Python is configured or listed; S8 stays without `--remove-shared` and is refused with outbound-SSH clients; present-before statements never appear | `test_install_plan.py`: `OwnershipTests` |
 | AC-006-06 | Hostile inputs (user names with spaces, quotes, `;`, newlines, `root`; URLs with user info; non-hex hashes; bad ports; a foreign `cert_file`) refused before rendering; device text with braces, quotes or `{{ ... }}` never reaches a rendered line or the plan JSON, whose strings match a strict set without `{` or `}`; each refusal of 8.11 fires on its fixture with its code and override; an unreadable commit state refuses | `test_install_plan.py`: `ValidationTests`, `RefusalTests`; `test_install_render.py`: `JsonTokenTests` |
 | AC-006-07 | `lab_gate_matches` is exact after stripping, never matching empty or `None`; no name printed before the prompt; the executors take it only from device facts; nothing bypasses it; no terminal is exit 3; R-NOHOST without a host name | `test_install_plan.py`: `GateTests`; `test_install_workstation.py`: `GateTests` |
-| AC-006-08 | `render_settings` passes `parse_settings` in both forms: `tunnel` binds `127.0.0.1`; `tls` binds the listen address with `tls_cert`, `tls_key`, `allowed_hosts = <address>:<port>` and `routing_instance = mgmt_junos` exactly when `management-instance` is set; no JET `routing-instance`; `tls` with `lab-token` or a bad address refused; the certificate is RSA-2048 with the address as subjectAltName, its key never on disk or in a log; `render_tunnel` binds `127.0.0.1` | `test_install_plan.py`: `SettingsTests`; `test_install_render.py`: `TunnelTests` |
+| AC-006-08 | `render_settings` passes `parse_settings`: it binds the listen address with `tls_cert`, `tls_key`, `allowed_hosts = <address>:<port>` and `routing_instance = mgmt_junos` exactly when `management-instance` is set; no JET `routing-instance`; `lab-token`, `tunnel` (D27) and a bad address refused; the certificate is RSA-2048 with the address as subjectAltName, its key never on disk or in a log; no unit opens an SSH channel | `test_install_plan.py`: `SettingsTests`; `test_install_render.py`: `OpenUnitTests` |
 | AC-006-09 | Paste units: nothing commits after `commit confirmed`; a confirm alone with `exit`; configuration units open with `configure exclusive` and `run show system commit \| no-more`; no `commit check`, `load ... terminal` or `^D`; `show` carries `\| no-more` | `test_install_render.py`: `PasteUnitTests` |
 | AC-006-10 | Each warning and `DEVICE_STATUS` is one constant, verbatim in every rendering, executor output, bootstrap unit and the release-notes template | `test_install_render.py`: `WarningTests`; `test_release_check.py`: `ReleaseNotesTests` |
 | AC-006-11 | Bootstrap units never confirm; `own_bootstrap_pending` matches only the exact comment, nonce, user and delta, every near miss R-PENDING; the executor confirms only after the gate, never after a refusal | `test_install_plan.py`: `BootstrapTests`; `test_install_workstation.py`: `BootstrapTests` |
@@ -1939,7 +1934,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | Q-RT-02 | Unchanged until Q-INST-06 is certified; then, with the lab owner's approval, **proposed**: run it through M1 and keep the installer's transcript, so installer faults cannot mix with runtime results in G1 evidence |
 | Q-RT-04, Q-RT-05 | Whether receipts, JET checksum and files survive reboot and upgrade (`status` checks) |
 | Q-NET-02 | The 8443 or 9443 collision R-PORT refuses; J-Web's or REST's port after a reboot |
-| Q-NET-03 | Whether `tunnel` can work anywhere (refused on SRX4100 25.2R1-S1.4) |
+| Q-NET-03 | Withdrawn with `tunnel` (governance D27; refused on SRX4100 25.2R1-S1.4) |
 | Q-HA-01, Q-HA-03 | Lift or keep R-CLUSTER and R-MNHA |
 | Q-MGMT-01 | What R-MANAGED should say per manager |
 
@@ -1969,7 +1964,7 @@ PyEZ, paramiko and `scp` lazily.
 | Package | Files (owned) | Work |
 | --- | --- | --- |
 | PLAN | `tools/jwicket_install/{__init__,plan,state,render}.py`; `tests/install_support.py`, `tests/test_install_{plan,render,state}.py`, `tests/fixtures/install/**` | 5.1, 7, the pure rules of 8 and 9.3, golden renderings |
-| INSTALLER | `tools/jwicket_install/{__main__,cli,workstation,transport,hostkeys,health,provenance,receipt,tunnel}.py`; `requirements-install.txt`; `tests/test_install_{cli,workstation,adversarial,provenance,hostkeys,autospec}.py`, `tests/fakes_junos.py`, `tests/fixtures/install_rpc/**` | M1 (both access modes, the certificate, C8), M5, `render`, `fetch`, `status`, `open`; adversarial fakes; local HTTP and HTTPS fixtures |
+| INSTALLER | `tools/jwicket_install/{__main__,cli,workstation,transport,hostkeys,health,provenance,receipt,reach}.py`; `requirements-install.txt`; `tests/test_install_{cli,workstation,adversarial,provenance,hostkeys,autospec}.py`, `tests/fakes_junos.py`, `tests/fixtures/install_rpc/**` | M1 (TLS access, the certificate, C8), M5, `render`, `fetch`, `status`, `open`; adversarial fakes; local HTTP and HTTPS fixtures |
 | ONBOX | `tools/jwicket_install/{op_template,build_op}.py`; `tests/test_install_op.py`, `tests/fakes_onbox.py` | M4, M4U |
 | ANSIBLE, CONTAINER, LAB | `deploy/{ansible,container,containerlab}/**`; `tests/test_{ansible,container,lab}_contract.py` | M2, M3, the M8 topology |
 | RELEASE | `.github/workflows/{release,ci}.yml`, `.github/release-notes-lab-only.md`, `tools/{release_check,build_wheel,release_record}.py`, `src/jwicket/__init__.py`, `pyproject.toml`, `Makefile`, `.gitignore`; `tests/test_{release_check,version,build_wheel,workflows}.py` | Section 11, cut C4, the CI jobs and Makefile targets |
@@ -2013,7 +2008,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 15 | The plan's diff in the dry run, Junos's after the gate, `--device-diff` behind it (proposed reading of decision 2) | Owner | — |
 | 16 | Shared statements kept unless the sources agree and nothing relies on them; S8 only with `--remove-shared` and its own confirmation | Owner | — |
 | 17 | Keep the recorded `--adopt` and `--accept-new-host-key` overrides, or drop them? | Owner | — |
-| 18 | NETCONF kept for `netconf`, removed by default for `lab-token` installs whose bootstrap added it | Owner | — |
+| 18 | NETCONF kept for `netconf`; `lab-token` installs, which removed it by default, withdrawn (governance D27) | Owner | — |
 | 19 | Revert by default after a failed install, `--keep-partial` to skip | Owner | — |
 | 20 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): R-MODEL refuses anything but a vSRX; lab hardware only with `--lab-hardware` and a typed `lab only`, after the production signs (8.2; the SRX4100 run as the reference). D12's hardware procedure stays open (governance) | Owner (decided) | — |
 | 21 | Refuse upgrades under `--no-jet-checksum` until Q-INST-02 and Q-INST-03? | Owner | Q-INST-02, Q-INST-03 |
@@ -2041,6 +2036,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 2026-11-25 | Owner decision ("go with those installer defaults", ADR 0011 decision 4): the TLS default, root's directory step and the lab-hardware attestation accepted, so open questions 20, 28 and 30 are decided; the on-box methods' access split out as open question 31. The merge of `main`'s SRX4100 qualification (#11) applied: 8.5's cross-user effect labelled inferred, and the illustrative `show \| compare` blocks ordered by the configuration schema (7.8) |
 | 2026-11-26 | Section 7.12 (adaptive preflight) and [ADR 0015](../adr/0015-verified-installer-profiles.md) proposed from the [vSRX lab record](../evidence/2026-11-26-vsrx-vlab/README.md); not accepted (open question 32). Corrected the same day in review: the Web listener row prefers the accepted TLS default (open question 30), not loopback; the State row says it reopens open question 28; the section lists the current rules it would change instead of saying it changes none; its acceptance cases stay unnumbered until accepted |
 | 2026-11-26 | Owner decision ("Accept", open question 32): ADR 0015 and section 7.12 accepted as a design, security review pending (D1); nothing built, so today's defaults and refusals still hold in the code. ADR 0015 supersedes ADR 0011 decision 4 item 2 and ADR 0012 decision 4 for the offered account-owned state directory only (open question 28's default unchanged; open question 30 not reopened). 7.12's acceptance cases numbered AC-006-45 to AC-006-50, all not met; 7.12's heading drops "(proposed)", with an anchor kept for the old link |
+| 2026-12-08 | Owner decision D27 ([governance](../governance.md#25-decisions-pending)): `--access tunnel` withdrawn, since SSH forwarding can be locked down and the SRX4100 refused it, and with it `--backend lab-token` for installs (it needs a loopback listener). `--access tls` is the only mode; both are refused with their reason (`ACCESS_TUNNEL_WITHDRAWN`, `LAB_BACKEND_WITHDRAWN`) before contact; a receipt of an earlier tunnel install is still read, and `status` and `open` say how to move it to TLS (`TUNNEL_WITHDRAWN`). `tunnel.py` became `reach.py`. Mentions of the tunnel elsewhere in this spec record the earlier design |
 
 ## Sources
 

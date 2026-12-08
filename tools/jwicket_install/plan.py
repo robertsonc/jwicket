@@ -1579,7 +1579,7 @@ class Options:
 
     def __post_init__(self) -> None:
         validate_user(self.user)
-        _require(self.backend != "lab-token", LAB_TOKEN_WITHDRAWN)
+        _require(self.backend != "lab-token", LAB_BACKEND_WITHDRAWN)
         _require(self.backend in BACKENDS, f"--backend {sanitize_display(str(self.backend))!r} must be netconf")
         if self.access == "":
             object.__setattr__(self, "access", DEFAULT_ACCESS)
@@ -1640,7 +1640,7 @@ ACCESS_TUNNEL_WITHDRAWN = (
     "--access tunnel was withdrawn by the owner on 2026-12-08 (governance D27): SSH forwarding can be locked "
     "down, and a lab SRX4100 refused it. Use --access tls (the default) with --listen-address"
 )
-LAB_TOKEN_WITHDRAWN = (
+LAB_BACKEND_WITHDRAWN = (
     "--backend lab-token was withdrawn for installs (governance D27, 2026-12-08): a shared token needs a "
     "loopback listener, and a device is reached only over TLS. It stays for the local development server"
 )

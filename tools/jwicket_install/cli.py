@@ -14,8 +14,8 @@ Access (revision R2): ``--access tls`` (the default) listens with TLS on ``--lis
 ``--host`` when that is an IP address; required otherwise), port 9443 unless ``--daemon-port``; the
 installer makes the certificate in memory and prints only its SHA-256 fingerprint. ``--access tunnel``
 and ``--backend lab-token`` were withdrawn (governance D27, 2026-12-08) and are refused with the reason.
-``--port`` is the SSH port. ``--lab-hardware`` (R5) lets a physical SRX through R-MODEL, with a typed 'lab only' after the
-host name.
+``--port`` is the SSH port. ``--lab-hardware`` (R5) lets a physical SRX through R-MODEL, with a typed
+'lab only' after the host name.
 
 Exit codes (spec 9.7): 0 done, dry run printed or nothing to change; 1 refused (R-STATEDIR among them:
 root makes /var/db/jwicket once), unreadable, or NETCONF off (bootstrap printed); 2 bad arguments; 3 gate

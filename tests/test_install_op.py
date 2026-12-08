@@ -4,8 +4,8 @@ Everything here runs against fakes (tests/fakes_onbox.py): a fake ``jcs``, a fak
 ``Config``, and a configuration model. A passing test shows what the op script does with these fakes; it
 proves nothing about what a device sends or does (lab tests Q-INST-01, Q-INST-05 and Q-INST-06). No
 junos-eznc, paramiko, scp or cryptography is needed. The revision's rules are tested here as the op script
-keeps them: R1 (Python 3.7), R2 (tls with the operator's own TLS pair; the tunnel was withdrawn, D27), R3 (C8 without an SSH
-channel, C9 retired), R4 (the state directory is root's) and R5 (--lab-hardware and 'lab only').
+keeps them: R1 (Python 3.7), R2 (tls with the operator's own TLS pair; the tunnel was withdrawn, D27),
+R3 (C8 without an SSH channel, C9 retired), R4 (the state directory is root's) and R5 (--lab-hardware and 'lab only').
 """
 
 from __future__ import annotations

@@ -52,5 +52,6 @@ def reach_lines(record: Optional[plan.Receipt], *, port: Optional[int] = None) -
         expiry = plan.certificate_expiry(record.tls_cert_not_after)
         return lines + ((f"Warning: {expiry}.",) if expiry is not None else ())
     return (
-        f"J-Wicket {record.bundle_version} listens on {plan.LOOPBACK}:{daemon_port} on the device only: {plan.TUNNEL_WITHDRAWN}.",
+        f"J-Wicket {record.bundle_version} listens on {plan.LOOPBACK}:{daemon_port} on the device only: "
+        f"{plan.TUNNEL_WITHDRAWN}.",
     )
