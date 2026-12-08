@@ -6,10 +6,11 @@
 > device logic of its own: the installer inside is lab-gated exactly as M1 is (dry run by default,
 > the plan's diff and the posture warning first, every write a `commit confirmed` with a health check
 > before the confirm, nothing written until you type the lab device's host name, and `lab only` too
-> for hardware). J-Wicket has not passed gate G1 or a security review (Q-SEC-01). **No installer step
-> has run on a device: every device step is unverified until lab test Q-INST-06.** Nothing in this
-> directory has been built or run with Docker yet either: the environment it was written in had no
-> Docker daemon. What was checked is listed under [What is verified](#what-is-verified).
+> for hardware). J-Wicket has not passed gate G1 or a security review (Q-SEC-01). **This image has run
+> on one device: a fresh install of `v0.1.0.dev5` on a lab SRX4100, from Docker Engine 29.0.4 on
+> Linux, owner-verified and not certified ([QA sweep][qa-sweep], 2026-12-07). That run needed
+> `-e USER=app`, which the image now sets itself. Every device step stays uncertified until lab test
+> Q-INST-06.** What was checked is listed under [What is verified](#what-is-verified).
 
 Spec 006 section 6.4 is the design. This file is the operator's guide.
 
@@ -75,7 +76,7 @@ Add `--apply` to install. With `--host` a DNS name, add `--listen-address <devic
 | `--user "$(id -u):$(id -g)"` | Runs the installer as you, so it can write the 0700 state directory and use the 0600 agent socket and `known_hosts`. Without it the image's uid 10001 can do neither. The entry point refuses uid 0 |
 | `-v ...:/state` | Required for every command but `bootstrap` and `--help`, dry runs included. Keeps the receipt, the journal, the evidence directory (`uninstall` writes it under `/state` unless you give `--evidence-dir`) and the private known-hosts file after `--rm`. The installer is told to use `/state` (`JWICKET_INSTALL_STATE_DIR`) |
 | `known_hosts:ro` | The device's SSH host key, from one ordinary `ssh <account>@<device>` on your workstation. Read-only, so the container cannot change your trust store |
-| `--cap-drop ALL`, `no-new-privileges`, `--read-only`, `--tmpfs /tmp` | The installer needs no capabilities and writes only to `/state` and temporary files. Not tested here (no Docker daemon); if the installer reports a write error elsewhere, drop `--read-only` and report it |
+| `--cap-drop ALL`, `no-new-privileges`, `--read-only`, `--tmpfs /tmp` | The installer needs no capabilities and writes only to `/state` and temporary files. A fresh install ran with all four on Docker Engine 29.0.4 ([QA sweep][qa-sweep]); if the installer reports a write error elsewhere, drop `--read-only` and report it |
 
 Never add `--privileged` or a mount of your whole `~/.ssh` (it holds your private keys; the
 container needs only `known_hosts` and the agent socket).
@@ -99,9 +100,10 @@ as. Only `bootstrap` (paste units, no state), `--help` and `--version` run witho
   two records the uninstaller trusts to decide what it added, so nobody else may edit them).
 
 It exits 2 with the reason and the fix. Reading mount
-points from `/proc/self/mountinfo` is Linux behaviour; that `docker run -v` shows up there with the
-container path as the mount point, and that an anonymous volume's mount root ends in
-`/volumes/<64 hex>/_data`, are **inferred**, not tested here.
+points from `/proc/self/mountinfo` is Linux behaviour. That `docker run -v` shows up there with the
+container path as the mount point was **observed** once: Docker Engine 29.0.4 on Linux accepted a
+private bind mount owned by the caller ([QA sweep][qa-sweep]). That an anonymous volume's mount root
+ends in `/volumes/<64 hex>/_data` is **inferred**, not tested.
 
 `--accept-new-host-key` writes the key it is asked to trust to `/state/known_hosts` (the installer's
 private known-hosts file), because `~/.ssh/known_hosts` is mounted read-only. Prefer adding the key
@@ -135,9 +137,10 @@ about it but where the installer's own connections start.
   device; the key is never written to `/state`, logged or printed (spec 8.10). It prints and records
   only the certificate's SHA-256 fingerprint: browse to `https://<listen address>:<port>/` from the
   workstation and compare it. Its health check C8 is an HTTPS read **from this container** to that
-  address and port, pinned to that certificate, so the container needs a route there: Docker's
-  default bridge network lets a container open outbound connections (**inferred**, not tested here);
-  for a containerlab vSRX see [Reaching the device](#reaching-the-device). The listener settings ran
+  address and port, pinned to that certificate, so the container needs a route there. From Docker's
+  default bridge network C8 reached a lab SRX4100's management address, through the host's NAT
+  (**observed** once, [QA sweep][qa-sweep]); for a containerlab vSRX see
+  [Reaching the device](#reaching-the-device). The listener settings ran
   on the lab SRX4100 by hand (**verified**, [lab evidence][srx4100]); the installer's certificate and
   copy are **unverified**.
 - **`--access tunnel`.** J-Wicket stays on the device's `127.0.0.1`, reached through `ssh -L`. On
@@ -178,7 +181,10 @@ From the OpenSSH manual pages ([ssh-add(1)][ssh-add], [ssh-agent(1)][ssh-agent],
 `ssh-add -c` "Indicates that added identities should be subject to confirmation before being used for
 authentication. Confirmation is performed by ssh-askpass(1)", so the workstation needs a working
 `ssh-askpass` (with `SSH_ASKPASS` set where it is not the default); without one every signature is
-refused. `-t life` sets "a maximum lifetime when adding identities to an agent"; `ssh-agent -a`
+refused. A lab server with no display has none, so `-c` cannot work there (QA sweep, 2026-12-07). There,
+leave `-c` out: give the agent only the lab key, with a short `-t`, start it just before the run, and
+stop it with `ssh-agent -k` right after. Without `-c`, the container can sign with that key, without
+asking, for as long as the agent runs. `-t life` sets "a maximum lifetime when adding identities to an agent"; `ssh-agent -a`
 binds the agent "to the Unix-domain socket bind_address"; `ssh-agent -k` kills the agent named by
 `SSH_AGENT_PID`. The installer itself takes an agent, a key, or a password typed at its prompt, and
 never a password option or variable (Spec 006 section 8.10).
@@ -211,11 +217,12 @@ Engine on Linux.
 | The base image digest is `python:3.12-slim` (= `3.12.16-slim-trixie`) on 2026-11-24 | **Verified** (registry) | The registry's index body hashed to its `Docker-Content-Digest`; the Docker Hub tags API gave the same digest for the three tags |
 | The build stage's script works and refuses tampering | **Verified outside Docker** | The `RUN` script, with paths moved to a scratch directory, ran under dash with CPython 3.12 against a wheel built by `tools/build_wheel.py` and a hash-pinned set of junos-eznc 2.8.3's dependency wheels (x86_64): it installed, and it stopped on a changed wheel, a second wheel, an extra `SHA256SUMS` line and a requirement without a hash |
 | Every dependency of junos-eznc 2.8.3 and scp 0.16.2 has a wheel for CPython 3.12 on manylinux x86_64, so `--only-binary=:all:` can work | **Verified** for x86_64 (pip download) | aarch64 not checked |
-| The image builds with `docker build` | **Not run here**; CI's `container` job builds it | `tests/test_container_contract.py` checks the Dockerfile's text |
+| The image builds with `docker build` | **Verified**: CI's `container` job builds it, and it was built on a lab server from the attested `v0.1.0.dev5` wheel | `tests/test_container_contract.py` checks the Dockerfile's text; [QA sweep][qa-sweep] |
 | The entry point's checks, the `open` refusal, and that the access and hardware options pass through unchanged | **Unit-tested** against fake `mountinfo` files and a fake `execve` | `tests/test_container_contract.py` |
-| `--user`, the hardening flags, `--network clab`, the agent and `known_hosts` mounts, C8 from the container | **Not tested** (no Docker daemon) | — |
+| `--user`, the hardening flags, the agent and read-only `known_hosts` mounts, the `/state` bind mount, C8 from the container | **Observed** once: a fresh install on a lab SRX4100 from Docker Engine 29.0.4 on Linux, owner-verified, not certified. It needed `-e USER=app`, which the image now sets | [QA sweep][qa-sweep] |
+| `--network clab` | **Not tested** | — |
 | `/var/db/jwicket` needs root once; the `tls` listener settings; SSH forwarding refused | **Verified** on a lab SRX4100 by hand, not through this image | [lab evidence][srx4100] |
-| Anything the installer does on a device | **Unverified** (Q-INST-06) | — |
+| Anything the installer does on a device | **Uncertified** (Q-INST-06). M1 ran on the lab SRX4100 several times, and M3 once | [QA sweep][qa-sweep] and the records it links |
 
 To move the base image pin, resolve the new digest (for example
 `docker buildx imagetools inspect python:3.12-slim`), check it against the Docker Hub tags API, and
@@ -234,3 +241,4 @@ change both `FROM` lines together; the contract test requires them to agree.
 [ssh-add]: https://man.openbsd.org/ssh-add.1
 [ssh-agent]: https://man.openbsd.org/ssh-agent.1
 [srx4100]: ../../docs/evidence/2026-11-24-srx4100-lab/README.md
+[qa-sweep]: ../../docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md

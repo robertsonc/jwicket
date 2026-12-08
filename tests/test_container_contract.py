@@ -270,6 +270,13 @@ class DockerfileTests(unittest.TestCase):
         self.assertIn("HOME=/home/app", args_of("ENV")[0])
         self.assertTrue(ep.KNOWN_HOSTS.startswith("/home/app/.ssh/"))
 
+    def test_a_user_name_is_set_for_a_uid_the_image_does_not_know(self) -> None:
+        # getpass.getuser() reads LOGNAME and USER before it asks the passwd file, which has no entry for
+        # the --user uid; paramiko calls it while PyEZ reads the SSH configuration (QA sweep, 2026-12-07).
+        env = args_of("ENV")[0].split()
+        self.assertIn("USER=app", env)
+        self.assertIn("LOGNAME=app", env)
+
     def test_nothing_is_downloaded_outside_pip_and_no_secret_is_configured(self) -> None:
         for command in run_commands():
             for tool in ("curl", "wget", "git ", "apt-get", "chmod 777", "chmod -R"):

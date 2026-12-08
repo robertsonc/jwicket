@@ -327,6 +327,11 @@ jobs:
             echo "::error::without a /state mount, 'install --apply' must exit 2 (got $code)"
             exit 1
           fi
+          # A uid the image has no passwd entry for still has a user name (paramiko asks getpass.getuser()
+          # while PyEZ reads the SSH configuration; without one every device command failed, QA sweep
+          # 2026-12-07). The image's own interpreter, run in isolated mode, as an unknown uid.
+          docker run --rm --network none --user 54321:54321 --entrypoint /opt/jwicket-install/bin/python \
+            jwicket-install:ci -I -c 'import getpass; assert getpass.getuser() == "app", getpass.getuser()'
           # With a private (0700) bind mount owned by the caller, the installer itself runs (--help, exit 0).
           state="$RUNNER_TEMP/state"
           install -d -m 0700 "$state"

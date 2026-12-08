@@ -68,9 +68,12 @@ RUN set -eu; \
 COPY --from=build /opt/jwicket-install /opt/jwicket-install
 COPY entrypoint.py /opt/jwicket/entrypoint.py
 
-# HOME is set because a --user uid has no passwd entry in the image. No PYTHON* variables: the entry
-# point and the installer run with -I, which ignores them.
-ENV HOME=/home/app
+# HOME, USER and LOGNAME are set because a --user uid has no passwd entry in the image. Without USER or
+# LOGNAME, getpass.getuser() falls back to pwd.getpwuid() and raises KeyError; paramiko calls it while
+# PyEZ reads the SSH configuration, so every device command failed (lab SRX4100 QA sweep, 2026-12-07).
+# A caller's -e USER=... still wins. No PYTHON* variables: the entry point and the installer run with -I,
+# which ignores them.
+ENV HOME=/home/app USER=app LOGNAME=app
 WORKDIR /home/app
 USER 10001:10001
 

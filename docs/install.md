@@ -1,6 +1,6 @@
 # Installing J-Wicket on a lab SRX
 
-> Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
+> Only the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
 
 **LAB ONLY. Pre-release. Unsupported.** J-Wicket is at its foundation stage and has passed neither
 gate G1 ([governance](governance.md#3-gates-g0-to-g5)) nor a security review (Q-SEC-01). Nothing
@@ -176,7 +176,7 @@ included. Every built method is **unverified on a device**.
 | --- | --- | --- | --- | --- | --- |
 | [M1](#m1-workstation-installer-jwicket-install) workstation installer | You have CPython 3.9.2 or later and SSH to the box | Download and check 5 files, a virtual environment, 2 `pip` commands | `ssh` once (records the host key), `install --apply`, type the host name | Also 4 short paste units on the device, then `install --apply` within 10 minutes | Yes |
 | [M2](#m2-ansible-playbooks) Ansible playbooks | Several lab boxes, one at a time | As M1, on the controller, plus `ansible-core` | 1 playbook run for all hosts, 1 typed host name per host | Per host: 4 paste units, then a rerun for that host | Yes |
-| [M3](#m3-container-image) container image | You cannot install Python packages, but have Docker on Linux | A checkout, `make container-context`, `docker build` | As M1, through `docker run` | As M1 | Yes (you build the image locally; never yet built or run with Docker) |
+| [M3](#m3-container-image) container image | You cannot install Python packages, but have Docker on Linux | A checkout, `make container-context`, `docker build` | As M1, through `docker run` | As M1 | Yes (you build the image locally; one owner-verified fresh install on a lab SRX4100) |
 | [M4](#m4-on-box-op-script-run-locally) on-box op script | You have only the Junos CLI | None | 2 commands and a hash comparison (unit 0), 4 paste units, `op jwicket-install-op.py`, type the host name; with `tls`, first the certificate in the shell | The same (it adds NETCONF itself) | Yes |
 | [M4U](#m4u-the-same-op-script-with-op-url) op script from a URL | As M4, without copying a file | None | 4 paste units, 1 `op url` command with the hash, type the host name | The same | Yes, only with the hash from `main` |
 | [M5](#m5-the-device-pulls-the-bundle) device pull | The device should fetch the bundle itself | A URL the device can reach | An option of M1 (`--transfer`) | As M1 | Yes (options) |
@@ -716,8 +716,11 @@ or device pull: use M1 for those. `upgrade.yml`, `uninstall.yml` and `status.yml
 
 ## M3: container image
 
-**Unverified on a device**, and the image has not yet been built or run with Docker: CI's container
-job will be its first build.
+**Unverified on a device**: not certified (Q-INST-06), and run on a device once, owner-verified. CI's
+container job builds the image. Built on
+a lab server from the attested `v0.1.0.dev5` wheel, it installed dev5 afresh on the lab SRX4100 from
+Docker Engine 29.0.4 on Linux ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
+2026-12-07). That run needed `-e USER=app`, which the image now sets itself.
 
 For a Linux workstation with Docker where you cannot install Python packages. The image wraps M1;
 [deploy/container/README.md](../deploy/container/README.md) is the full guide. From a checkout:
@@ -748,6 +751,7 @@ among them, passes through unchanged. The entry point refuses every command but 
 `--rm` (a dry run keeps its run directory and the downloaded bundle there). `uninstall` writes its
 evidence directory under `/state` unless you give `--evidence-dir`. Mount an agent that holds
 only the lab key, added with `ssh-add -c`: a mounted agent socket can sign with every key it holds.
+`-c` needs `ssh-askpass` and a display; on a lab server without one, the guide says what to do.
 The certificate's private key is made in the container's memory and never written to `/state`.
 Limits: the entry point refuses `jwicket-install open` (exit 2): with `tls` nothing needs
 forwarding, and with `tunnel` run the `ssh -L` line on the workstation; with `tls`, check C8 runs

@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Draft.** Built in the same change as this spec (owner decision 4), against fake device sessions and synthetic replies. Only the workstation installer (M1) has run on a device: dev4 installed and uninstalled twice on one lab SRX4100 on 2026-12-06, owner-verified, not certified ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)). Nothing qualified. Every device step is **unverified** until the lab run Q-INST-06 records it, except steps marked "verified (spike)" or "verified on SRX4100", the latter from J-Wicket's own bundle run by hand on a lab SRX4100 ([srx4100]). Every installer prints `DEVICE_STATUS` (8.4) until the lab owner certifies Q-INST-06. Revision 4 (2026-11-25) applies that run's facts (22) |
+| Status | **Draft.** Built in the same change as this spec (owner decision 4), against fake device sessions and synthetic replies. Only the workstation installer (M1) and its container (M3) have run on a device: dev4 installed and uninstalled twice on one lab SRX4100 on 2026-12-06, owner-verified, not certified ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)), and M3 one fresh install of dev5 on the same device on 2026-12-07 ([QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)). Nothing qualified. Every device step is **unverified** until the lab run Q-INST-06 records it, except steps marked "verified (spike)" or "verified on SRX4100", the latter from J-Wicket's own bundle run by hand on a lab SRX4100 ([srx4100]). Every installer prints `DEVICE_STATUS` (8.4) until the lab owner certifies Q-INST-06. Revision 4 (2026-11-25) applies that run's facts (22) |
 | Parity priority | Beyond parity. J-Web 24.4 needs no install, and from Junos 25.2R1 J-Web itself is an optional package (6.13, M12). Installing J-Wicket is the precondition for every ledger row: a foundation (`P0`) enabler with no ledger row of its own |
 | Gate | Lab tooling for G1. **Every installer is lab-gated until G1 passes** (owner decision, 2026-11-24). Nothing here makes J-Wicket installable on a production SRX: that stays a G5 matter ([governance](../governance.md#3-gates-g0-to-g5)); what lifting the gate at G1 means is open question 1 |
 | Proposed release lanes | [Lab/dev, read-only alpha, and production](../governance.md#34-labdev-read-only-alpha-and-production) separate exploratory evidence from release qualification. The proposal does not lift this spec’s lab gate or relax installer refusals. |
@@ -1125,10 +1125,12 @@ Leaving a session also discards its uncommitted changes ([nc-sessions], **verifi
 `plan.WARNINGS` maps each identifier to its text; the constants in `plan.py` are the authoritative
 wording, and each names the Junos command it concerns (UI-006-03).
 
-- `DEVICE_STATUS`: "Only the workstation installer (M1) has run on a device: one lab SRX4100,
-  owner-verified, not certified. The other methods have not run on any device. Every device step stays
-  uncertified until lab test Q-INST-06 is certified." The owner reworded it on 2026-12-07 to match the
-  owner-verified M1 runs ([governance D26](../governance.md#25-decisions-pending)); until then it read
+- `DEVICE_STATUS`: "Only the workstation installer (M1) and its container (M3) have run on a device:
+  one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every
+  device step stays uncertified until lab test Q-INST-06 is certified." The owner reworded it on
+  2026-12-07 to match the owner-verified M1 runs ([governance D26](../governance.md#25-decisions-pending)),
+  and it names M3 since that method's first device run the same day
+  ([QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)); until then it read
   "This installer has not yet run on any device. Every device step is unverified until lab test
   Q-INST-06 is certified." The lab owner changes it again when Q-INST-06 is certified.
 - `POSTURE_WARNING`: "LAB ONLY. This adds 'set system scripts language python3'. That lets any

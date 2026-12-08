@@ -314,9 +314,9 @@ Minutes = NewType("Minutes", int)
 # ------------------------------------------------------------------------------------------------
 
 DEVICE_STATUS = (
-    "Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified, not "
-    "certified. The other methods have not run on any device. Every device step stays uncertified "
-    "until lab test Q-INST-06 is certified."
+    "Only the workstation installer (M1) and its container (M3) have run on a device: one lab "
+    "SRX4100, owner-verified, not certified. The other methods have not run on any device. Every "
+    "device step stays uncertified until lab test Q-INST-06 is certified."
 )
 
 POSTURE_WARNING = (
