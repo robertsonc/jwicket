@@ -520,7 +520,7 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 
 | ID | Test | Gate | Status (all cells "not run" unless stated) |
 | --- | --- | --- | --- |
-| [Q-RT-01](#q-rt-01-runtime-probe) | Runtime probe | G1 | **Pass** on SRX4100 25.2R1-S1.4 (Python 3.7.10, every module `ok`); **partial** on vSRX 24.4R2-S3.5 (spike T0, T5) |
+| [Q-RT-01](#q-rt-01-runtime-probe) | Runtime probe | G1 | **Pass** on SRX4100 25.2R1-S1.4 (Python 3.7.10, every module `ok`); **partial** on vSRX 24.4R2-S3.5 (spike T0, T5); **pass, not certified** on standalone vSRX 24.4R2.21 ([published dev6 runtime probe](evidence/2026-12-08-vsrx-dev6-alpha-exit/probe.json)) |
 | [Q-RT-02](#q-rt-02-daemonized-bundle-respawn-and-idle-footprint) | Daemonized bundle, respawn, idle footprint | G1 | **Met except idle memory** on SRX4100 25.2R1-S1.4 (daemonized, digest matched, refused start, restart after `kill -9` in 1.3 s and SIGTERM in 6.2 s, memory with one operator); **spike-equivalent partial** on vSRX 24.4R2-S3.5 (`wicket_spike.py`); **partial** on the same release with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): ten-minute idle memory, one signed-in operator's memory, and recovery after SIGTERM and SIGKILL recorded ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#ten-minute-idle-and-jet-supervisor-recovery); counted by D20) |
 | [Q-RT-03](#q-rt-03-sibling-module-imports) | Sibling-module imports | G1 | **Works** on SRX4100 25.2R1-S1.4 (`/var/db/scripts/jet` is first on `sys.path`) |
 | [Q-RT-04](#q-rt-04-survives-reboot) | Survives reboot | G2 (proposed) | Not run |
@@ -580,6 +580,12 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   built for 3.9, failed to import `typing.Protocol`; the code was changed for 3.7 and the probe
   re-run. The Junos 26.2R1-S2.3 install image also carries only `python3.7` (read from the image,
   not run). Evidence: [SRX4100 lab record](evidence/2026-11-24-srx4100-lab/README.md), [`probe.json`](evidence/2026-11-24-srx4100-lab/probe.json).
+
+- **Status, standalone vSRX 24.4R2.21:** **pass, not certified**, 8 December 2026 UTC. The
+  published dev6 bundle, registered as `jwicket_probe.py` and run under Veriexec enforcing, reported
+  Python 3.7.10, OpenSSL 1.1.1zb and all nine modules `ok`.
+  [Lab setup and artifact](evidence/2026-12-08-vsrx-dev6-alpha-exit/README.md#q-rt-01-runtime-probe-pass-on-this-build-not-certified);
+  [complete probe](evidence/2026-12-08-vsrx-dev6-alpha-exit/probe.json).
 
 #### Q-RT-02 Daemonized bundle, respawn and idle footprint
 

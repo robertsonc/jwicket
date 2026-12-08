@@ -20,6 +20,14 @@
 
 The manual correction applied only to this disposable device after comparing against the pre-install configuration and confirming no other extension-service entries existed. The baseline already included the lab transport, users, and traffic policy. The corrective commit was confirmed only after an independent exact comparison, and both the listener and daemon files remained absent. Do not use the correction as generic cleanup on other boxes.
 
+## Q-RT-01 runtime probe: pass on this build, not certified
+
+The released M1 installer registered the digest-matched bundle as `jwicket_probe.py` and ran it
+on-box through JET during C3. The [complete probe output](probe.json) records J-Wicket
+`0.1.0.dev6`, Python `3.7.10`, OpenSSL `1.1.1zb`, and `ok` for all nine required modules.
+This meets [Q-RT-01](../../governance.md#q-rt-01-runtime-probe) on standalone vSRX
+`24.4R2.21` with Veriexec enforcing. It does not cover any other vSRX release or certify a gate.
+
 ## 500-session functional boundary
 
 Two isolated endpoints held real TCP connections through the vSRX. The client added only the next connection at 500 and 501. For each request the Junos CLI counted the same matching sessions immediately before and after the J-Wicket API read. The API was read with `limit=500`, first without a filter and then with a device-side destination-port filter. No other traffic traversed the test vSRX. The first endpoint-harness attempt recorded no measurements; the following six are from the corrected harness.
