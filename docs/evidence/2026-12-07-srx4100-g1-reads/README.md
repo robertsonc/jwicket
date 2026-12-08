@@ -85,6 +85,8 @@ and the tests replay them.
    - Spec 004 now records the wrapper as verified and the entry layout as unknown.
    - Settling it needs a device with `security log report` and some records: a configuration
      change, not made here.
+   - Settled on 2026-12-08: a populated entry holds text lines
+     ([the log report record](../2026-12-08-srx4100-log-report/README.md)).
 2. **The CLI hint for a report type was wrong for six of the ten types.** When a report type
    returns nothing readable, the Logs view tells the operator to run
    `show security log report in-detail <type>`. On this release the CLI takes `session all`,
