@@ -28,7 +28,7 @@ class DefaultsTests(unittest.TestCase):
         self.assertTrue(got.server.loopback)
         self.assertFalse(got.server.tls_enabled)
         self.assertEqual(got.server.port, 8443)
-        self.assertEqual(got.server.allowed_hosts, ())
+        self.assertEqual(got.server.allowed_hosts, ("127.0.0.1:8443", "[::1]:8443", "localhost:8443"))
         self.assertEqual(got.auth.backend, "netconf")
         self.assertEqual(got.auth.netconf_host, "127.0.0.1")
         self.assertLess(got.auth.netconf_port, 1024)
@@ -72,7 +72,7 @@ class TransportRuleTests(unittest.TestCase):
             self.assertIn("TLS", str(ctx.exception))
 
     def test_non_loopback_bind_with_tls_is_allowed(self) -> None:
-        got = parse_settings(ini(server="bind = 0.0.0.0\n" + TLS))
+        got = parse_settings(ini(server="bind = 0.0.0.0\nallowed_hosts = fw.example.net:8443\n" + TLS))
         self.assertEqual(got.server.bind, "0.0.0.0")  # noqa: S104 - allowed only because TLS is set
 
     def test_loopback_variants_allowed_without_tls(self) -> None:
@@ -115,6 +115,41 @@ class TransportRuleTests(unittest.TestCase):
         for name in ("mgmt junos", "-lead", "a;b", "x" * 129, "../etc"):
             with self.subTest(name=name), self.assertRaises(ConfigError):
                 parse_settings(ini(server=f"routing_instance = {name}"))
+
+
+class DefaultHostAllowlistTests(unittest.TestCase):
+    """Architecture section 15, gap 5: with allowed_hosts unset, only the listen address's own names."""
+
+    def test_loopback_bind_accepts_the_local_names(self) -> None:
+        got = parse_settings(ini(server="port = 9000"))
+        self.assertEqual(got.server.allowed_hosts, ("127.0.0.1:9000", "[::1]:9000", "localhost:9000"))
+
+    def test_other_loopback_binds_add_their_own_address(self) -> None:
+        self.assertEqual(
+            parse_settings(ini(server="bind = 127.0.0.2")).server.allowed_hosts,
+            ("127.0.0.2:8443", "127.0.0.1:8443", "[::1]:8443", "localhost:8443"),
+        )
+        self.assertEqual(
+            parse_settings(ini(server="bind = ::1")).server.allowed_hosts,
+            ("[::1]:8443", "127.0.0.1:8443", "localhost:8443"),
+        )
+
+    def test_specific_bind_accepts_only_its_address(self) -> None:
+        got = parse_settings(ini(server="bind = 192.0.2.1\nport = 9443\n" + TLS))
+        self.assertEqual(got.server.allowed_hosts, ("192.0.2.1:9443",))
+        self.assertEqual(
+            parse_settings(ini(server="bind = 2001:db8::1\n" + TLS)).server.allowed_hosts, ("[2001:db8::1]:8443",),
+        )
+
+    def test_wildcard_bind_needs_allowed_hosts(self) -> None:
+        for bind in ("0.0.0.0", "::"):  # noqa: S104 - refused without allowed_hosts, the point
+            with self.subTest(bind=bind), self.assertRaises(ConfigError) as ctx:
+                parse_settings(ini(server=f"bind = {bind}\n" + TLS))
+            self.assertIn("allowed_hosts", str(ctx.exception))
+
+    def test_explicit_allowed_hosts_are_kept_as_given(self) -> None:
+        got = parse_settings(ini(server="allowed_hosts = jw.lab.test:8443"))
+        self.assertEqual(got.server.allowed_hosts, ("jw.lab.test:8443",))
 
 
 class AuthRuleTests(unittest.TestCase):

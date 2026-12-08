@@ -13,8 +13,10 @@ Where logs are depends on configuration, and the UI must say so instead of showi
   (J-Web's Monitor > Logs pages probably read it: inferred, research note 51 section 3.3); querying
   it uses ``get-sec-log-report-detail-<type>`` (``live._read_report``). The reply is a
   ``security-log-report-in-detail`` element holding ``entry`` elements (recorded on SRX4100
-  25.2R1-S1.4 with no records: one empty ``entry``); how a populated ``entry`` is laid out is
-  unverified, and ``reply_text`` reads only text (Q-REL-01).
+  25.2R1-S1.4: with records, one ``entry`` whose text holds one RFC 5424 line per record; with none,
+  one empty ``entry``). ``report_lines`` reads that text; other releases and platforms are unverified
+  (Q-REL-01), so an ``entry`` made of child elements is read as one key="value" line (a fallback
+  tested on synthetic fixtures only).
 * Deactivated statements are not in effect: a deactivated mode, report, stream or ``security log``
   is reported as such, never as configured. ``security log disable`` is reported, and the on-box
   sources are marked disabled rather than hidden (records written before may still be there).
@@ -304,6 +306,102 @@ def reply_text(reply: Element) -> str:
         if found is not None:
             return str(found.text or "")
     return str(reply.text or "") if local(reply.tag) != "rpc-reply" else ""
+
+
+# Whitespace controls inside a report value would split or reflow the line; other controls are removed
+# later by clean_lines, as for every log line.
+_VALUE_BREAKS = re.compile(r"[\r\n\t]+")
+
+
+def _quote(value: str) -> str:
+    """A value as the browser's structured-data reader takes it: inside double quotes, with backslash
+    escaping backslash and quote. A trailing "=" is escaped too, so a value ending in " key=" is not read
+    as a missing closing quote (logparse.js readStructured)."""
+    value = _VALUE_BREAKS.sub(" ", value).replace("\\", "\\\\").replace('"', '\\"')
+    if value.endswith("="):
+        value = value[:-1] + "\\="
+    return f'"{value}"'
+
+
+def _entry_pairs(entry: Element) -> List[Tuple[str, str]]:
+    """(key, value) of every element under ``entry``, in document order. A leaf gives its local name and
+    text; an element with children gives its own text, if any, and its descendants are keyed
+    parent.child, so no child is dropped. Text mixed in between elements is kept as ``entry-text``. Iterative: a deeply
+    nested hostile reply cannot exhaust the stack."""
+    pairs: List[Tuple[str, str]] = []
+    loose: List[str] = []
+    if entry.text and entry.text.strip():
+        loose.append(entry.text.strip())
+    stack: List[Tuple[Element, str]] = [(c, "") for c in reversed(list(entry))]
+    while stack:
+        node, prefix = stack.pop()
+        if node.tail and node.tail.strip():
+            loose.append(node.tail.strip())
+        name = local(node.tag)
+        if not name:  # comments and processing instructions
+            continue
+        key = f"{prefix}{name}"
+        children = list(node)
+        if any(local(c.tag) for c in children):
+            if node.text and node.text.strip():
+                pairs.append((key, node.text.strip()))
+            stack.extend((c, f"{key}.") for c in reversed(children))
+        else:
+            pairs.append((key, str(node.text or "").strip()))
+    if loose:
+        pairs.append(("entry-text", " ".join(loose)))
+    return pairs
+
+
+def entry_line(entry: Element) -> str:
+    """One report ``entry`` as text: its own text when it has no child elements (the recorded layout,
+    possibly many lines), otherwise its children as key="value" pairs in document order, the bare
+    structured-data form of RT_FLOW syslog lines (the unverified fallback; Spec 004, on-box report row).
+    An empty entry gives ""."""
+    if not any(local(c.tag) for c in entry):
+        # Comments may split the text; their tails are still the entry's text.
+        return str(entry.text or "") + "".join(str(c.tail or "") for c in entry)
+    return " ".join(f"{key}={_quote(value)}" for key, value in _entry_pairs(entry))
+
+
+def report_lines(reply: Element) -> List[str]:
+    """The lines of a ``get-sec-log-report-detail-<type>`` reply: a ``security-log-report-in-detail``
+    holding ``entry`` elements. Recorded on SRX4100 25.2R1-S1.4 (2026-12-08): one entry whose text is
+    every record, one indented RFC 5424 line each; with no records one empty entry. Text entries give
+    their lines, stripped, blanks dropped. Other releases are unverified (Q-REL-01), so an entry made of
+    child elements still gives one key="value" line (a fallback tested on synthetic fixtures only). A
+    reply with no ``entry`` falls back to ``reply_text``. Oversized replies are refused like file reads.
+    ``reply_text`` alone read only the report element's own whitespace and showed records as nothing."""
+    entries = _entries(reply)
+    parts: List[str] = []
+    size = 0
+    for entry in entries:
+        part = entry_line(entry)
+        size += len(part) + 1
+        if size > MAX_FILE_REPLY_CHARS:
+            break
+        parts.append(part)
+    raw = "\n".join(parts) if entries else reply_text(reply)
+    if size > MAX_FILE_REPLY_CHARS or len(raw) > MAX_FILE_REPLY_CHARS:
+        raise RpcFailed("decoded report exceeds the local reply budget", (
+            "This report is too large for J-Wicket to process. Narrow it with a time range or an expression."
+        ))
+    # Records are indented inside the entry; blank lines are empty entries or padding, not records.
+    return [ln.strip() for ln in clean_lines(raw) if ln.strip()]
+
+
+def _entries(reply: Element) -> List[Element]:
+    """The outermost ``entry`` elements, in document order. An entry nested in an entry is read as part
+    of its parent's pairs (entry.<name>): never dropped, never read twice."""
+    found: List[Element] = []
+    stack: List[Element] = [reply]
+    while stack:
+        node = stack.pop()
+        if node is not reply and local(node.tag) == "entry":
+            found.append(node)
+            continue
+        stack.extend(reversed(list(node)))
+    return found
 
 
 def _digest(line: str) -> str:
