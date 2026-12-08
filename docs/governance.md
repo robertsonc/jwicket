@@ -541,7 +541,7 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 | [Q-REL-01](#q-rel-01-recorded-replies) | Recorded replies | G1 | **Partial**: nineteen replies on SRX4100 25.2R1-S1.4, covering every RPC in `ALLOWED_RPCS` and each configuration filter, six of them a `read-only` class's refusals ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md); the report replies hold no records), and five session and log replies on [vSRX 24.4R2-S3.5](evidence/2026-11-26-vsrx-vlab/README.md#synthetic-policy-and-log-reply-capture); the replay tests pass; of three vSRX mismatches, two are fixed in the parser (`sess-state` now fills its own `validity` field and column, and `state` stays the HA state from `session-state`, by owner decision 2026-11-26; wing `tunnel` falls back to `tunnel-id` and other wing fields are kept as extras, [Spec 004 section 5.2](specs/004-live-sessions-and-logs.md)) and one is open (the full inventory filter rejected at `tenants`); coverage incomplete (vSRX part counted by owner decision D20, 2026-11-26) |
 | [Q-HA-01](#q-ha-01-chassis-cluster) | Chassis cluster | G2 | Not run |
 | [Q-HA-02](#q-ha-02-identify-the-local-node) | Identify the local node | G2 | Not run |
-| [Q-HA-03](#q-ha-03-multinode-high-availability) | Multinode High Availability | G2 | **Partial** on vSRX 24.4R2-S3.5: MNHA not detected by J-Wicket (dev3 inventory logic, run off-box against live NETCONF, returned `standalone` on both nodes); J-Wicket was not run on each node as the method says. Native unencrypted SRG0 peering and cold sync observed as preconditions only ([lab record](evidence/2026-11-26-vsrx-vlab/README.md#mnha-peer-and-cold-sync-retest)) |
+| [Q-HA-03](#q-ha-03-multinode-high-availability) | Multinode High Availability | G2 | **Partial, not certified** on vSRX 24.4R2.21: the on-box build at `edf7e07` detected MNHA on both nodes with a privileged account. Independent-node wording and full method evidence are still missing ([8 December lab record](evidence/2026-12-08-vsrx-mnha/README.md)). The earlier off-box dev3 trial did not detect MNHA. |
 | [Q-MGMT-01](#q-mgmt-01-central-management-signatures) | Central-management signatures | G2 | Not run |
 | [Q-LOG-01](#q-log-01-log-source-matrix) | Log source matrix | G2 | Not run |
 | [Q-SEC-01](#q-sec-01-internal-security-review) | Internal security review | G1 (repeated for G3) | Not run |
@@ -1259,14 +1259,24 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Purpose:** detect Multinode High Availability (MNHA) and define J-Wicket's behaviour on each
   node. MNHA is two firewalls "presenting themselves as independent nodes to the rest of the
   network", and Juniper recommends configuration groups with `commit peers-synchronize`
-  (**verified**, Juniper MNHA page). J-Wicket detects MNHA from the presence of an active (not
-  deactivated) `chassis high-availability` only (**inferred** to be enough).
+  (**verified**, Juniper MNHA page). J-Wicket detects configured MNHA from an active committed
+  `chassis high-availability peer-id` with a name and IP. After a minimal inventory read, it can
+  request just those peer fields using the existing operator session. It does not infer live
+  peer health from configuration or a standalone device from an unreadable HA result.
 - **Method:** on a lab MNHA pair: capture the `chassis high-availability` configuration and, with
   lab-only tooling, `get-chassis-high-availability-information` (not allowlisted); run J-Wicket on
   each node; record session fields, and whether `commit peers-synchronize` is configured.
 - **Pass:** MNHA detected on both nodes; the UI says it is one node of two independent devices; any
   RPC added goes through the allowlist rule with its recorded reply.
 - **Platforms:** a lab MNHA pair (record the platform).
+- **Status, vSRX 24.4R2.21 lab pair (8 December 2026):** partial, not certified.
+  - The local on-box build at `edf7e07` detected MNHA on both nodes with the reference account.
+    The restricted account on both nodes and the known-standalone control showed `HA unknown`.
+  - Browser Sessions reads succeeded, but individual session fields were not recorded.
+    The fixture omitted `commit peers-synchronize`; effective configuration sync was not
+    independently verified. Native CLI verified peer connection and cold sync, not failover.
+  - The UI does not explicitly say this is one of two independent devices.
+    See the [lab record](evidence/2026-12-08-vsrx-mnha/README.md) for the build digest and exact coverage.
 - **Status, vSRX 24.4R2-S3.5 lab pair (26 November 2026):** partial, not certified.
   - Against the criterion: MNHA was not detected by J-Wicket. J-Wicket dev3's inventory logic, run
     off-box against live NETCONF replies from both nodes, returned `standalone` with a warning that
@@ -1643,7 +1653,7 @@ platform and release, and is "qualified" only as [3.2](#32-what-qualified-platfo
 
 | Platform | 22.4 | 23.4 | 24.4 | 25.2 |
 | --- | --- | --- | --- | --- |
-| vSRX | not run | not run | **Spike-equivalent on 24.4R2-S3.5**, all by `wicket_spike.py`: Q-RT-01, Q-RT-02 and the vSRX part of Q-NET-01 partial ([4.3](#43-runtime), [4.5](#45-transport-and-network) list the criteria met and not met). [24.4R2-S3.5 lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md), two standalone vSRXs, with an uncommitted, lab-only **proof build** derived from dev3, not J-Wicket's own released bundle (final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): Q-RT-02, Q-TLS-01, Q-AUTH-01, Q-AUTH-03, Q-NET-03 and the vSRX part of Q-NET-01 partial, for that build only (counted by owner decision D20, 2026-11-26); five recorded replies for Q-REL-01 (partial); Q-HA-03 partial (dev3 inventory logic run off-box did not detect MNHA); Q-CHG-03 partial from one native Junos rollback observation, no J-Wicket protocol (counted by owner decision D21, 2026-11-26). J-Wicket's own bundle: not run. Every other test: not run. Not qualified |
+| vSRX | not run | not run | **Spike-equivalent on 24.4R2-S3.5**, all by `wicket_spike.py`: Q-RT-01, Q-RT-02 and the vSRX part of Q-NET-01 partial ([4.3](#43-runtime), [4.5](#45-transport-and-network) list the criteria met and not met). [24.4R2-S3.5 lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md), two standalone vSRXs, with an uncommitted, lab-only **proof build** derived from dev3, not J-Wicket's own released bundle (final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): Q-RT-02, Q-TLS-01, Q-AUTH-01, Q-AUTH-03, Q-NET-03 and the vSRX part of Q-NET-01 partial, for that build only (counted by owner decision D20, 2026-11-26); five recorded replies for Q-REL-01 (partial); Q-HA-03 partial (dev3 inventory logic run off-box did not detect MNHA); Q-CHG-03 partial from one native Junos rollback observation, no J-Wicket protocol (counted by owner decision D21, 2026-11-26). J-Wicket's own bundle was not run in that November trial. [8 December 24.4R2.21 lab retest](evidence/2026-12-08-vsrx-mnha/README.md): Q-HA-03 partial, configured MNHA detected on both nodes with the local on-box build at `edf7e07`, not a release artifact. Not qualified |
 | SRX300 class | not run | not run | not run | not run |
 | SRX1500 | not run | not run | not run | not run |
 | SRX4100 | not run | not run | not run | **J-Wicket's own bundle on 25.2R1-S1.4**: Q-RT-01 pass; Q-RT-02 and Q-AUTH-01 met except one criterion each; Q-RT-03 works; Q-TLS-01, Q-REL-01 partial; Q-NET-01 fxp0 part met; Q-NET-03 fails ([evidence](evidence/2026-11-24-srx4100-lab/README.md)). [Dev3 follow-up](evidence/2026-11-26-srx4100-dev3/README.md): Q-AUTH-03 partial (restricted-class inventory and log denial). [G1 reads on dev6](evidence/2026-12-07-srx4100-g1-reads/README.md), 7 December, not certified: Q-RT-02 idle memory, Q-TLS-01 compression and handshake time, Q-REL-01 a reply for every allowlisted RPC and filter, Q-AUTH-03 `read-only` refusals, Q-LOAD-03 where NETCONF reads are logged. Not qualified |
