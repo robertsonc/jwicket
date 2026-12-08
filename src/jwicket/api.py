@@ -800,14 +800,29 @@ def healthz(_req: Request) -> Response:
     return Response.json(200, {"status": "ok"})
 
 
+def signed_in_guard(app: App) -> Callable[[Request], Optional[Response]]:
+    """The router's default check for every route not added as public: no live session, the 401.
+    It leaves the idle clock alone (``touch=False``); the handler's own check refreshes it as usual."""
+
+    def guard(req: Request) -> Optional[Response]:
+        if app.sessions.get(req.cookie(), touch=False) is not None:
+            return None
+        return signin_required(app, req)
+
+    return guard
+
+
 def build_router(app: App) -> Router:
-    router = Router()
-    router.add("GET", "/", lambda _r: serve_asset("index.html"))
-    router.add_prefix("GET", "/static/", lambda _r, rest: serve_asset(rest))
-    router.add("GET", "/healthz", healthz)
-    router.add("GET", "/api/session", lambda r: get_session(app, r))
-    router.add("POST", "/api/login", lambda r: login(app, r))
-    router.add("POST", "/api/logout", lambda r: logout(app, r))
+    """Every route needs a signed-in session unless added with ``public=True`` (architecture section
+    15, gap 4). The public ones are the page and its assets, the health probe, and the three session
+    endpoints, which answer without a session by design."""
+    router = Router(guard=signed_in_guard(app))
+    router.add("GET", "/", lambda _r: serve_asset("index.html"), public=True)
+    router.add_prefix("GET", "/static/", lambda _r, rest: serve_asset(rest), public=True)
+    router.add("GET", "/healthz", healthz, public=True)
+    router.add("GET", "/api/session", lambda r: get_session(app, r), public=True)
+    router.add("POST", "/api/login", lambda r: login(app, r), public=True)
+    router.add("POST", "/api/logout", lambda r: logout(app, r), public=True)
     add_read_route(router, "/api/inventory", app, inventory)
     add_read_route(router, "/api/export", app, export)
     from jwicket import live  # live imports helpers from this module, so import it late
@@ -817,4 +832,6 @@ def build_router(app: App) -> Router:
 
 
 # Re-exported for tests that want to assert error mapping without reaching into junos.errors.
-__all__ = ["App", "RpcDenied", "build_router", "bundle_payload_sha256", "read_snapshot", "signin_required"]
+__all__ = [
+    "App", "RpcDenied", "build_router", "bundle_payload_sha256", "read_snapshot", "signed_in_guard", "signin_required",
+]

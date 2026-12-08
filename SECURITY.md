@@ -157,9 +157,8 @@ report that only restates one is not needed.
    (the `sys.path` scrub above), and anyone who can write `/var/db/scripts/jet/` can also replace
    the bundle.
 8. **Code-level gaps** found while documenting, listed in
-   [docs/architecture.md](docs/architecture.md#15-known-gaps-in-the-current-code): authentication is
-   checked per handler, not centrally; a user confined to a logical
-   system may see their scope labelled "Root system"; a configuration part hidden by a deny rule
+   [docs/architecture.md](docs/architecture.md#15-known-gaps-in-the-current-code): a user confined
+   to a logical system may see their scope labelled "Root system"; a configuration part hidden by a deny rule
    cannot be told from one that is not configured; other services on the same host can receive the
    session cookie, because cookies are not isolated by port (RFC 6265, section 8.5). The sign-in
    limits still allow two deliberate lockouts: anyone who fails a named account's sign-in 5 times a

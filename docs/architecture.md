@@ -1008,7 +1008,6 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 
 - J-Wicket has had no security review against these classes (Q-SEC-01, G1) and no external
   penetration test (Q-SEC-02, G4).
-- Authentication is checked in each handler, not centrally ([gap 4](#15-known-gaps-in-the-current-code)).
 - A DNS-rebinding page is refused by the Host allowlist, which is now on by default
   ([gap 5](#15-known-gaps-in-the-current-code)); an `allowed_hosts` set by hand to a name that an
   attacker's DNS can also answer would undo that.
@@ -1043,8 +1042,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 
 Each is an observation from reading the code on 2026-11-24, for the owners of those files and the
 Q-SEC-01 review, checked again against the code on 2026-11-25 after the UI follow-up. Gaps 1 and 2
-were closed in the code on 2026-11-24 and gap 3 was narrowed; gap 5 was closed on 2026-12-08. They keep their numbers, with what
-changed, so that links to them still lead here.
+were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were closed on
+2026-12-08. They keep their numbers, with what changed, so that links to them still lead here.
 
 1. **Closed: the session-list guard failed open.** It used to pull the rows with no 5,000-session
    check when the summary read failed or a filtered summary had no match count. Now
@@ -1067,11 +1066,17 @@ changed, so that links to them still lead here.
    ([section 3.2](#32-sign-in)). What remains: behind the tunnel the per-source budget (20 failures a
    minute) is shared by every operator, and a named account can be locked out from one address by
    failing its sign-in ([section 7](#7-junos-aaa)).
-4. **Authentication is per handler.** Each route calls the session check itself; tests list the
-   protected paths by hand. A new route that forgets the check would not be caught. The 401 body now
-   comes from one helper ([`api.signin_required`](../src/jwicket/api.py)), but each route still
-   decides to call it. A test that walks the router and expects 401 on every non-public route would
-   close this.
+4. **Closed: authentication was per handler.** Each route called the session check itself, and tests
+   listed the protected paths by hand, so a new route that forgot the check would not have been
+   caught. Since 2026-12-08 the [`Router`](../src/jwicket/web/server.py) refuses every route that is
+   not added with `public=True` until its guard, [`api.signed_in_guard`](../src/jwicket/api.py),
+   finds a live session; the 401 comes from [`api.signin_required`](../src/jwicket/api.py), and a
+   router built without a guard answers 500 on its protected routes rather than serving them. The
+   public routes are the page and `/static/`, `/healthz`, `/api/session`, `/api/login` and
+   `/api/logout`. Handlers keep their own checks. [`test_route_auth.py`](../tests/test_route_auth.py)
+   walks the router the daemon serves: every protected route answers 401 without a cookie and with
+   an unknown one, a route added without its own check is still refused, and the public set is
+   pinned, so adding a public route changes that test in the same commit.
 5. **Closed: no Host allowlist by default.** `allowed_hosts` used to be empty unless set, so any
    `Host` was accepted. Since 2026-12-08, when it is not set,
    [`settings.default_allowed_hosts`](../src/jwicket/settings.py) derives it from the listen address
