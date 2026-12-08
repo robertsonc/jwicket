@@ -34,14 +34,16 @@ management address runs throughout.
    - `delete firewall family inet filter JWICKET-9443-LAB`;
    - `delete system scripts language python3`.
 4. A read-only check: no J-Wicket application entry, filter or `language python3` remains. The only
-   lines naming J-Wicket are the accounts `jwicket`, `jwicket-ro`, `jwicket-root`, `jwicket-rw`,
-   `jwrw` and the class `jwicket-rw`. No J-Wicket file is left in `/var/db/scripts/jet` or
+   lines naming J-Wicket are the lab sign-in accounts and their class (written `ACCOUNT_*` and
+   `CLASS_RW` in the record) and the installing account `jwicket`. No J-Wicket file is left in `/var/db/scripts/jet` or
    `/var/db/jwicket`.
 
 **Part B: the install guide's prerequisites, without root.** The installers never touch accounts and
 never make or remove `/var/db/jwicket` ([install guide](../install.md#the-state-directory-once-as-root)).
-The plan first deleted and re-created both, which needs root's password; Claude Code does not type
-passwords, so the owner chose on 2026-12-07 to keep them. After Part A, the account `jwicket` and an
+The plan first deleted and re-created both. The directory needs root's password, and Claude Code
+does not type passwords, so the owner chose on 2026-12-07 to keep both. The account alone does not
+need root: another super-user login, with its own key on the lab server, could delete it and create it
+again with the same uid, which then still owns the directory. After Part A, the account `jwicket` and an
 empty `/var/db/jwicket` are what the install guide's prerequisites leave, so the device is in the
 state a fresh install starts from.
 1. One CLI commit as `jwicket`, `commit confirmed 5`, then confirmed after a login with the new key

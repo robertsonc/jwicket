@@ -24,7 +24,7 @@
 | A2. Uninstall apply, attempt 1 | 00:02:58 | 2 | After the gate: "The evidence directory cannot be created", because the `--evidence-dir` given did not exist. Nothing was written to the device ([finding 1](#findings)) |
 | A2. Uninstall apply | 00:03:28 | 0 | Logs fetched to the evidence directory first. Committed, C12, C10 and C11 passed, confirmed (device 18:37:03) |
 | A3. Clean-up commit | 00:04 | n/a | As `jwicket` at the CLI: the `fxp0` filter input, the filter `JWICKET-9443-LAB` and `language python3` deleted. `commit confirmed 5` at 18:37:42 device time, confirmed at 18:37:52 after a check |
-| A4. After removal | 00:04:53 | n/a | No app entry, filter or `language python3`. Only the accounts `jwicket`, `ACCOUNT_RO`, `ACCOUNT_ROOT`, `ACCOUNT_RW`, `ACCOUNT_RW2` and the class `CLASS_RW` name J-Wicket. `/var/db/scripts/jet` holds no J-Wicket file, and `/var/db/jwicket` is empty. Nothing answers on 9443 |
+| A4. After removal | 00:04:53 | n/a | No app entry, filter or `language python3`. Only the accounts `jwicket`, `ACCOUNT_RO`, `ACCOUNT_ROOT`, `ACCOUNT_RW`, `ACCOUNT_RW2` and the class `CLASS_RW` name J-Wicket. The check matched names containing `jwicket`: two more lab sign-in accounts, `ACCOUNT_RO2` (read-only) and `ACCOUNT_ROOT2` (super-user), were found in `show configuration system login` after the run, and were kept. `/var/db/scripts/jet` holds no J-Wicket file, and `/var/db/jwicket` is empty. Nothing answers on 9443 |
 | B1. Container key | about 00:13 | n/a | The new key added to `jwicket`: `commit confirmed 5` at 18:46:32 device time, a login with it from the lab server at 18:46:33, confirmed at 18:46:41 |
 | B2. Before Part C | 00:13:41 | n/a | Snapshot and the full configuration, kept on the desk for step C4's diff |
 | C1. Image | 00:05 to 00:06:24 | 0 | Context made on the desk (P-A passed), image built on the lab server, user `10001:10001` |
@@ -48,7 +48,7 @@
 
 ## Part B: the prerequisites without root
 
-The plan first deleted and re-created the account `jwicket` and `/var/db/jwicket`. Both need root: no super-user-class account can make or remove an entry of `/var/db` ([install guide](../../install.md#the-state-directory-once-as-root)). Claude Code does not type passwords, so the owner chose to keep them ("Skip root (Recommended)"). After Part A they were what the install guide's prerequisites leave behind: the account, and the state directory, empty, owned by it, mode 0700. So Part C started from the state a fresh install starts from. Root's one-time directory step and the deletion of the account were not covered.
+The plan first deleted and re-created the account `jwicket` and `/var/db/jwicket`. The directory needs root: no super-user-class account can make or remove an entry of `/var/db` ([install guide](../../install.md#the-state-directory-once-as-root)). Claude Code does not type passwords, so the owner chose to keep both ("Skip root (Recommended)"). The account did not need root, as the owner pointed out after the run. Another super-user login, `ACCOUNT_ROOT2`, logs in from the lab server with its own key and strict host-key checking (checked at 00:30:28). It could delete `jwicket` and create it again with uid 2014, which still owns the directory. After Part A they were what the install guide's prerequisites leave behind: the account, and the state directory, empty, owned by it, mode 0700. So Part C started from the state a fresh install starts from. Root's one-time directory step and the deletion of the account were not covered.
 
 ## Findings
 
@@ -81,4 +81,4 @@ The plan first deleted and re-created the account `jwicket` and `/var/db/jwicket
 - **C:** `C1-context.txt`, `C1-build.txt`, `C2-run.sh`, `C3-dry-run-attempt1.txt`, `C3-dry-run.txt`, `C3-apply.txt`, `C4-snap-after.txt`, `C4-after-reads.txt`, `C4-config-before-after.diff`, `C4-alarms-later.txt`.
 - **Throughout:** `ping-mgmt.raw.txt`.
 
-The following are not recorded: J-Wicket's logs fetched by the uninstall, the full configurations, the receipt, keys, passwords and tokens. Redactions: `SERIAL`, `LAB_HOSTNAME`, `LAB_MGMT_IP`, `LAB_MGMT_NET`, `LAB_SERVER_IP`, `LAB_SERVER`, `DESK_IP`, `DEVICE_MANAGER_SRC_IP`, `MANAGER_IP`, `ADMIN_A` to `ADMIN_C`, `ACCOUNT_RO`, `ACCOUNT_RW`, `ACCOUNT_RW2`, `ACCOUNT_ROOT`, `CLASS_RW`, `SCRATCH` and `~`.
+The following are not recorded: J-Wicket's logs fetched by the uninstall, the full configurations, the receipt, keys, passwords and tokens. Redactions: `SERIAL`, `LAB_HOSTNAME`, `LAB_MGMT_IP`, `LAB_MGMT_NET`, `LAB_SERVER_IP`, `LAB_SERVER`, `DESK_IP`, `DEVICE_MANAGER_SRC_IP`, `MANAGER_IP`, `ADMIN_A` to `ADMIN_C`, `ACCOUNT_RO`, `ACCOUNT_RO2`, `ACCOUNT_RW`, `ACCOUNT_RW2`, `ACCOUNT_ROOT`, `ACCOUNT_ROOT2`, `CLASS_RW`, `SCRATCH` and `~`.
