@@ -81,6 +81,16 @@ class AllowlistTests(unittest.TestCase):
 
 
 class FilterTests(unittest.TestCase):
+    def test_mnha_filters_request_peer_fields_only(self) -> None:
+        for filter_xml in (S.INVENTORY_FILTER, S.MNHA_FILTER):
+            with self.subTest(filter_xml=filter_xml):
+                chassis = kid(xml(filter_xml), "chassis")
+                self.assertEqual(child_tags(chassis), ["high-availability"])
+                ha = kid(chassis, "high-availability")
+                self.assertEqual(child_tags(ha), ["peer-id"])
+                self.assertEqual(child_tags(kid(ha, "peer-id")), ["name", "peer-ip"])
+        self.assertEqual(child_tags(xml(S.MNHA_FILTER)), ["chassis"])
+
     def test_inventory_filter_is_narrow(self) -> None:
         root = xml(S.INVENTORY_FILTER)
         self.assertEqual(child_tags(root),

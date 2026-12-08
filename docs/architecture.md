@@ -478,8 +478,10 @@ never merges them.
   deactivated LSYS or TSYS is marked and warned (`test_inactive_tenant_is_marked_and_warned`).
 - If the device rejects the full filter (for example a release without `tenants`), J-Wicket retries
   with the root's security policies, zones and address books and its applications only, and the
-  snapshot says that logical systems, tenant systems, central-management connections, the
-  configured time zone and Multinode HA settings are not shown.
+  snapshot says that logical systems, tenant systems, central-management connections
+  and the configured time zone are not shown. If there is no confirmed chassis cluster, one separate
+  committed configuration read asks only for the MNHA peer fields. A missing peer is not evidence
+  of standalone mode.
 - Flow sessions are root only: `/api/sessions` with any other scope is refused with 400. Whether an
   unscoped session list on a device with logical systems returns only the root logical system or
   all of them is **unknown** (Q-REL-01).
