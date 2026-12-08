@@ -425,10 +425,10 @@ class RequestTests(unittest.TestCase):
 class RouterTests(unittest.TestCase):
     def make(self) -> Router:
         router = Router()
-        router.add("GET", "/a", lambda r: H.Response.json(200, {"route": "a"}))
-        router.add("POST", "/a", lambda r: H.Response.json(200, {"route": "post-a"}))
-        router.add("POST", "/b", lambda r: H.Response.json(200, {"route": "b"}))
-        router.add_prefix("GET", "/static/", lambda r, rest: H.Response.json(200, {"rest": rest}))
+        router.add("GET", "/a", lambda r: H.Response.json(200, {"route": "a"}), public=True)
+        router.add("POST", "/a", lambda r: H.Response.json(200, {"route": "post-a"}), public=True)
+        router.add("POST", "/b", lambda r: H.Response.json(200, {"route": "b"}), public=True)
+        router.add_prefix("GET", "/static/", lambda r, rest: H.Response.json(200, {"rest": rest}), public=True)
         return router
 
     def dispatch(self, method: str, path: str) -> H.Response:
