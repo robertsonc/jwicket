@@ -1,0 +1,110 @@
+<nc:rpc-reply xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0" xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos" message-id="1-config-inventory">
+<nc:rpc-error database="committed" inherit="inherit" groups="groups">
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>security</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>applications</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>logical-systems</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>security</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>applications</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>tenants</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>security</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>applications</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>system</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>services</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>services</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+<nc:rpc-error>
+<nc:error-type>protocol</nc:error-type>
+<nc:error-tag>operation-failed</nc:error-tag>
+<nc:error-severity>error</nc:error-severity>
+<nc:error-message>permission denied</nc:error-message>
+<nc:error-info>
+<nc:bad-element>chassis</nc:bad-element>
+</nc:error-info>
+</nc:rpc-error>
+</nc:rpc-reply>

@@ -1611,7 +1611,7 @@ class LogsView {
       message,
       hint: fixture
         ? 'This is fixture data: the fixture has no lines for this report type. It says nothing about a real device.'
-        : `On-box reporting itself may still work: a single report type can be unavailable (a feature without its licence, or not configured) while others answer. Check on the device: show security log report in-detail ${type}`,
+        : `On-box reporting itself may still work: a single report type can be unavailable (a feature without its licence, or not configured) while others answer. Check on the device: ${this.lp.reportCommand(type)}`,
       actions,
     };
   }

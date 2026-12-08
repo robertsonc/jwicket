@@ -11,8 +11,10 @@ Where logs are depends on configuration, and the UI must say so instead of showi
   security log buffer and in a syslog file that takes RT_FLOW (inferred; Spec 004 section 7.10,
   confirmed by qualification Q-LOG-01). ``security log report`` keeps an on-box reporting database
   (J-Web's Monitor > Logs pages probably read it: inferred, research note 51 section 3.3); querying
-  it uses ``get-sec-log-report-detail-<type>`` (``live._read_report``), whose reply wrapper is
-  unverified (Q-REL-01).
+  it uses ``get-sec-log-report-detail-<type>`` (``live._read_report``). The reply is a
+  ``security-log-report-in-detail`` element holding ``entry`` elements (recorded on SRX4100
+  25.2R1-S1.4 with no records: one empty ``entry``); how a populated ``entry`` is laid out is
+  unverified, and ``reply_text`` reads only text (Q-REL-01).
 * Deactivated statements are not in effect: a deactivated mode, report, stream or ``security log``
   is reported as such, never as configured. ``security log disable`` is reported, and the on-box
   sources are marked disabled rather than hidden (records written before may still be there).

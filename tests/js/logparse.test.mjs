@@ -589,3 +589,35 @@ test('control-character helpers are re-exported from format.js and still work', 
   assert.deepEqual(toks.filter((t) => t.t === 'ctl').map((t) => t.v), [RLO]);
   assert.equal(toks.map((t) => t.v).join(''), `Nov 24 07:00:00 fw mgd[1]: UI_COMMIT: User 'a${RLO}b' x`, 'lossless');
 });
+
+test('reportCommand spells each report type as the CLI takes it (recorded on SRX4100 25.2R1-S1.4)', () => {
+  // `| display xml rpc` on the device paired each CLI form with get-sec-log-report-detail-<type>.
+  const cli = {
+    'session-all': 'session all', 'session-close': 'session close', 'session-create': 'session create',
+    'session-deny': 'session deny', screen: 'screen', 'idp-all': 'idp all', 'utm-all': 'utm all',
+    'ipsec-vpn': 'ipsec-vpn', threat: 'threat', all: 'all',
+  };
+  for (const [type, words] of Object.entries(cli)) {
+    assert.equal(lp.reportCommand(type), `show security log report in-detail ${words}`, type);
+  }
+});
+
+test('the recorded SRX4100 messages excerpt parses as BSD syslog, either host spacing', () => {
+  // tests/fixtures/recorded-srx4100-25.2R1-S1.4/get-log-messages.xml: 15 lines kept from a get-log reply.
+  const xml = readFileSync(new URL('../fixtures/recorded-srx4100-25.2R1-S1.4/get-log-messages.xml', import.meta.url), 'utf8');
+  const text = xml.split('encoding="text">')[1].split('</file-content>')[0]
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const lines = text.split('\n').filter((l) => l.length > 0);
+  assert.equal(lines.length, 15);
+  assert.match(lines[0], /^Dec {2}7 12:45:00 LAB_HOSTNAME newsyslog/, 'the rotation line has one space before the host');
+  assert.match(lines[1], /^Dec {2}7 12:45:00 {2}LAB_HOSTNAME nstraced/, 'the others have two');
+  const parsed = lines.map((l) => lp.parse(l));
+  for (const p of parsed) {
+    assert.equal(p.format, 'bsd');
+    assert.equal(p.host, 'LAB_HOSTNAME');
+  }
+  assert.deepEqual(parsed.map((p) => p.daemon), ['newsyslog', 'nstraced', null, 'sshd', 'nstraced', null, 'sshd', 'sshd',
+    'inetd', 'sshd', 'nstraced', 'mgd', 'craftd', 'cscript', 'aamwd']);
+  assert.equal(parsed[11].tag, 'UI_DBASE_LOGIN_EVENT');
+  assert.equal(parsed[14].message.slice(0, 3), '<2>', 'entities decoded once, by the XML reader');
+});

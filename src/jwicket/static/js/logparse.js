@@ -1493,3 +1493,14 @@ export function isSelfRead(parsed, user) {
   const who = (p.fields && p.fields.username) || (/User '([^']*)' used NETCONF client/.exec(p.message || '') || [])[1];
   return who === user;
 }
+
+/**
+ * The CLI command that reads one on-box report type, for hints that send the operator to the device.
+ * The RPC names hyphenate every type (get-sec-log-report-detail-session-all), but the CLI spells the
+ * compound ones as two words: `show security log report in-detail session all`, `idp all`, `utm all`;
+ * `ipsec-vpn` keeps its hyphen. Recorded with `| display xml rpc` on SRX4100 25.2R1-S1.4, where
+ * `in-detail session-all` is a syntax error (docs/evidence/2026-12-07-srx4100-g1-reads/).
+ */
+export function reportCommand(type) {
+  return `show security log report in-detail ${String(type).replace(/^(session|idp|utm)-/, '$1 ')}`;
+}
