@@ -1086,7 +1086,18 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   corrected; default intervals confirmed or changed so that one open view stays within the budget
   (D9).
 - **Platforms:** lab vSRX on each release; SRX300 class.
-- **Status:** not run.
+- **Status:** not run. A first observation on SRX4100 25.2R1-S1.4, from the log lines of two
+  scripted NETCONF captures, not J-Wicket's polling
+  ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md#findings), 7 December, not
+  certified):
+  - Each RPC that ran wrote one `UI_NETCONF_CMD` line, and `close-session` one more. Each session
+    wrote 7 lines of its own.
+  - A refused operational RPC wrote `UI_CMDLINE_DENIED` instead, and syslog folded identical
+    consecutive lines. A refused configuration read wrote one denial line per element.
+  - The lines went to `interactive-commands` (`interactive-commands any`) and none to `messages`,
+    although `messages` records `authorization info`. So the facility cited above does not hold on
+    this release.
+  - That file turns over at 1024K here. Lines per view per minute were not measured.
 
 ### 4.7 Release coverage
 
@@ -1598,7 +1609,7 @@ platform and release, and is "qualified" only as [3.2](#32-what-qualified-platfo
 | vSRX | not run | not run | **Spike-equivalent on 24.4R2-S3.5**, all by `wicket_spike.py`: Q-RT-01, Q-RT-02 and the vSRX part of Q-NET-01 partial ([4.3](#43-runtime), [4.5](#45-transport-and-network) list the criteria met and not met). [24.4R2-S3.5 lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md), two standalone vSRXs, with an uncommitted, lab-only **proof build** derived from dev3, not J-Wicket's own released bundle (final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): Q-RT-02, Q-TLS-01, Q-AUTH-01, Q-AUTH-03, Q-NET-03 and the vSRX part of Q-NET-01 partial, for that build only (counted by owner decision D20, 2026-11-26); five recorded replies for Q-REL-01 (partial); Q-HA-03 partial (dev3 inventory logic run off-box did not detect MNHA); Q-CHG-03 partial from one native Junos rollback observation, no J-Wicket protocol (counted by owner decision D21, 2026-11-26). J-Wicket's own bundle: not run. Every other test: not run. Not qualified |
 | SRX300 class | not run | not run | not run | not run |
 | SRX1500 | not run | not run | not run | not run |
-| SRX4100 | not run | not run | not run | **J-Wicket's own bundle on 25.2R1-S1.4**: Q-RT-01 pass; Q-RT-02 and Q-AUTH-01 met except one criterion each; Q-RT-03 works; Q-TLS-01, Q-REL-01 partial; Q-NET-01 fxp0 part met; Q-NET-03 fails ([evidence](evidence/2026-11-24-srx4100-lab/README.md)). [Dev3 follow-up](evidence/2026-11-26-srx4100-dev3/README.md): Q-AUTH-03 partial (restricted-class inventory and log denial). [G1 reads on dev6](evidence/2026-12-07-srx4100-g1-reads/README.md), 7 December, not certified: Q-RT-02 idle memory, Q-TLS-01 compression and handshake time, Q-REL-01 a reply for every allowlisted RPC and filter, Q-AUTH-03 `read-only` refusals. Not qualified |
+| SRX4100 | not run | not run | not run | **J-Wicket's own bundle on 25.2R1-S1.4**: Q-RT-01 pass; Q-RT-02 and Q-AUTH-01 met except one criterion each; Q-RT-03 works; Q-TLS-01, Q-REL-01 partial; Q-NET-01 fxp0 part met; Q-NET-03 fails ([evidence](evidence/2026-11-24-srx4100-lab/README.md)). [Dev3 follow-up](evidence/2026-11-26-srx4100-dev3/README.md): Q-AUTH-03 partial (restricted-class inventory and log denial). [G1 reads on dev6](evidence/2026-12-07-srx4100-g1-reads/README.md), 7 December, not certified: Q-RT-02 idle memory, Q-TLS-01 compression and handshake time, Q-REL-01 a reply for every allowlisted RPC and filter, Q-AUTH-03 `read-only` refusals, Q-LOAD-03 where NETCONF reads are logged. Not qualified |
 | SRX4600 | not run | not run | not run | not run |
 | SRX5000 line | not run | not run | not run | not run |
 

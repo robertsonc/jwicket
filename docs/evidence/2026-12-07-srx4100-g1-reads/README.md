@@ -3,7 +3,7 @@
 **Result: read-only; nothing was committed or changed on the device. Recorded under the
 [sole-maintainer interim](../../adr/0017-sole-maintainer-interim.md): not certified, and no gate
 counts it.** Claude Code ran these reads on the owner's instruction ("Proceed", to a plan that named
-them). They fill gaps in four G1 tests on the lab SRX4100:
+them). They fill gaps in five G1 tests on the lab SRX4100:
 
 - **Q-RT-02:** idle memory is now recorded.
 - **Q-TLS-01:** compression and handshake time are recorded.
@@ -11,6 +11,8 @@ them). They fill gaps in four G1 tests on the lab SRX4100:
   filter, plus the refusals a `read-only` class gets.
 - **Q-AUTH-03:** a `view`-only class is refused every log read and every configuration read
   J-Wicket makes.
+- **Q-LOAD-03:** a first look at the log lines NETCONF reads leave, from the two captures' own
+  lines.
 
 The replies are in
 [`tests/fixtures/recorded-srx4100-25.2R1-S1.4/`](../../../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md)
@@ -46,6 +48,7 @@ and the tests replay them.
 | 5. CLI forms | 03:57:05 to 03:57:22 | `display xml rpc` for `show log messages` and for each report type's CLI spelling (`raw/cli-display-xml-rpc.txt`) |
 | 6. Read-only class, NETCONF | 03:58:09 to 03:58:13 | One session, 20 requests: J-Wicket's three configuration reads and every RPC in `ALLOWED_RPCS` (`raw/mk_ro_requests.py`, `raw/rel01-read-only-replies.txt`) |
 | 7. Read-only class, CLI | 03:58:56 | `show security log report in-detail …`, `show log messages`, `show security log` and `show cli authorization` (`raw/cli-read-only.txt`) |
+| 8. NETCONF log lines (Q-LOAD-03) | 04:13:13 | `show log interactive-commands`, filtered to the two captures' seconds, and the log files' sizes (`raw/interactive-commands-netconf.txt`) |
 
 **What the replies showed** (the fixtures' `SOURCE.md` has the detail):
 
@@ -104,7 +107,24 @@ and the tests replay them.
      `RpcError`, whose text carries the messages, and `classify` matches the text.
    - The new `RecordedDenialThroughPyEZTests` replays the six recorded refusals through PyEZ and
      ncclient. It runs in the CI job that installs them.
-5. **A non-root account cannot see the daemon's descriptors.** J-Wicket's process runs as
+5. **NETCONF reads are logged to `interactive-commands`, one line per RPC that runs (Q-LOAD-03).**
+   - The super-user capture's 13 RPCs wrote 13 `UI_NETCONF_CMD` lines, plus one for
+     `close-session`.
+   - Each NETCONF session wrote 7 more: authentication, login and logout for the CLI session that
+     starts NETCONF, its `xml-mode netconf` line, then authentication, login and logout for the
+     NETCONF session.
+   - In the read-only capture, the three refused configuration reads still wrote `UI_NETCONF_CMD`,
+     plus one `UI_CMDLINE_DENIED` line per refused element (16).
+   - The 12 refused operational RPCs wrote no `UI_NETCONF_CMD`. Each wrote
+     `UI_CMDLINE_DENIED: … command '' is denied` instead, and syslog folded nine identical ones into
+     "last message repeated 9 times". Line counts therefore undercount runs of identical lines.
+   - None of these lines is in `messages`, although `messages` records `authorization info`, the
+     facility and level governance cites for `UI_NETCONF_CMD` from the System Log Explorer. On this
+     release they reach `interactive-commands` (`interactive-commands any`). Their facility is
+     therefore not `authorization` at `info` or above here (**inferred**: `interactive-commands`).
+   - `interactive-commands` turns over at 1024K and last did at 19:00 device time. It held 199 KB
+     at 22:46.
+6. **A non-root account cannot see the daemon's descriptors.** J-Wicket's process runs as
    `jwicket`, but `fstat` and `procstat -f` show none of its descriptors to `jwicket`. Most likely
    this is because the process changed credentials when Junos started it (inferred). Where a
    daemonized app's standard error goes still needs a root shell.
@@ -129,3 +149,7 @@ and the tests replay them.
   - `display xml rpc` for the session-list filters.
 - **Q-AUTH-03:** which permissions grant the log and configuration reads (finding 3); every class
   other than `read-only` and super-user.
+- **Q-LOAD-03:**
+  - Lines per view per minute, and how soon the file rotates under J-Wicket's polling: no view was
+    open.
+  - Whether J-Wicket's long-lived per-operator session logs the same way.
