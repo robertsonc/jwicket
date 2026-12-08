@@ -12,7 +12,7 @@ import ipaddress
 import os
 import re
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import FrozenSet, Optional, Tuple
 
@@ -320,6 +320,27 @@ def _get_ip(sec: configparser.SectionProxy, key: str, default: str) -> str:
         raise ConfigError(f"[{sec.name}] {key} = {raw!r} must be an IP address, not a host name") from exc
 
 
+def default_allowed_hosts(bind: str, port: int) -> Tuple[str, ...]:
+    """The ``Host`` values accepted when ``allowed_hosts`` is not set (architecture section 15, gap 5):
+    the names a browser sends for the listen address and port. A loopback bind also accepts
+    ``localhost`` and both loopback addresses, as a tunnel's near end sends them. A wildcard bind has
+    no name to derive, so it needs ``allowed_hosts``."""
+    addr = ipaddress.ip_address(bind)
+    if addr.is_unspecified:
+        raise ConfigError(
+            f"[server] bind = {bind} listens on every address, so J-Wicket cannot tell which Host names "
+            "are its own: set allowed_hosts to the <address>:<port> values browsers will use"
+        )
+
+    def host_port(a: str) -> str:
+        return f"[{a}]:{port}" if ":" in a else f"{a}:{port}"
+
+    names = [host_port(bind)]
+    if addr.is_loopback:
+        names += [host_port(a) for a in ("127.0.0.1", "::1")] + [f"localhost:{port}"]
+    return tuple(dict.fromkeys(names))
+
+
 def parse_settings(text: str, source: Optional[Path] = None) -> Settings:
     cp = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";", "#"))
     try:
@@ -345,9 +366,11 @@ def parse_settings(text: str, source: Optional[Path] = None) -> Settings:
     instance = (s.get("routing_instance") or "").strip() or None
     if instance is not None and not _INSTANCE_RE.match(instance):
         raise ConfigError(f"[server] routing_instance {instance!r} is not a Junos routing-instance name")
+    bind = _get_ip(s, "bind", "127.0.0.1")
+    port = _get_int(s, "port", 8443, 1024, 65535)
     server = ServerSettings(
-        bind=_get_ip(s, "bind", "127.0.0.1"),
-        port=_get_int(s, "port", 8443, 1024, 65535),
+        bind=bind,
+        port=port,
         tls_cert=_get_path(s, "tls_cert"),
         tls_key=_get_path(s, "tls_key"),
         allowed_hosts=hosts,
@@ -384,6 +407,9 @@ def parse_settings(text: str, source: Optional[Path] = None) -> Settings:
 
     settings = Settings(server=server, auth=auth, log=log, source=source)
     validate(settings)
+    if not hosts:
+        # After validate(), so a bind refused for its transport is reported for that first.
+        settings = replace(settings, server=replace(server, allowed_hosts=default_allowed_hosts(bind, port)))
     return settings
 
 
