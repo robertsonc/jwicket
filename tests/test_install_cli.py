@@ -531,6 +531,9 @@ class CredentialTests(CliBase):
         for extra, reason in (
             (("--backend", "lab-token"), plan.LAB_BACKEND_WITHDRAWN),
             (("--access", "tunnel"), plan.ACCESS_TUNNEL_WITHDRAWN),
+            # The NETCONF-removal flag went with lab-token: an older command line gets the reason, not
+            # argparse's "unrecognized arguments".
+            (("--remove-netconf-after",), cli.NETCONF_FLAGS_WITHDRAWN),
         ):
             with self.subTest(extra=extra):
                 code, console = self.run_cli(self.install_args("--apply", *extra))
@@ -538,6 +541,17 @@ class CredentialTests(CliBase):
                 self.assertIn(reason, console.text())
         self.assertEqual(self.device.calls, [])
         self.assertNotIn(plan.LAB_TOKEN_PATH, self.device.files)
+
+    def test_keep_netconf_is_accepted_with_a_note_and_keeps_netconf(self) -> None:
+        """D27: --keep-netconf asks for what every install does, so an older command line still installs; it
+        says once that the flag has no effect, and the bootstrap's follow-up command does not repeat it."""
+        code, console = self.run_cli(self.install_args("--apply", "--keep-netconf"))
+        self.assertEqual(code, 0, console.text())
+        self.assertEqual(console.text().count(cli.KEEP_NETCONF_NOTE), 1)
+        self.assertTrue(self.device.netconf_on())
+        args = cli.build_parser().parse_args(self.install_args("--keep-netconf"))
+        self.assertFalse([line for line in cli._follow_up(args) if "netconf" in line])
+        self.assertEqual(cli.options_of(args), cli.options_of(cli.build_parser().parse_args(self.install_args())))
 
     def test_a_typed_password_never_appears_in_outputs_logs_or_records(self) -> None:
         """SEC-06, AC-006-22, INV-08: the real CLI path (cli.credentials, _real_executor) with a password
@@ -756,7 +770,7 @@ class FollowUpTests(unittest.TestCase):
             "--port 2222 --daemon-port 9444"
         ).split()
         for extra in (
-            ["--listen-address", "192.0.2.10", "--keep-netconf"],
+            ["--listen-address", "192.0.2.10"],
             ["--backend", "netconf", "--access", "tls", "--listen-address", "192.0.2.10"],
         ):
             with self.subTest(extra=extra):

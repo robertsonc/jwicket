@@ -62,6 +62,18 @@ METHODS = {"workstation": Method.WORKSTATION, "ansible": Method.ANSIBLE, "contai
 QUIET_LOGGERS = ("ncclient", "paramiko", "jnpr", "scp")
 
 
+NETCONF_FLAGS_WITHDRAWN = (
+    "--remove-netconf-after was withdrawn with the lab-token backend (governance D27, 2026-12-08): the "
+    "netconf backend needs NETCONF, so an install never removes it. Leave the flag out; "
+    "'uninstall --apply --remove-shared' removes 'netconf ssh', with its own typed confirmation"
+)
+# --keep-netconf asks for what every install now does, so an older command line that names it still runs.
+KEEP_NETCONF_NOTE = (
+    "Note: --keep-netconf has no effect since governance D27 (2026-12-08): an install always keeps NETCONF, "
+    "which J-Wicket's sign-in needs"
+)
+
+
 class CliError(Exception):
     """Bad arguments or inputs (exit 2)."""
 
@@ -152,9 +164,18 @@ def _plan_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--cert-file", default=None, help="M5 refresh-from over https: a PEM under /var/db/jwicket/")
     group.add_argument("--allow-plain-http", action="store_true", help="M5 over http (recorded as consent)")
     group.add_argument("--remove-diagnostics", action="store_true", help="remove the diagnostic copies after install")
-    netconf = group.add_mutually_exclusive_group()
-    netconf.add_argument("--remove-netconf-after", dest="remove_netconf_after", action="store_true", default=None)
-    netconf.add_argument("--keep-netconf", dest="remove_netconf_after", action="store_false")
+    # Withdrawn with the lab-token backend (D27), so an older command line gets a reason, not "unrecognized
+    # arguments": --remove-netconf-after is refused with NETCONF_FLAGS_WITHDRAWN; --keep-netconf, which asks
+    # for what every install now does, is accepted with KEEP_NETCONF_NOTE. Not in --help, and in no mutually
+    # exclusive group (Python 3.9's usage formatter fails on a group whose options are hidden).
+    group.add_argument(
+        "--remove-netconf-after",
+        dest="remove_netconf_after",
+        action="store_true",
+        default=None,
+        help=argparse.SUPPRESS,
+    )
+    group.add_argument("--keep-netconf", dest="remove_netconf_after", action="store_false", help=argparse.SUPPRESS)
 
 
 def _override_args(parser: argparse.ArgumentParser, flags: Sequence[str]) -> None:
@@ -332,6 +353,8 @@ def listen_address_of(args: argparse.Namespace) -> Optional[str]:
 
 
 def options_of(args: argparse.Namespace) -> plan.Options:
+    if getattr(args, "remove_netconf_after", None) is True:
+        raise CliError(NETCONF_FLAGS_WITHDRAWN)
     return plan.Options(
         user=args.user,
         backend=args.backend,
@@ -349,7 +372,6 @@ def options_of(args: argparse.Namespace) -> plan.Options:
         cert_file=args.cert_file,
         allow_plain_http=args.allow_plain_http,
         keep_diagnostics=not args.remove_diagnostics,
-        remove_netconf_after=args.remove_netconf_after,
         keep_partial=bool(getattr(args, "keep_partial", False)),
     )
 
@@ -434,7 +456,17 @@ def obtain_bundle(args: argparse.Namespace, console: Console) -> Tuple[bytes, pl
 
 # Options of 'install' that the printed follow-up leaves out: the dry run's own (it runs with --apply and
 # the nonce), the output form, and the M2 play's stdin gate.
-_FOLLOW_UP_SKIP = frozenset({"apply", "bootstrap_nonce", "json", "gate_from_stdin", "device_diff", "help"})
+# remove_netconf_after: --keep-netconf has no effect since D27 and --remove-netconf-after is refused, so the
+# follow-up command never repeats either.
+_FOLLOW_UP_SKIP = frozenset(
+    {"apply", "bootstrap_nonce", "json", "gate_from_stdin", "device_diff", "help", "remove_netconf_after"}
+)
+
+
+def note_keep_netconf(args: argparse.Namespace, console: Console) -> None:
+    """Say once that --keep-netconf has no effect (D27); options_of has already refused the other flag."""
+    if getattr(args, "remove_netconf_after", None) is False:
+        console.say(KEEP_NETCONF_NOTE)
 
 
 # render.render_bootstrap_units shows each unit E line through plan.sanitize_display(line, 400), which cuts a
@@ -455,7 +487,7 @@ def _no_follow_up(reason: str) -> str:
 def _follow_up(args: argparse.Namespace) -> Tuple[str, ...]:
     """The command unit E of the NETCONF bootstrap prints (OPX-03): this run's own command line rebuilt from
     the parsed options, every option that differs from its default echoed (the repository, identity file,
-    ports, layout, minutes, transfer, NETCONF removal, provenance options and overrides among them), so the
+    ports, layout, minutes, transfer, provenance options and overrides among them), so the
     run that follows the bootstrap installs what the dry run reviewed. Each word is shell-quoted.
 
     Never a cut or altered value inside the command. A command longer than a unit shows on one line is
@@ -475,8 +507,7 @@ def _follow_up(args: argparse.Namespace) -> Tuple[str, ...]:
             continue
         flag = action.option_strings[0]
         if action.nargs == 0:
-            # A flag (store_true, or the NETCONF pair --remove-netconf-after / --keep-netconf, which share one
-            # dest): echoed when the parsed value is the one this flag stores.
+            # A flag (store_true): echoed when the parsed value is the one this flag stores.
             if action.const == value:
                 chunks.append((flag, [flag]))
         elif isinstance(value, list):
@@ -718,6 +749,7 @@ def cmd_guide(args: argparse.Namespace, console: Console) -> int:
 def cmd_install(args: argparse.Namespace, console: Console) -> int:
     _gate_source(args)
     options = options_of(args)
+    note_keep_netconf(args, console)
     target_of(args)
     if args.bootstrap_nonce is not None and plan.NONCE_RE.match(args.bootstrap_nonce) is None:
         raise CliError("--bootstrap-nonce is the 6 lowercase letters or digits in your bootstrap's comment")
@@ -862,6 +894,7 @@ def cmd_render(args: argparse.Namespace, console: Console) -> int:
         )
     # The removal units need no listener: no --listen-address is asked for them.
     options = options_of(args) if args.method == "cli" else plan.Options(user=args.user)
+    note_keep_netconf(args, console)
     overrides = overrides_of(args)
     identity: Optional[plan.BundleId] = None
     prov: Optional[plan.Provenance] = None
