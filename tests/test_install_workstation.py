@@ -266,16 +266,16 @@ class BootstrapTests(Base):
         self.assertNotIn(("gate",), self.device.calls)
         self.assertIn(plan.directory_fallback(f.USER), console.text())
 
-    def test_the_delta_is_read_with_the_older_entry_as_the_base(self) -> None:
-        """JF-01: <rollback> is the base ([netconf-pdf]); base 1 compared with 0 is what entry 0 added."""
+    def test_the_delta_is_read_in_the_observed_netconf_direction(self) -> None:
+        """vSRX 24.4R2.21 regression: rollback 0 / compare 1 shows what entry 0 added."""
         nonce = self.paste()
         mark = len(self.device.calls)
         self.install(apply=False, bootstrap_nonce=nonce)
         reads = [c[2] for c in self.device.calls[mark:] if c[0] == "rpc" and c[1] == "get-rollback-information"]
-        self.assertIn({"rollback": "1", "compare": "0"}, reads)
-        self.assertTrue(all(int(str(r["rollback"])) == int(str(r["compare"])) + 1 for r in reads))
+        self.assertIn({"rollback": "0", "compare": "1"}, reads)
+        self.assertTrue(all(int(str(r["compare"])) == int(str(r["rollback"])) + 1 for r in reads))
         # Read the other way round, the bootstrap's own delta shows a removal and is never recognised.
-        backwards = f.rollback_delta(self.device.history, 0, 1)
+        backwards = f.rollback_delta(self.device.history, 1, 0)
         self.assertIn("-    ssh;", backwards)
         self.assertIsNone(plan.parse_patch(backwards).added or None)
 

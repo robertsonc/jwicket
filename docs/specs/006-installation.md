@@ -810,8 +810,8 @@ M4U. The executor cannot add it, so decision 2 is kept this way:
 3. **Recognised before the gate, read-only:** `get-commit-information` shows the newest entry with
    `commit-confirmed` set, by `<u>`, comment `jwicket-bootstrap <method> <nonce>` (M1 takes
    `--bootstrap-nonce`; on-box the method and the running user suffice), no `pending-commit` or
-   `prepared-commit`, and that entry's committed delta (`show system rollback 1 compare 0`, `+`
-   being what entry 0 added, 12) holds exactly the bootstrap's lines. Anything else pending is
+   `prepared-commit`, and that entry's committed delta (`get-rollback-information` with `rollback=0`, `compare=1`;
+   `+` is what entry 0 added, see section 12) holds exactly the bootstrap's lines. Anything else pending is
    R-PENDING.
 4. **Health check, then confirm, after the gate:** the NETCONF connection (M1) or the running op
    script (M4, M4U) is the proof (K2). After the gate the executor locks, re-reads the history (K1, INV-03) and confirms with an empty
@@ -887,7 +887,7 @@ characters, with no quote or backslash, because 24.2R1 and later can require one
 
 - **Ownership** (INV-11), in order: (1) Junos's history: the installer's commits, by comment
   (`jwicket ... lab-install`, `jwicket-bootstrap ...`) and user, and what each added, from its
-  committed delta (`show system rollback <n+1> compare <n>`, 12); (2) the workstation receipt, keyed
+  committed delta (NETCONF `rollback=n`, `compare=n+1`, see section 12); (2) the workstation receipt, keyed
   by host-key fingerprint, host name and serial (another fingerprint is refused); (3) the device receipt, advisory. History is finite
   (**inferred**), so old installs may have rotated out of (1).
 - **jwicket statements** (S2 to S5, S10 to S14): each `jwicket*.py` stanza and the op stanza is
@@ -1103,7 +1103,7 @@ The default run sends only reads:
 | `get-chassis-inventory` | — | Serial (**inferred** source) |
 | `<get-configuration>`, raw and `inherit="inherit"` | Select-only: `system scripts` (`language`, `load-scripts-from-flash`, file names under `commit`, `op`, `snmp`, `op allow-url-for-python`); `event-options event-script file` names (event scripts; `system scripts` has no `event` container, junos-es-conf-event-options 23.2R1, **verified**); `system extensions extension-service application file` (names; `username`, `checksum`, `daemonize`, `respawn-on-normal-exit`); `system services netconf`; `outbound-ssh client` names only (never `secret`, typed `jt:unreadable`, [yang-conf], **verified**); `web-management` `https` `port` ([yang-conf], **verified**; no `http` container at 23.2R1; 24.4 Q-INST-01); `rest` `http`/`https` `port` ([rest-stmt], **verified**); `system fips` presence ([yang-conf], **verified** `container fips`); `system management-instance` presence (an empty leaf, [yang-conf], **verified**; it decides `routing_instance`, 7.5); `chassis high-availability` presence; `groups jwicket` paths; top-level `apply-groups` | Prior state, refusals, ports |
 | `get-commit-information` | — | Pending, prepared and scheduled commits, history (8.5) |
-| `show system rollback 1 compare 0` (base 1, the older; XML form [netconf-pdf], reply shape Q-INST-01) | Only when the newest entry may be the own bootstrap, or for ownership | 7.7, 7.9 |
+| `get-rollback-information`: `rollback=0`, `compare=1` (NETCONF direction verified on vSRX 24.4R2.21) | Only when the newest entry may be the own bootstrap, or for ownership | 7.7, 7.9 |
 | `file-list detail` | `/var/db/scripts/jet`, `/var/db/scripts/op`, `/var/db`, `/var/db/jwicket` (`plan.READ_DIRS`) | Owners and modes; `/var/db` and `/var/db/jwicket` decide R-STATEDIR (9.3); an absent path answers an error meaning "absent" (**inferred**; Q-INST-01) |
 | `file-list detail` | `/var/db/scripts/commit`, `/var/db/scripts/event`, `/var/db/scripts/snmp` (`plan.S1_SCRIPT_DIRS`) | Only for S1's rule (7.9): a listed `*.py` keeps `language python3`; an absent directory is fine; an unreadable one keeps S1 and blocks nothing else |
 | `get-sha256-checksum-information` | Each listed J-Wicket file, `jwicket.ini` and `tls.crt` (never `tls.key`) | Idempotency, R-MISMATCH; a kept TLS pair (7.5) |
@@ -1689,7 +1689,7 @@ fixture.
 | Configuration | `<get-configuration>`, fixed select-only filters, `inherit="inherit"` and raw, `database="candidate"` and `"committed"` | **Verified** ([xml-groups]); `database` used by J-Wicket |
 | Diff | `<get-configuration compare="rollback" rollback="0" format="text"/>`; `rollback="1"` for C10 | `rollback="0"` **verified** ([xml-compare]); `rollback="1"` on an unchanged candidate **inferred** |
 | Commit state | `get-commit-information` | **Verified**, SRX YANG 23.2R1 ([yang-system-rpc]); values Q-INST-01 |
-| An entry's delta | `show system rollback <n+1> compare <n>`: `<get-rollback-information>` with `<rollback>` the older index (the base) and `<compare>` the newer, so `+` is what entry `<n>` added | **Verified** ([show-rollback]; [netconf-pdf] "Compare Two Previous (Rollback) Configurations Using NETCONF": "The plus sign indicates that adding the statement to the base configuration results in the second configuration"); reply shape Q-INST-01 |
+| An entry's delta | `<get-rollback-information>` with `<rollback>` set to `n` (newer) and `<compare>` to `n+1` (older); `+` is what entry `n` added | **Verified on vSRX 24.4R2.21** against known diagnostics commits; the reverse sends the inverse delta. Other releases are unverified (Q-INST-01). |
 | Lock, load, unlock, discard | `<lock-configuration/>` and `<unlock-configuration/>` (the Junos XML operations PyEZ's `Config.lock` and `Config.unlock` send, **verified** PyEZ 2.8.3 source), `<load-configuration action="set" format="text">`, rollback 0 | **Verified** ([load-guide], [nc-sessions]; [netconf-pdf]: "A client application obtains the lock by emitting the <lock-configuration/> tag element", the equivalent of `configure exclusive`) |
 | Commit | `<commit-configuration>` with `<confirmed/>`, `<confirm-timeout>` and `<log>`, or `<log>` alone | **Verified** ([xml-confirm]); never `<check/>` |
 | Files | `file-list`, `file-show`, `file-change-permission` (files only), `file-delete`, `get-sha256-checksum-information` | SRX YANG 23.2R1 ([yang-file], **verified**); 24.4 **inferred**; behaviour Q-INST-01 |

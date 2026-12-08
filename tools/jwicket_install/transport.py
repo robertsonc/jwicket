@@ -119,8 +119,8 @@ INSTALL_RPCS: Mapping[str, RpcSpec] = {
         frozenset({"rollback", "compare"}),
         "read",
         "yang:junos-es-rpc-system",
-        "verified (YANG 23.2R1); rollback is the base (the older index) and '+' adds to it to give compare "
-        "(netconf-pdf, verified); the reply shape is Q-INST-01's",
+        "verified (YANG 23.2R1); on vSRX 24.4R2.21 '+' adds to the older compare to give the "
+        "newer rollback; other releases are not verified",
     ),
     # Files (spec 7.5, 9.2 A3 to A5, 9.5).
     "file-list": RpcSpec(frozenset({"detail", "path"}), "read", "yang:junos-es-rpc-file", "verified (YANG 23.2R1)"),

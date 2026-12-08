@@ -3406,8 +3406,8 @@ def recognise_bootstrap(
     'jwicket-bootstrap <kind>[ <nonce>]' (in comment or log), nothing is scheduled or prepared, and the
     entry's committed delta adds exactly the bootstrap's statements (the language statement optional for
     the on-box kinds) and removes nothing. ``delta_text`` is that delta in patch form, '+' meaning added by
-    the newest commit: get-rollback-information with rollback 1 (the base) and compare 0 ([netconf-pdf],
-    verified direction; the reply shape is Q-INST-01's).
+    the newest commit: get-rollback-information with rollback 0 (newer) and compare 1 (older;
+    NETCONF direction verified on vSRX 24.4R2.21).
     Cut C5: this narrow exception to R-PENDING is an owner decision open for veto."""
     if method not in BOOTSTRAP_KIND:
         return None
@@ -3504,8 +3504,8 @@ def ownership_from_history(
 ) -> OwnershipEvidence:
     """Replay the installer's own commits, oldest first: an entry counts when its comment or log is an
     installer comment (and, with ``user``, it was committed by that account) and its committed delta
-    ('show system rollback <n+1> compare <n>': the older configuration is the base, so in patch form '+'
-    is what entry n added, [netconf-pdf], verified; the reply shape is Q-INST-01's) was read
+    (NETCONF get-rollback-information with rollback n and compare n+1, verified on vSRX 24.4R2.21:
+    in patch form '+' is what entry n added) was read
     and parses. Other commits are ignored; a delta that does not parse is not evidence."""
     net: Set[Pair] = set()
     sequences: List[int] = []

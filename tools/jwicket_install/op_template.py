@@ -890,9 +890,9 @@ class OpExecutor:
     def _delta(self, sequence: int) -> Optional[str]:
         if sequence + 1 > transport.MAX_ROLLBACK:
             return None
-        # The older configuration (n+1) is the base and the newer (n) is compared with it, so '+' means added
-        # by commit n ([netconf-pdf] "Compare Two Previous (Rollback) Configurations Using NETCONF", verified).
-        reply = self._read("get-rollback-information", rollback=str(sequence + 1), compare=str(sequence))
+        # Junos vSRX 24.4R2.21 returns the patch from <compare> to <rollback>: n+1 is the
+        # older comparison and n is the newer target. '+' must be what commit n added.
+        reply = self._read("get-rollback-information", rollback=str(sequence), compare=str(sequence + 1))
         return transport.output_text(reply, ("configuration-output", "output", "rollback-information"))
 
     def _veriexec(self) -> Tuple[Optional[str], str]:
