@@ -1243,11 +1243,13 @@ class AnsibleRunTests(unittest.TestCase):
                 ["install", "--release", RELEASE, *TARGET, *options, "--json"],
             ],
         )
+        # D27 withdrew the tunnel: the play's input check refuses it before the installer runs.
         tunnel = self.run_playbook(
             "install.yml", {"jwicket_release": RELEASE, "jwicket_access": "tunnel"}, self.outputs()
         )
-        self.assertEqual(tunnel.rc, 0, tunnel.output[-3000:])
-        self.assertEqual(tunnel.calls[0]["argv"], ["install", "--release", RELEASE, *TARGET, *M2, "--access", "tunnel"])
+        self.assertNotEqual(tunnel.rc, 0, tunnel.output[-3000:])
+        self.assertEqual(tunnel.calls, [])
+        self.assertIn("not in the expected form", " ".join(tunnel.output.split()))
 
     def test_bad_access_inputs_stop_before_anything_runs(self) -> None:
         cases: Sequence[Tuple[Mapping[str, Any], str]] = (
