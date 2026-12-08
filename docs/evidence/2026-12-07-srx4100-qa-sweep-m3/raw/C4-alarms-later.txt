@@ -1,0 +1,4 @@
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 18:52:07 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 18:52:07 CST  Minor  License for feature IDP-SIG(29) is about to expire

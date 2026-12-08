@@ -1,0 +1,39 @@
+Last login: Mon Dec  7 18:46:13 2026 from DESK_IP
+--- JUNOS 25.2R1-S1.4 Kernel 64-bit  JNPR-15.0-20250718.cb492d6_buil
+show system commit | no-more | match "^0 "
+configure exclusive
+set system login user jwicket authentication ssh-ed25519 "ssh-ed25519 <public key>"
+show | compare | no-more
+commit confirmed 5 comment "QA sweep: add the container key to jwicket"
+exit
+exit
+jwicket@LAB_HOSTNAME> show system commit | no-more | match "^0 " 
+0   2026-12-07 18:37:52 CST by jwicket via cli
+
+jwicket@LAB_HOSTNAME> configure exclusive 
+warning: uncommitted changes will be discarded on exit
+Entering configuration mode
+
+[edit]
+jwicket@LAB_HOSTNAME# set system login user jwicket authentication ssh-ed25519 "<QA public key, wrapped echo removed>"
+
+[edit]
+jwicket@LAB_HOSTNAME# show | compare | no-more 
+[edit system login user jwicket authentication]
+       ssh-ed25519 "ssh-ed25519 <public key>" { ... }
++      ssh-ed25519 "ssh-ed25519 <public key>"; ## SECRET-DATA
+
+[edit]
+jwicket@LAB_HOSTNAME# commit confirmed 5 comment "QA sweep: add the container key to jwicket..." (wrapped echo shortened)
+commit confirmed will be automatically rolled back in 5 minutes unless confirmed
+commit complete
+
+# commit confirmed will be rolled back in 5 minutes
+[edit]
+jwicket@LAB_HOSTNAME# exit 
+Exiting configuration mode
+
+# commit confirmed will be rolled back in 5 minutes
+jwicket@LAB_HOSTNAME> exit 
+
+Connection to LAB_MGMT_IP closed.
