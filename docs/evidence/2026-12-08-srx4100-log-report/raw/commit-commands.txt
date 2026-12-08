@@ -1,0 +1,5 @@
+configure private
+set security log report
+show | compare | no-more
+commit confirmed 5 comment "jwicket: on-box security log report for report-entry parsing (finding 1)"
+exit
