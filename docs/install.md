@@ -1201,22 +1201,32 @@ For an Alpha Exit test, confirm restoration separately from the uninstall exit c
 procedure is for a dedicated, disposable vSRX with an exclusive change window, not a shared or
 production device.
 
-1. Before installing, save the full committed configuration in set format (for example,
-   `show configuration | display set | no-more`) in a private location. Record the initial
-   application files and listener state. The snapshot can contain secrets; do not publish it.
+1. Before installing, save the full committed configuration in a private location (for example,
+   `show configuration | display set | no-more`), preserving line order. Record the pre-install
+   commit so you can also use Junos's native rollback comparison. Record the initial application
+   files and listener state. The snapshot can contain secrets; do not publish it.
 2. Run the released installer's uninstall preview, then apply. Verify the J-Wicket service, files,
    and listener are gone. Read the committed configuration again and compare it to the saved
    baseline. Do not assume exit 0 means the configuration matches.
 3. If the only residuals are an empty J-Wicket-created `system extensions extension-service
    application` and/or `system scripts language python3`, and the baseline proves those
-   statements were absent, inspect the committed hierarchy and all Python dependencies. Stop if
-   any app, script, inheritance, or unrelated change is present or ownership is uncertain.
-   Do not restore the whole saved configuration over a different live device state.
-4. In an exclusive Junos configuration session, verify the candidate is clean. Delete only the
-   proven residual statements. Use `show | compare` and stop unless it shows exactly those
-   deletions. Use `commit confirmed 5`; before confirming, verify the committed configuration
-   exactly matches the saved baseline, the listener stays closed, and the J-Wicket files stay
-   absent. If any check fails, do not confirm; let Junos roll back and investigate.
+   statements were absent, inspect the committed hierarchy, including inherited config, and the
+   Python script inventory. Stop for another configured app or script, files not attributable to
+   the baseline image, or an unrelated configuration change. An unconfigured, pre-existing
+   vendor file is not itself a config change; verify it is part of the baseline rather than
+   deleting it. Do not restore the whole saved configuration over a different live device state.
+4. In an exclusive Junos configuration session, verify the candidate is clean. Use
+   `delete system scripts language python3` only when step 3 proved J-Wicket added it and nothing depends on
+   it. For an empty application, Junos can retain its empty parents if only the application
+   is deleted. Delete the highest empty, installer-created parent that was absent from the
+   baseline. For example, use `delete system extensions` only when the entire hierarchy
+   was absent from the baseline and contains nothing but the empty J-Wicket-created
+   application. Never delete a parent that was present before install or holds other entries.
+5. Use `show | compare` and stop unless it shows exactly the intended deletions. Use
+   `commit confirmed 5`; before confirming, verify the committed configuration exactly
+   matches the saved baseline, the listener stays closed, and the J-Wicket files stay absent.
+   If the pre-install revision is still in history, `show system rollback 0 compare <baseline>`
+   must show no change. If any check fails, do not confirm; let Junos roll back and investigate.
 
 Record whether uninstall alone or the separate verified rollback restored the baseline. This
 procedure does not expand what the installer may delete automatically.
