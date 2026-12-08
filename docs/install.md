@@ -44,6 +44,7 @@ copies it (Q-INST-01), and the installer's own certificate, its upload and check
 
 ## Contents
 
+- [Which install path is mine?](#which-install-path-is-mine)
 - [What every installer does](#what-every-installer-does)
 - [Junos words used in this guide](#junos-words-used-in-this-guide)
 - [Choose a method](#choose-a-method)
@@ -60,6 +61,71 @@ copies it (Q-INST-01), and the installer's own certificate, its upload and check
   [Status and repair](#status-and-repair), [Exit codes](#exit-codes)
 - [Troubleshooting](#troubleshooting)
 - [What is verified, inferred and unknown](#what-is-verified-inferred-and-unknown)
+
+## Which install path is mine?
+
+Start here if you have an SRX, an address you reach it on (usually fxp0's), and an SSH login, and
+you are not sure what to download. Pick your row by the computer you will run the install from, then
+check the [device checklist](#the-device-checklist): it is the same whatever that computer is.
+
+"Has run" means installed J-Wicket on the lab SRX4100 (owner-verified, not certified); "never run"
+means tested only against fake devices so far.
+
+| Your computer | Your path | Status | What you need on it | Watch out for |
+| --- | --- | --- | --- | --- |
+| Linux | [M1](#m1-workstation-installer-jwicket-install), with `jwicket-install guide` | M1 has run; the guide has never run | Python 3.9.2 or later with `venv`, `curl` | The easiest path |
+| macOS | M1, with `jwicket-install guide` | As Linux | Python 3.9.2 or later: the `python3` of Apple's command line tools (3.9.6) should qualify (**inferred**) | `shasum -a 256 -c` replaces `sha256sum -c`. [M3](#m3-container-image) is not advised: how Docker Desktop mounts the SSH agent is **unknown** |
+| Windows 10 or 11 with WSL2 | M1 inside WSL2 (Ubuntu), with `jwicket-install guide` | As Linux | Ubuntu's Python, `python3-venv`, `curl` | Run `ssh` and the installer inside WSL: it keeps its own `known_hosts`. A VPN or WSL's own network may not reach the management network (**inferred**): check `ssh <user>@<device>` from WSL first |
+| Windows 10 or 11 without WSL | [M4](#m4-on-box-op-script-run-locally), the on-box op script | **Never run** | The `ssh` built into Windows (OpenSSH) or PuTTY, and a browser | The most manual path: two shell sessions on the SRX and four paste units. M1 to M3 **do not run** on Windows itself (the installer checks its record files with `os.geteuid`, which Windows Python lacks, and stops). To use M1, install WSL2 (`wsl --install`, which needs administrator rights and a restart), then take the row above |
+| Linux where you cannot install Python packages | M3, the container image | Has run once (dev5, Docker Engine on Linux) | Docker, a checkout of this repository, `make` | You build the image yourself: none is published |
+| Any computer, when you only want to use the Junos CLI | M4 | **Never run** | An SSH client | As Windows without WSL |
+| A tablet or phone | Not supported | | | Install from a computer. Once installed, J-Wicket's UI works in a browser |
+
+### The device checklist
+
+These hold for every path. The full list, with each refusal's name, is in
+[Before you start](#before-you-start).
+
+- **A lab device you may change.** A physical SRX needs `--lab-hardware`, and you type `lab only`
+  ([Lab hardware](#lab-hardware)). A production device is not supported.
+- **A supported model, standalone:** no chassis cluster, no multinode HA, no second routing engine.
+- **A host name** (`set system host-name`): you type it to confirm the install.
+- **A super-user-class account that is not `root`.** `jwicket-install guide` walks an administrator
+  through creating one.
+- **Root, once per device,** to make J-Wicket's settings directory
+  ([the state directory](#the-state-directory-once-as-root)). You need the root password and a root
+  shell, which is outside Juniper support. No installer does this for you. It is the step most likely
+  to stop a first install.
+- **Port 9443 free** of J-Web and the REST API, or another port with `--daemon-port`.
+- **Your computer reaches the management address on that port**: your browser uses it.
+- **NETCONF on**, or four short paste units the installer prints
+  ([NETCONF off](#netconf-off-the-bootstrap-units)).
+
+### What each path looks like
+
+**M1 (Linux, macOS, WSL2):**
+
+1. [Download the five release files and check them](#get-a-pre-release-and-check-where-it-came-from)
+   against the release record on `main`.
+2. Make a virtual environment and run the two `pip` commands
+   ([One-time set-up](#one-time-set-up)).
+3. Run `jwicket-install guide`. It asks for the management address and the account, walks you
+   through the host-key check and root's step, shows the read-only plan, and installs only after you
+   type `apply` and the device's host name.
+4. Open the URL it prints and check that your browser shows the certificate fingerprint it printed.
+   M1 makes the TLS certificate for you.
+
+**M4 (Windows without WSL, or CLI only):**
+
+1. Put `jwicket-install-op.py` on the SRX: `file copy` from the release URL (the SRX needs internet
+   access), or `scp` from your computer. Check it with `file checksum sha-256` against the release
+   record on `main`, which you can read in a browser ([M4, unit 0](#m4-on-box-op-script-run-locally)).
+2. Root's step, once.
+3. The TLS certificate, in a shell on the SRX as your account: six commands. Write down the
+   fingerprint.
+4. Units A to D in configuration mode: they pin the op script's checksum.
+5. `op jwicket-install-op.py`: read the plan, then type the host name.
+6. Open `https://<management address>:9443` and check the fingerprint from step 3.
 
 ## What every installer does
 
