@@ -14,16 +14,16 @@
 ![device access: read-only](https://img.shields.io/badge/device%20access-read--only-2ea44f)
 
 <p align="center">
-  <img src="docs/images/readme/sessions-live-filter.gif" width="900" alt="J-Wicket Sessions on synthetic data: filter to destination port 443, narrow by destination NAT and byte count, then open the flow drawer">
+  <img src="docs/images/readme/live/session-flow-nat.webp" width="900" alt="J-Wicket showing a live destination-NAT flow on a lab vSRX">
 </p>
 
-*J-Wicket v0.1.0.dev3, captured in headless Chrome with synthetic data. The demo narrows Sessions with `dport:443` (DEVICE), then `nat:dst bytes>1M` (BROWSER), and opens a matching flow. For actual lab results, see the [SRX4100 evidence](docs/evidence/2026-11-24-srx4100-lab/README.md).*
+*[J-Wicket v0.1.0.dev6](https://github.com/robertsonc/jwicket/releases/tag/v0.1.0.dev6) running on a standalone lab vSRX (Junos 24.4R2.21). Test endpoints in an isolated lab sent traffic through the vSRX so Junos produced the sessions, NAT translations and policy-deny logs shown here. These captures are not qualification evidence.*
 
 In J-Web for SRX 24.4, no Monitor page lists live flow sessions; the log grids have a manual Refresh and no live tail, export at most 100 rows, and filter the system log on Event and Message with `=` only; security policies are inline grid rows with no policy wizard; and six paths commit at once with no review step ([catalog](docs/catalog.md#key-findings), [ledger](docs/parity/jweb-24.4.csv)). J-Wicket starts with the reads, each designed to run as your own Junos login and to make sense to someone who does not know Junos yet. Its configuration path (reviewed diffs, confirmed commits and a preview-only policy builder) is specified, not built ([Spec 002](docs/specs/002-change-protocol.md), [Spec 003](docs/specs/003-firewall-policy-builder.md)).
 
 **Stage: foundation, not installable on a production SRX.**
 
-- Everything here is read-only. **Tested on one lab SRX4100** (Junos 25.2R1-S1.4, Python 3.7.10, 24 November 2026): the bundle ran under Junos, served TLS on fxp0, signed in an operator over NETCONF and read that device's policies, live sessions and syslog ([evidence](docs/evidence/2026-11-24-srx4100-lab/README.md)). Nothing has run on a customer platform and no other platform or release has been tried. Most automated tests use synthetic fixtures; nine replies recorded on that SRX4100 are parsed too (Q-REL-01, partial).
+- Everything here is read-only. **Tested on one lab SRX4100** (Junos 25.2R1-S1.4, Python 3.7.10, 24 November 2026): the bundle ran under Junos, served TLS on fxp0, signed in an operator over NETCONF and read that device's policies, live sessions and syslog ([evidence](docs/evidence/2026-11-24-srx4100-lab/README.md)). Nothing has run on a customer platform. Most automated tests use synthetic fixtures; nine replies recorded on that SRX4100 are parsed too (Q-REL-01, partial).
 - In the [dev3 follow-up on that SRX4100](docs/evidence/2026-11-26-srx4100-dev3/README.md), a restricted Junos user read policies and listed log sources; Junos still denied the contents of the listed log. That is one device observation, not a qualified login class.
 - It is a web server on the routing engine, so it has to earn trust: its security review and external penetration test have not happened yet ([governance](docs/governance.md#3-gates-g0-to-g5)).
 - Lab-only installers exist, built against fakes. The workstation installer has installed and uninstalled dev4 twice on one lab SRX4100 (2026-12-06, owner-verified, not certified, [record](docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md)); the other methods have not run on a device. Builds are available as [lab pre-releases](https://github.com/robertsonc/jwicket/releases) ([Install (lab only)](#install-lab-only)). The project does not ask anyone to enable a listener, disable J-Web or change a firewall.
@@ -149,7 +149,7 @@ Every cell comes from the [parity ledger](docs/parity/jweb-24.4.csv), the [chart
 
 | | J-Web for SRX 24.4 | Junos CLI | J-Wicket today |
 | --- | --- | --- | --- |
-| Where it runs | On the SRX, built in | On the SRX | Designed to run on the SRX as a Junos extension-service app; has run on one lab SRX4100, otherwise only on a workstation against fixtures |
+| Where it runs | On the SRX, built in | On the SRX | Designed to run on the SRX as a Junos extension-service app; demonstrated on lab SRX4100 hardware and on a standalone lab vSRX |
 | Live flow-session table | No Monitor page in the 24.4 guide lists it; the dashboard shows active and maximum sessions | `show security flow session` with filter options; no option caps how many sessions a list returns | Live table, device-side filters plus inline browser filtering, refuses lists over 500 matches `built` |
 | Log viewing | Monitor > Logs grids with a manual Refresh (no live tail), CSV export of at most 100 rows; System log filter on Event and Message with `=` only | `show log <file>` as text; the underlying `get-log` returns the whole file | Live tail, log-syntax highlighting, typed query, decoded lines, export of every held line that matches the filter `built` |
 | Explaining a policy decision | Rule grid with advanced search (AND, OR, `!=`, parentheses) | `show security match-policies` answers for one flow | Evaluation order per zone pair, inactive and inherited rules marked, addresses and applications resolved; builds the `match-policies` command for the device to answer `built` |
@@ -176,17 +176,17 @@ Reply formats are J-Wicket's reading of Juniper documentation, checked against n
 ### Live sessions
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/sessions-filter-dark.webp">
-  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/sessions-filter-light.webp">
-  <img src="docs/images/readme/sessions-filter-dark.webp" width="900" alt="J-Wicket Sessions on synthetic data: query dport:443 nat:dst bytes>1M and see which filters run on the device or in the browser">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/live/sessions-filter-dark.webp">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/live/sessions-filter-light.webp">
+  <img src="docs/images/readme/live/sessions-filter-dark.webp" width="900" alt="Live J-Wicket sessions filtered by destination port 443 and destination NAT">
 </picture>
 
-*`dport:443` runs on the device in a live deployment; `nat:dst` and `bytes>1M` run in the browser. The gauge shows a table-wide count. The screenshot follows your GitHub light or dark preference. Synthetic fixture data.*
+*`dport:443` narrows the read on Junos; `nat:dst` narrows the results in the browser. The gauge still shows the table-wide count.*
 
 `show security flow session` as a polled live table, with device-side filters, a guard that refuses lists over 500 matches, live diff and rate, a live session drawer, cluster-aware rows and stamped export.
 
 <details>
-<summary>All 10 live-session features, and the session drawer</summary>
+<summary>All 10 live-session features</summary>
 
 - `built` **Live flow-session table** for the root system: reads `show security flow session` (RPC `get-flow-session-information`) on your own device session and re-reads every 2, 5, 10 or 30 s. "Live" is polling, never push; each poll costs two RPCs (one when the list is refused), plus one unfiltered summary for the gauge at most every 30 s while a device-side filter is set; between those reads the gauge shows the last one, labelled "table-wide" with its age.
 - `built` **Filters pushed to Junos:** positive, AND-ed terms on `src`, `dst`, `sport`, `dport`, `proto`, `app` and `iface` become RPC parameters, so the device does the narrowing, when the value is one the RPC accepts (a port from 1 to 65535, a protocol keyword or number, an application-protocol type from the RPC's own list); any other value filters in the browser. Following that list for `app` is owner decision OD-14's default, which the owner may veto. Chips show which terms ran on the device and which in the browser.
@@ -200,27 +200,27 @@ Reply formats are J-Wicket's reading of Juniper documentation, checked against n
 - `built` **Export** the rows on screen as CSV or JSON, stamped with device, read time, user and query, with spreadsheet formula injection neutralised; **copy a link** that holds the view and its filters, never device data.
 
 <p align="center">
-  <img src="docs/images/readme/session-flow-nat.webp" width="900" alt="A J-Wicket session drawer on synthetic data showing the flow, translated addresses and idle timeout">
+  <img src="docs/images/readme/live/session-flow-nat.webp" width="900" alt="Session drawer showing a live destination-NAT flow">
 </p>
 
-*The detail drawer traces one destination-NAT session from client to server and shows the original and translated addresses. Synthetic fixture data.*
+*The session started at `192.0.2.10` and targeted `203.0.113.20:443`. The vSRX translated the destination to `198.51.100.10:443`.*
 
 </details>
 
 ### Logs, with log-syntax highlighting
 
 <p align="center">
-  <img src="docs/images/readme/logs-traffic-filter.webp" width="900" alt="J-Wicket Logs view on fixture data: a syntax-highlighted traffic log filtered by ip:198.51.100.0/24 -dport:53, with an event-family histogram and top values">
+  <img src="docs/images/readme/live/logs-traffic-filter.webp" width="900" alt="Junos traffic logs filtered to the demo client address range">
 </p>
 
-*A traffic log filtered by `ip:198.51.100.0/24 -dport:53` (CIDR-aware, DNS excluded): CREATE and CLOSE lines highlighted as log syntax, a per-5 s histogram stacked by family with the denies in red, top values on the right. Synthetic fixture data. The lab SRX streams its traffic logs off the box (stream mode), so there is no on-box traffic log to show live.*
+*The on-box traffic log shows Junos events from generated lab traffic. The query narrows the view to `192.0.2.0/24` and excludes destination port 53.*
 
 Syslog files, the on-box reporting database and the security log buffer, tailed with a cursor and highlighted as log syntax; traffic lines decode into a session timeline, and every held line can be exported.
 
 **Highlighted log families** (live counts, click to show only one, Alt-click to hide one): Flow create · Flow close · Flow deny · Screen · IDP & threats (IDP, antivirus, web filtering, ATP, SecIntel, antispam, content filtering, UTM) · VPN (KMD/IKE) · Commit & CLI · Auth · SNMP · Chassis & HA · Other.
 
 <details>
-<summary>All 10 log features, and two more screenshots</summary>
+<summary>All 10 log features</summary>
 
 - `built` **Log sources found in the configuration:** every configured `system syslog file`, the on-box reporting database (ten report types) and the routing engine's security log buffer, with the sources that hold traffic logs badged. A deactivated file, a `messages` file assumed because none is configured, on-box reports on a release older than 23.1R1 and disabled security logging each have their own label, and the buffer shows its log mode.
 - `built` **"Where are my traffic logs?"** explains in one sentence where traffic logs go (security log mode, stream destinations, on-box reporting), using the documented default for the model and release when no mode is configured, instead of showing an empty pane. It lists stream hosts and local stream files and shows the configured `security log format`.
@@ -234,26 +234,26 @@ Syslog files, the on-box reporting database and the security log buffer, tailed 
 - `built` **Export the filtered lines** as raw `.log`, CSV or JSON: every line held in the browser's 2,000 to 10,000-line window; J-Web 24.4 exports at most 100 rows ([ledger](docs/parity/jweb-24.4.csv), row MON-LOGS-SESSION-EXPORT).
 
 <p align="center">
-  <img src="docs/images/readme/logs-decoded-timeline.png" width="900" alt="J-Wicket decoded log line on fixture data: a session-close event explained in plain words, with its NAT translation, flow, session timeline and a match-policies command to test on the device">
+  <img src="docs/images/readme/live/logs-decoded-timeline.webp" width="900" alt="A real Junos flow log with the decoded event open">
 </p>
 
-*One `RT_FLOW_SESSION_CLOSE` event decoded with its translation, session timeline and a match-policies command. Synthetic fixture data.*
+*A Junos flow-close event shows the original and translated destination, plus the matching create event in the session timeline.*
 
 <p align="center">
-  <img src="docs/images/readme/logs-messages.webp" width="900" alt="J-Wicket Logs on synthetic data: the messages file with syntax highlighting, event counts and a histogram">
+  <img src="docs/images/readme/live/logs-messages.webp" width="900" alt="Commit events in the lab vSRX system log">
 </p>
 
-*The `messages` view highlights system log lines and summarizes event families. Synthetic fixture data.*
+*The `messages` file shows commit events emitted by the lab vSRX.*
 
 </details>
 
 ### Policy inventory and explanation
 
 <p align="center">
-  <img src="docs/images/readme/policy-detail.webp" width="900" alt="J-Wicket Policies on synthetic data: evaluation order and the allow-web policy drawer">
+  <img src="docs/images/readme/live/policy-detail.webp" width="900" alt="The committed allow-web policy open in J-Wicket">
 </p>
 
-*The `allow-web` drawer shows its place in evaluation order, resolved addresses and applications. Synthetic fixture data.*
+*The `allow-web` drawer shows where the committed HTTPS-port rule sits in the lab policy order.*
 
 Each scope's policies from the committed configuration, in Junos evaluation order, with inactive and group-inherited rules marked, addresses and applications resolved, and a `match-policies` command built for the device to answer.
 
@@ -292,15 +292,15 @@ Zones, address books and applications, each with where it is used, detail panels
 ### Console UX
 
 <p align="center">
-  <img src="docs/images/readme/overview.webp" width="900" alt="J-Wicket Overview on synthetic data: routing-engine and data-plane health, session gauge, policy activity and recent denies">
+  <img src="docs/images/readme/live/overview.webp" width="900" alt="Live J-Wicket Overview for the standalone lab vSRX">
 </p>
 
-*Overview puts routing-engine and data-plane health next to session and policy activity. Synthetic fixture data.*
+*Overview reads the lab vSRX for device health, session counts and policy activity.*
 
 An Overview with system health charts, a command palette, keyboard-first navigation, cross-links between every view, shareable URLs, three colour schemes in day and night, and a phone layout.
 
 <details>
-<summary>All 11 console features, and two more screenshots</summary>
+<summary>All 11 console features</summary>
 
 - `built` **Overview** with a LIVE, PAUSED or RETRYING pill: system health (routing-engine and data-plane CPU and memory charted over 10 minutes, with load, temperature and uptime, from `show chassis routing-engine` and `show security monitoring`, read on a lab SRX4100), flow-session gauge and trend, recent denies (repeats folded into one row with ×N), top policies by live sessions with the age of their read, a zone-pair mini-matrix, warnings word for word, the device card (with the configured time zone) and "jump to" links computed from what was read. The gauge reads the session summary alone every 30 s and the session list is read every 2 min while the Overview is open (owner decision OD-10's default, which the owner may veto).
 - `built` **Command palette** (Ctrl+K or Cmd+K): views, actions, incident presets, scopes, every policy and zone, and every address-book entry and set and every application and application set (each opens its Objects panel); paste an address, port or session ID to get the matching look-ups. With text typed, a Best match group comes first, and exact and prefix matches rank above looser ones. Its footer says "Nothing here is sent anywhere."
@@ -315,39 +315,39 @@ An Overview with system health charts, a command palette, keyboard-first navigat
 - `built` **Quiet when unattended:** live reads pause on a hidden tab and after 10 min without key or pointer input (5 min before the default 15-min idle timeout), and the LIVE pills say PAUSED. The browser marks its own polls as background, and those never keep a session alive, so an unattended session ends about 15 min (the default) after the last activity.
 
 <p align="center">
-  <img src="docs/images/readme/command-palette.webp" width="900" alt="The J-Wicket command palette showing results for deny on synthetic data">
+  <img src="docs/images/readme/live/command-palette.webp" width="900" alt="J-Wicket command palette showing the committed deny-rdp lab rule">
 </p>
 
-*Search for `deny` in the command palette to jump to matching policies, filters and actions. Synthetic fixture data.*
+*Search for `deny` to find the lab rule and related views or filters.*
 
 <p align="center">
-  <img src="docs/images/readme/mobile-sessions-logs.webp" width="640" alt="J-Wicket at phone width: synthetic session cards and the highlighted messages log side by side">
+  <img src="docs/images/readme/live/mobile-sessions-logs.webp" width="640" alt="Live J-Wicket Sessions and Logs at phone width">
 </p>
 
-*Session cards and the `messages` log at an emulated 430 × 900 viewport. Synthetic fixture data.*
+*The same lab sessions and system log at an emulated 430 × 900 phone viewport.*
 
 </details>
 
 ### Sign-in and security model
 
 <p align="center">
-  <img src="docs/images/readme/sign-in.webp" width="900" alt="J-Wicket v0.1.0.dev3 sign-in page with the Sentinel Gate logo above the Junos sign-in form">
+  <img src="docs/images/readme/live/sign-in.webp" width="900" alt="J-Wicket dev6 sign-in page served directly by the lab vSRX">
 </p>
 
-*Sentinel Gate on the v0.1.0.dev3 sign-in page. Captured in headless Chrome using the synthetic fixture server.*
+*The vSRX serves this sign-in page. Junos checks the operator’s credentials.*
 
 <p align="center">
-  <img src="docs/images/readme/auditor-denied.webp" width="900" alt="J-Wicket Overview as the synthetic auditor: denied configuration and data-plane reads are labeled, while routing-engine health and session counts are still shown">
+  <img src="docs/images/readme/live/auditor-denied.webp" width="900" alt="Live Overview showing a denied read for a restricted Junos operator">
 </p>
 
-*The fixture user `auditor` can read routing-engine health and session counts, but the demo denies configuration and data-plane reads. J-Wicket labels those panels instead of showing empty results. Synthetic fixture data.*
+*When Junos denies a read for the restricted demo operator, J-Wicket labels the affected panel.*
 
 Sign-in delegated to Junos, a read-only RPC allowlist, a bounded web server with a fixed CSP, and settings that refuse to start when anything is unsafe.
 
 <details>
-<summary>All 11 sign-in and security features, and the cluster fixture</summary>
+<summary>All 11 sign-in and security features</summary>
 
-- `built` **Sign-in delegated to Junos:** your user name and password go to Junos in a NETCONF session to the device's own loopback, so Junos applies its authentication order (local, RADIUS, TACACS+) and your login class to every read. J-Wicket stores no password and has no roles ([ADR 0002](docs/adr/0002-junos-delegated-sign-in.md)). Worked for a super-user account on a lab SRX4100; least-privilege and remote-authentication users not tried yet (Q-AUTH-01, Q-AUTH-02, Q-AUTH-03).
+- `built` **Sign-in delegated to Junos:** your user name and password go to Junos in a NETCONF session to the device's own loopback, so Junos applies its authentication order (local, RADIUS, TACACS+) and your login class to every read. J-Wicket stores no password and has no roles ([ADR 0002](docs/adr/0002-junos-delegated-sign-in.md)). Observed with local Junos accounts in the lab, including a restricted account; remote authentication remains untested (Q-AUTH-01, Q-AUTH-02, Q-AUTH-03).
 - `built` **Password only:** the daemon account's SSH keys and `~/.ssh/config` are never used; the NETCONF target must be a loopback address on a port below 1024.
 - `built` **Read-only RPC allowlist:** 17 `get-*` RPCs plus a separate configuration read with three constant filters that never fetch the whole configuration (password hashes) or all of `[edit security]` (IKE pre-shared keys). A test requires every allowlisted name to start with `get-` and checks that write RPCs are absent.
 - `built` **No request value becomes command text:** scopes, filters, log files, report expressions, times and cursors are validated before any read; session filters travel as RPC parameters.
@@ -358,12 +358,6 @@ Sign-in delegated to Junos, a read-only RPC allowlist, a bounded web server with
 - `built` **Audit trail** as JSON lines: credential fields dropped, failed sign-ins recorded under a keyed hash of the name, floods of refusals aggregated. Local only and not tamper-evident ([SECURITY.md, known gaps](SECURITY.md#known-gaps)).
 - `built` **Fail-closed settings:** one INI file, unknown keys refuse the start, any non-loopback bind requires TLS 1.2 or later, and settings, token and key files must pass ownership and mode checks.
 - `built` **Lab-token backend, lab only:** one shared token, loopback only, reads as the daemon's account and says so in amber on every screen. Not least privilege.
-
-<p align="center">
-  <img src="docs/images/readme/cluster-scope.png" width="900" alt="J-Wicket on a chassis-cluster fixture: device chip showing the redundancy-group role and a scope picker listing the root system, a logical system and a tenant system">
-</p>
-
-*The `cluster-lsys` fixture, with the RG0 primary node in the device chip and the scope picker open (its tenant system is deactivated). The fixture's synthetic two-node session table feeds the session panels (backup copies not counted); it has no system-health replies, so that tile says unsupported. Synthetic fixture data: the lab SRX is standalone.*
 
 </details>
 
