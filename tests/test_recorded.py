@@ -183,9 +183,20 @@ class RecordedReplyTests(unittest.TestCase):
         self.assertEqual(reply.tag, "{http://xml.juniper.net/junos/25.2R0/junos-rtlogd}security-log-report-in-detail")
         self.assertEqual([local(k.tag) for k in reply], ["entry"])
         self.assertEqual(list(reply[0]), [])
-        # live._read_report reads it as no lines, not as an error. How a populated <entry> is laid out
-        # was not seen: this device has no report database.
-        self.assertEqual(L.clean_lines(L.reply_text(reply)), [])
+        # live._read_report reads it as no lines, not as an error. The populated layout (one entry of
+        # text lines, recorded 8 December 2026 with records present) is in tests/test_logs_report.py.
+        self.assertEqual(L.report_lines(reply), [])
+
+    def test_populated_report(self) -> None:
+        # Read at the CLI with "| display xml": a <cli> element follows the report element.
+        whole = inner("get-sec-log-report-detail-session-close-populated")
+        self.assertEqual([local(k.tag) for k in whole], ["security-log-report-in-detail", "cli"])
+        reply = whole[0]
+        self.assertEqual([local(k.tag) for k in reply], ["entry"])
+        self.assertEqual(list(reply[0]), [], "the records are text, not child elements")
+        lines = L.report_lines(reply)
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(all(" RT_FLOW - RT_FLOW_SESSION_CLOSE [" in ln for ln in lines))
 
     def test_read_only_class_denials(self) -> None:
         for name, bad in DENIED.items():

@@ -1,0 +1,42 @@
+<!-- SYNTHETIC: written by hand for J-Wicket's tests on 2026-12-08, not read from a device. It shows the
+     other possible layout of a populated on-box report reply: each entry holding child elements. The
+     element names are RT_FLOW structured-data keys chosen for the test, not names seen from Junos
+     (unknown until Q-REL-01 reads a device with records). The second entry carries session-id where the
+     first carries session-id-32; the third has a namespaced child, a nested element, a child J-Wicket
+     does not know and an empty child; the last entry is empty. Addresses are documentation ranges. -->
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+<security-log-report-in-detail xmlns="http://xml.juniper.net/junos/25.2R0/junos-rtlogd">
+<entry>
+<event-name>RT_FLOW_SESSION_CREATE</event-name>
+<source-address>192.0.2.10</source-address>
+<source-port>50123</source-port>
+<destination-address>198.51.100.20</destination-address>
+<destination-port>443</destination-port>
+<protocol-id>6</protocol-id>
+<policy-name>trust-to-untrust</policy-name>
+<source-zone-name>trust</source-zone-name>
+<destination-zone-name>untrust</destination-zone-name>
+<session-id-32>4100001</session-id-32>
+</entry>
+<entry>
+<event-name>RT_FLOW_SESSION_DENY</event-name>
+<source-address>192.0.2.11</source-address>
+<destination-address>203.0.113.5</destination-address>
+<policy-name>deny-all</policy-name>
+<session-id>4100002</session-id>
+<reason>policy deny</reason>
+</entry>
+<entry>
+<junos:event-name>RT_FLOW_SESSION_CLOSE</junos:event-name>
+<session-id-32>4100001</session-id-32>
+<nat>
+<nat-source-address>203.0.113.1</nat-source-address>
+<nat-source-port>40001</nat-source-port>
+</nat>
+<made-up-counter>7</made-up-counter>
+<username/>
+</entry>
+<entry>
+</entry>
+</security-log-report-in-detail>
+</rpc-reply>

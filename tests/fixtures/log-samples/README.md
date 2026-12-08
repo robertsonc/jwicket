@@ -35,5 +35,16 @@ selection, so the only change is the close reason. It now holds 13 RST close lin
 CLIENT RST` and 10 with `TCP SERVER RST`; 8 in the traffic-log part and 5 in the buffer part) and no
 `TCP RST`.
 
+`synthetic-report-text.xml`, `synthetic-report-elements.xml` and `synthetic-report-hostile.xml`
+are **synthetic** on-box report replies (`get-sec-log-report-detail-<type>`), written by hand on
+2026-12-08 for `tests/test_logs_report.py` and labelled so in their first lines. The text one holds
+records as text in several `entry` elements; the elements one holds `entry` elements made of child
+elements (with `session-id-32` and `session-id` variants, a namespaced child, a nested element, an
+unknown child and an empty entry), a layout no device has shown; the hostile one holds quotes,
+backslashes, line breaks, markup and spreadsheet formulas. The layout a device was seen to use (one
+`entry` of text lines) is in the recorded replies of `../recorded-srx4100-25.2R1-S1.4/`
+(`get-sec-log-report-detail-*-populated.xml` and `-session-deny-empty.xml`), which are recorded, not
+synthetic, and are not copied here.
+
 Recorded lines from qualification devices go in a sibling file named after the device and
 release, with a note on what was redacted.

@@ -95,3 +95,33 @@ What these replies showed:
   for (12 for the inventory filter), not answered with those parts left out. Through PyEZ a single
   refusal becomes `PermissionError` and several become `RpcError`; `classify()` reads both as denied
   (`RecordedDenialThroughPyEZTests`).
+
+## Added 8 December 2026, with records present
+
+Same device and release. With the owner's go, `set security log report` was committed on the device
+(2026-12-08 16:48 UTC) and the report read back at the CLI with `| display xml`, each with `count 3`,
+so these files are CLI XML (an `<rpc-reply>` with a trailing `<cli>` element and indentation), not
+NETCONF replies as PyEZ receives them; `display xml rpc` pairs each command with
+`get-sec-log-report-detail-<type>` and `<count>`.
+
+| File | Command |
+| --- | --- |
+| `get-sec-log-report-detail-all-populated.xml` | `show security log report in-detail all count 3 \| display xml` |
+| `get-sec-log-report-detail-session-all-populated.xml` | `show security log report in-detail session all count 3 \| display xml` |
+| `get-sec-log-report-detail-session-close-populated.xml` | `show security log report in-detail session close count 3 \| display xml` |
+| `get-sec-log-report-detail-session-deny-empty.xml` | `show security log report in-detail session deny count 3 \| display xml` (no deny records) |
+
+Redaction: the host name (`LAB_HOSTNAME`) and the NAT source address (`DEVICE_MANAGER_SRC_IP`) are
+replaced. The `all` and `session all` files are byte-identical.
+
+What these replies showed:
+
+- A populated reply holds **one** `entry` (same namespace, inside `security-log-report-in-detail`)
+  whose text is every record, one RFC 5424 structured-syslog line per record
+  (`<14>1 <time> <host> RT_FLOW - RT_FLOW_SESSION_CREATE [key="value" ...]`, no SD-ID), separated by
+  newlines and indented with whitespace. The entry has no child elements.
+- The records carry `session-id`, not `session-id-32`, and `protocol-id` as a name (`ICMP`).
+- With no matching records the reply holds one empty `entry`, as before the database existed.
+- J-Wicket's earlier reading (`reply_text` on the report element) took only that element's own
+  whitespace and showed such a reply as empty; `logs.report_lines` reads the entry's text
+  (`tests/test_recorded.py`, `tests/js/logparse.test.mjs`).

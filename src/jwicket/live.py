@@ -500,7 +500,7 @@ def _read_report(sess: WebSession, params: Json) -> Json:
         rpc["expression"] = params["expression"]
     with device_turn(sess):
         reply = sess.device.rpc(f"get-sec-log-report-detail-{kind}", **rpc)
-    lines = logmod.clean_lines(logmod.reply_text(reply))
+    lines = logmod.report_lines(reply)
     if not params["start"]:
         lines.reverse()
     return {"status": "ok", "lines": lines[-logmod.MAX_LINES:], "type": kind, "cursor": None, "reset": False}
