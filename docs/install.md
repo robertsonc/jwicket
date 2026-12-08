@@ -19,8 +19,9 @@ except where a step says "verified (spike)" or "verified on SRX4100". The spike 
 one vSRX 24.4R2-S3.5 on 2026-11-23 ([spike evidence](evidence/2026-11-23-vsrx-spike/README.md)). On
 2026-11-24 J-Wicket's own bundle ran on the project owner's lab SRX4100, Junos 25.2R1-S1.4, installed
 by hand with [deploy-lab.md](deploy-lab.md) ([SRX4100 evidence](evidence/2026-11-24-srx4100-lab/README.md)):
-the statements and files the installers write, typed by a person, not sent by an installer. The only
-install procedure that has run on a device is still that manual one.
+the statements and files the installers write, typed by a person, not sent by an installer.
+Later runs used M1 and M3. See [the method chooser](#which-install-path-is-mine) for what each
+run verified. These observations do not certify Q-INST-06.
 
 What the SRX4100 run verified, by hand, that the installers rely on:
 
@@ -75,11 +76,32 @@ means tested only against fake devices so far.
 | --- | --- | --- | --- | --- |
 | Linux | [M1](#m1-workstation-installer-jwicket-install), with `jwicket-install guide` | M1 has run; the guide has never run | Python 3.9.2 or later with `venv`, `curl` | The easiest path |
 | macOS | M1, with `jwicket-install guide` | As Linux | Python 3.9.2 or later: the `python3` of Apple's command line tools (3.9.6) should qualify (**inferred**) | `shasum -a 256 -c` replaces `sha256sum -c`. [M3](#m3-container-image) is not advised: how Docker Desktop mounts the SSH agent is **unknown** |
-| Windows 10 or 11 with WSL2 | M1 inside WSL2 (Ubuntu), with `jwicket-install guide` | As Linux | Ubuntu's Python, `python3-venv`, `curl` | Run `ssh` and the installer inside WSL: it keeps its own `known_hosts`. A VPN or WSL's own network may not reach the management network (**inferred**): check `ssh <user>@<device>` from WSL first |
-| Windows 10 or 11 without WSL | [M4](#m4-on-box-op-script-run-locally), the on-box op script | **Never run** | The `ssh` built into Windows (OpenSSH) or PuTTY, and a browser | The most manual path: two shell sessions on the SRX and four paste units. M1 to M3 **do not run** on Windows itself (the installer checks its record files with `os.geteuid`, which Windows Python lacks, and stops). To use M1, install WSL2 (`wsl --install`, which needs administrator rights and a restart), then take the row above |
-| Linux where you cannot install Python packages | M3, the container image | Has run once (dev5, Docker Engine on Linux) | Docker, a checkout of this repository, `make` | You build the image yourself: none is published |
+| Windows 10 or 11 with WSL2 | M1 inside WSL2 ([Ubuntu 24.04 setup](#set-up-ubuntu-2404-in-wsl2)), with `jwicket-install guide` | WSL2 path unverified on a device | Ubuntu 24.04, Python 3.12, `python3-venv`, `curl` | Verify SSH from inside WSL before you install. WSL has its own `known_hosts` |
+| Windows 10 or 11 without WSL | [M4](#m4-on-box-op-script-run-locally), the on-box op script | **Never run** | The `ssh` built into Windows (OpenSSH) or PuTTY, and a browser | The most manual path: two shell sessions on the SRX and four paste units. M1 to M3 **do not run** on Windows itself (the installer checks its record files with `os.geteuid`, which Windows Python lacks, and stops). To use M1, [set up Ubuntu 24.04 in WSL2](#set-up-ubuntu-2404-in-wsl2) |
+| Linux where you cannot install Python packages | M3, the container image | Dev5 fresh install and dev5 → dev6 upgrade on one lab SRX4100; owner-verified, not certified | Docker, a checkout of this repository, `make` | Build locally from verified release files; no image is published |
 | Any computer, when you only want to use the Junos CLI | M4 | **Never run** | An SSH client | As Windows without WSL |
 | A tablet or phone | Not supported | | | Install from a computer. Once installed, J-Wicket's UI works in a browser |
+
+### Set up Ubuntu 24.04 in WSL2
+
+This route has not been verified on a device. In an administrator PowerShell, run
+`wsl --install -d Ubuntu-24.04`. Restart Windows if prompted, open Ubuntu 24.04 and finish its
+first-run account setup. See [Canonical's WSL instructions](https://ubuntu.com/wsl/docs/stable/howto/install-ubuntu-wsl2/)
+if you need to enable WSL or check which distribution is installed.
+
+Inside Ubuntu, run:
+
+```sh
+sudo apt update
+sudo apt install python3-venv curl
+python3 --version
+```
+
+Expect [Python 3.12](https://documentation.ubuntu.com/release-notes/24.04/), within the quickstart's
+3.9.2–3.13 range. Use the Ubuntu shell for SSH and the installer, not PowerShell. After checking the
+device checklist below, verify that SSH from Ubuntu reaches the management address and that the
+device's host key matches your trusted reference. If SSH does not reach the device, fix the WSL
+or VPN route before running the installer.
 
 ### The device checklist
 
@@ -257,7 +279,7 @@ Every method needs the same box:
   SRX4100**); the module probe (check C3) records it for any other release.
 - **A host name** (`set system host-name <name>`): the lab gate asks you to type it. A device without
   one is refused (R-NOHOST).
-- **For M1 to M3, a Linux or macOS workstation.** On Windows, use WSL2 (Ubuntu) and run the
+- **For M1 to M3, a Linux or macOS workstation.** For M1 on Windows, follow the [Ubuntu 24.04 WSL2 setup](#set-up-ubuntu-2404-in-wsl2) and run the
   workstation commands there. Native Windows cannot run `jwicket-install`: its record and host-key
   files are checked for owner and mode with a POSIX call (`os.geteuid`) that Windows
   Python lacks, so it refuses to start there. `gh`, where used, needs a GitHub account and 2.93.0
@@ -778,11 +800,11 @@ or device pull: use M1 for those. `upgrade.yml`, `uninstall.yml` and `status.yml
 
 ## M3: container image
 
-**Unverified on a device**: not certified (Q-INST-06), and run on a device once, owner-verified. CI's
-container job builds the image. Built on
-a lab server from the attested `v0.1.0.dev5` wheel, it installed dev5 afresh on the lab SRX4100 from
-Docker Engine 29.0.4 on Linux ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
-2026-12-07). That run needed `-e USER=app`, which the image now sets itself.
+**Unverified on a device beyond these runs; not certified (Q-INST-06).** Local M3 images built from
+attested release files ran on one lab SRX4100 (owner-verified): a
+[dev5 fresh install](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md) on Docker Engine for Linux,
+then a [dev5 → dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md). Dev5 needed
+`-e USER=app`; dev6 did not. CI builds the image but does not publish it.
 
 For a Linux workstation with Docker where you cannot install Python packages. The image wraps M1;
 [deploy/container/README.md](../deploy/container/README.md) is the full guide. From a checkout:
