@@ -1049,8 +1049,19 @@ flowchart TD
   `expression` is **unknown** (open question 5).
 - `count` is 1..65535 and `start-time` / `stop-time` are `YYYY-MM-DDTHH:MM:SS`: **verified** (YANG).
   Which records `count` returns without `start-time` (oldest or newest first) is **inferred** to be
-  the oldest, so J-Wicket sends `descending` on a first read (section 5.4); the time zone of
-  `start-time` is **unknown** (open question 6).
+  the oldest, so J-Wicket sends `descending` on a first read (section 5.4).
+- Time zone: the records' times carry no offset and are the device's local time, although
+  `security log utc-timestamp` is set; `start-time` is read in that same local time. A start of
+  `11:21:00` returned records stamped `11:21:32`; a start of `17:21:00`, the same instant in UTC,
+  returned none (**verified** on SRX4100 25.2R1-S1.4, zone `US/Central`, 2026-12-08,
+  lab record in [jwicket#86](https://github.com/robertsonc/jwicket/pull/86)). So J-Wicket:
+  - keeps sending a live poll's start as the newest record's time as written;
+  - sends an `age<…` bound as the device's local wall time when the device zone is configured and
+    convertible (`opts.wall` in `query.plan`), and as UTC otherwise, which is right for the Junos
+    default;
+  - reads report times in that zone for ages, with or without "Show times in the device zone". They
+    are still shown as written, labelled as the device clock in that zone.
+  Other releases: **unknown** (Q-REL-01).
 - Report output is RFC 5424-style text with no SD-ID, values sometimes unquoted, addresses
   sometimes with `/len`: **verified** samples (including the device's `RT_LOG_SELF_TEST` lines with
   fake values).
@@ -1336,7 +1347,7 @@ Definitions, methods and pass criteria are in [governance.md](../governance.md).
 | 3 | Add `node primary` or `node local` on clusters to halve the transfer, and more device filters (`policy-id`, `zone`, `nat`, ranges)? Each needs its `\| display xml rpc` recorded. For `policy-id`, `family` and `zone`, what they match is **unknown**; owner decision OD-03 defaults to not sending them, and the owner may veto that default. Device-side paging (`count`, `start-identifier`, 7.1) is OD-01, default not sent | Owner, then contributors | Q-REL-01, Q-HA-01, Q-LOAD-02 |
 | 4 | Sessions and logs for logical and tenant systems. The RPC YANG has a `choice lsys` (logical system, root logical system as the default, tenant, all); it needs the permission model (does a root operator see a logical system's sessions, does a logical-system user see only theirs) and a recorded reply. Owner decision OD-02 defaults to keeping the 400, and the owner may veto that default | Owner | Q-REL-01, Q-AUTH-03 |
 | 5 | Which report types accept `expression`? J-Wicket sends it to any of the ten types | Contributors | Q-LOG-01 |
-| 6 | Report reads without `start`: J-Wicket now sends `descending` on the inference that the default is oldest first (section 5.4). Is that right? What time zone do `start-time` and `stop-time` use? | Contributors | Q-LOG-01 |
+| 6 | Report reads without `start`: J-Wicket now sends `descending` on the inference that the default is oldest first (section 5.4). Is that right? What time zone do `start-time` and `stop-time` use? **Partly answered (2026-12-08):** on SRX4100 25.2R1-S1.4, `start-time` uses the device's local time, as the records do (section 7.9). | Contributors | Q-LOG-01 |
 | 7 | `get-log` moves the whole file each poll and J-Wicket does not cap the reply size. Add a cheap change check first, cap the size, or probe `get-syslog-events` (count and time filters in its schema, runtime behaviour unknown)? | Contributors, security reviewer | Q-LOAD-01, Q-REL-01 |
 | 8 | The v2 design notes list "policy deny" among the close-reason badges and omit several documented reasons. "policy deny" is not a close reason (a deny is its own event). Use the verified list in 7.11. **Followed in the code (2026-11-25):** the badges know the 28 strings of 7.11 and nothing else, and a deny event never gets a close-reason badge (UI-004-37). The UI owner confirms at AC-004-20 | UI owner | This spec |
 | 9 | **Answered in the code (2026-11-24):** `read_sessions` is recorded only when the filters or the outcome change (section 5.6). The security reviewer confirms at Q-SEC-01 | Security reviewer | Q-SEC-01 |
