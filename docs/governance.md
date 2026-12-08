@@ -536,7 +536,7 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 | [Q-HW-01](#q-hw-01-srx300-class-runtime-and-resources) | SRX300-class runtime and resources | G2 | Not run |
 | [Q-LOAD-01](#q-load-01-sustained-ui-load) | Sustained UI load | G1 | Not run; budgets L1 to L7 set (D9, owner 2026-12-07) |
 | [Q-LOAD-02](#q-load-02-session-list-pull-cost) | Session-list pull cost | G1 | Not run |
-| [Q-LOAD-03](#q-load-03-log-volume-from-polling) | Log volume from polling | G1 | Not run; budget L8 set (D9, owner 2026-12-07). Where NETCONF reads are logged was observed on SRX4100 25.2R1-S1.4 ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md), not certified) |
+| [Q-LOAD-03](#q-load-03-log-volume-from-polling) | Log volume from polling | G1 | Partial, not certified: [dev6 Playwright on vSRX 24.4R2.21](evidence/2026-12-08-vsrx-dev6-browser-polling/README.md). The Logs default stayed within both limits; the Sessions default did not. Overview and matrix coverage remain open. |
 | [Q-REL-01](#q-rel-01-recorded-replies) | Recorded replies | G1 | **Partial**: nineteen replies on SRX4100 25.2R1-S1.4, covering every RPC in `ALLOWED_RPCS` and each configuration filter, six of them a `read-only` class's refusals ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md); the report replies hold no records), and five session and log replies on [vSRX 24.4R2-S3.5](evidence/2026-11-26-vsrx-vlab/README.md#synthetic-policy-and-log-reply-capture); the replay tests pass; of three vSRX mismatches, two are fixed in the parser (`sess-state` now fills its own `validity` field and column, and `state` stays the HA state from `session-state`, by owner decision 2026-11-26; wing `tunnel` falls back to `tunnel-id` and other wing fields are kept as extras, [Spec 004 section 5.2](specs/004-live-sessions-and-logs.md)) and one is open (the full inventory filter rejected at `tenants`); coverage incomplete (vSRX part counted by owner decision D20, 2026-11-26) |
 | [Q-HA-01](#q-ha-01-chassis-cluster) | Chassis cluster | G2 | Not run |
 | [Q-HA-02](#q-ha-02-identify-the-local-node) | Identify the local node | G2 | Not run |
@@ -1109,10 +1109,18 @@ its entry before the test runs (D9). A test run without one records numbers; it 
     3.8 hours.
   - Expected from Spec 004's polling costs: about 24 lines a minute for Sessions, 15 for the
     Overview and 13 for Logs.
+  - **December 8 vSRX browser run:** before testing, the owner approved an additional measure of
+    at most 5 KiB/min of total log-file growth above idle. The run kept L8 separate and counted
+    both tagged command lines and total added lines. No default was changed.
 - **Pass:** lines per view per minute recorded; the one-line-per-RPC inference confirmed or
   corrected; default intervals confirmed or changed so that one open view stays within L8 (D9).
 - **Platforms:** lab vSRX on each release; SRX300 class.
-- **Status:** not run. A first observation on SRX4100 25.2R1-S1.4, from the log lines of two
+- **Status:** partial, not certified. On exact dev6 on standalone vSRX 24.4R2.21, the
+  [browser test](evidence/2026-12-08-vsrx-dev6-browser-polling/README.md) measured Sessions and Logs
+  across all four selectable intervals. At 5 seconds, Sessions exceeded both limits and Logs met
+  both. Sessions at 10 seconds met the byte limit but not the conservative total-line count; at
+  30 seconds it met both. Overview, the remaining matrix rows and certification are open.
+- **Earlier evidence:** A first observation on SRX4100 25.2R1-S1.4, from the log lines of two
   scripted NETCONF captures, not J-Wicket's polling
   ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md#findings), 7 December, not
   certified):
