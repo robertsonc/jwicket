@@ -1740,6 +1740,24 @@ flowchart TB
 `P4` rows (later, or maybe) have no roadmap phase. A `P4` row can be `planned` once its shape is
 known; work on it starts only when the owner raises its priority.
 
+### Phase 2 follow-up: Make HA detection more robust
+
+[Q-HA-03](#q-ha-03-multinode-high-availability) remains partial. In the December 8, 2026
+vSRX 24.4R2.21 lab retest of [PR #83](https://github.com/robertsonc/jwicket/pull/83),
+J-Wicket detected MNHA on both nodes for the reference account. A restricted operator on
+the pair and an independently verified standalone device both showed `HA unknown`.
+The run did not establish the exact permission limiting the restricted operator.
+
+- Find and verify a narrow, read-only Junos signal that lets a normal operator distinguish
+  confirmed standalone from HA information that is unavailable or not permitted. Do not
+  broaden the login class or treat an empty reply as proof of standalone.
+- Explain why HA is unknown when there is enough evidence to say why. For confirmed MNHA,
+  say the page is showing one of two independent devices. Keep configured mode separate from
+  peer health and failover.
+- Recheck the resulting behavior on both MNHA nodes and a known standalone control, using
+  privileged and restricted operator accounts. Preserve positive chassis-cluster detection.
+  If no definitive signal is available to the operator, keep the unknown state.
+
 **Ideas, not on the roadmap.** Recorded so they are not lost. None is planned, and none starts
 until the owner raises it.
 
