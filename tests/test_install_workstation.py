@@ -9,6 +9,7 @@ import datetime
 import hashlib
 import json
 import logging
+import os
 import re
 import ssl
 import stat
@@ -16,6 +17,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any, List, Optional, Tuple
+from unittest import mock
 
 import fakes_junos as f
 import install_support
@@ -1030,7 +1032,8 @@ class UninstallTests(Base):
         code, console = self.uninstall()
         self.assertEqual(code, 0)
         self.assertTrue(self.device.netconf_on())
-        self.assertIn("Stays: S8", console.text())
+        # QA finding 6: the line names the statement, not only its spec key.
+        self.assertIn("Stays: 'set system services netconf ssh' (S8): ", console.text())
 
     def test_dry_run_and_gate(self) -> None:
         mark = len(self.device.calls)
@@ -1061,18 +1064,72 @@ class UninstallTests(Base):
         self.assertIn("C11 fail: the newest commit is by another account", console.text())
         self.assertFalse([c for c in self.device.calls[mark:] if c[0] == "commit" and str(c[1]).endswith(" confirmed")])
 
-    def test_an_unwritable_evidence_directory_stops_before_any_write(self) -> None:
-        """SEC-05: an OSError creating the evidence directory is reported (exit 2), never a traceback."""
-        console = self.console()
-        executor = self.harness.executor(console, apply=True)
-        executor.run.evidence_base = self.root / "missing" / "deeper"
-        mark = len(self.device.calls)
-        code = executor.uninstall()
-        self.assertEqual(code, plan.EXIT_INPUT)
-        self.assertIn("evidence directory cannot be created", console.text())
+    def _no_write_after(self, mark: int) -> None:
         later = self.device.calls[mark:]
         self.assertFalse([c for c in later if c[0] in f.WRITES or (c[0] == "rpc" and c[1] in f.transport.WRITE_RPCS)])
         self.assertIn(plan.DAEMON_PATH, self.device.files)
+
+    def _uninstall_with_evidence_base(self, base: Path, **run: Any) -> Tuple[int, f.FakeConsole, list]:
+        console = self.console()
+        run.setdefault("apply", True)
+        executor = self.harness.executor(console, **run)
+        executor.run.evidence_base = base
+        mark = len(self.device.calls)
+        code = executor.uninstall()
+        return code, console, self.device.calls[mark:]
+
+    def test_a_missing_evidence_directory_stops_before_the_gate(self) -> None:
+        """QA finding 1: a --evidence-dir that does not exist stops the run before the host name is asked."""
+        mark = len(self.device.calls)
+        code, console, later = self._uninstall_with_evidence_base(self.root / "missing" / "deeper")
+        self.assertEqual(code, plan.EXIT_INPUT, console.text())
+        self.assertIn("does not exist", console.text())
+        self.assertIn("Nothing was written to the device", console.text())
+        self.assertNotIn(("gate",), later)
+        self.assertEqual(console.prompts, [])
+        self._no_write_after(mark)
+
+    def test_the_dry_run_checks_the_evidence_directory(self) -> None:
+        """QA finding 1: the dry run gives the same refusal, so --apply is not the first to find it."""
+        mark = len(self.device.calls)
+        code, console, _ = self._uninstall_with_evidence_base(self.root / "missing", apply=False)
+        self.assertEqual(code, plan.EXIT_INPUT, console.text())
+        self.assertIn("does not exist", console.text())
+        self.assertNotIn("Dry run: nothing was written", console.text())
+        self._no_write_after(mark)
+
+    def test_a_file_given_as_evidence_directory_is_refused(self) -> None:
+        a_file = self.root / "not-a-directory"
+        a_file.write_text("x")
+        code, console, later = self._uninstall_with_evidence_base(a_file)
+        self.assertEqual(code, plan.EXIT_INPUT, console.text())
+        self.assertIn("is not a directory", console.text())
+        self.assertNotIn(("gate",), later)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can write a 0500 directory")
+    def test_a_read_only_evidence_directory_is_refused(self) -> None:
+        read_only = self.root / "read-only"
+        read_only.mkdir(mode=0o500)
+        self.addCleanup(read_only.chmod, 0o700)
+        code, console, later = self._uninstall_with_evidence_base(read_only)
+        self.assertEqual(code, plan.EXIT_INPUT, console.text())
+        self.assertIn("cannot be written", console.text())
+        self.assertNotIn(("gate",), later)
+
+    def test_no_evidence_skips_the_check(self) -> None:
+        code, console, _ = self._uninstall_with_evidence_base(self.root / "missing", apply=False, no_evidence=True)
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        self.assertIn("Dry run: nothing was written", console.text())
+
+    def test_an_evidence_directory_that_cannot_be_created_stops_before_any_write(self) -> None:
+        """SEC-05: an OSError creating the evidence directory, after the check passed, is reported (exit 2),
+        never a traceback."""
+        mark = len(self.device.calls)
+        with mock.patch.object(receipt, "evidence_dir", side_effect=OSError("disk full")):
+            code, console, _ = self._uninstall_with_evidence_base(self.root)
+        self.assertEqual(code, plan.EXIT_INPUT)
+        self.assertIn("evidence directory cannot be created", console.text())
+        self._no_write_after(mark)
 
 
 class StoreTests(unittest.TestCase):
