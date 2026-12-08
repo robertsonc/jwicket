@@ -1,0 +1,6 @@
+{"target": 499, "mode": "unfiltered", "junos_before": 499, "junos_after": 499, "http": 200, "app_matching": 499, "result": "ok", "reason": null, "rows": 499, "elapsed_ms": 25686, "configured_cap": 500, "pass": true}
+{"target": 499, "mode": "dport=443", "junos_before": 499, "junos_after": 499, "http": 200, "app_matching": 499, "result": "ok", "reason": null, "rows": 499, "elapsed_ms": 25998, "configured_cap": 500, "pass": true}
+{"target": 500, "mode": "unfiltered", "junos_before": 500, "junos_after": 500, "http": 200, "app_matching": 500, "result": "ok", "reason": null, "rows": 500, "elapsed_ms": 26348, "configured_cap": 500, "pass": true}
+{"target": 500, "mode": "dport=443", "junos_before": 500, "junos_after": 500, "http": 200, "app_matching": 500, "result": "ok", "reason": null, "rows": 500, "elapsed_ms": 25860, "configured_cap": 500, "pass": true}
+{"target": 501, "mode": "unfiltered", "junos_before": 501, "junos_after": 501, "http": 200, "app_matching": 501, "result": "refused", "reason": "over-limit", "rows": 0, "elapsed_ms": 376, "configured_cap": 500, "pass": true}
+{"target": 501, "mode": "dport=443", "junos_before": 501, "junos_after": 501, "http": 200, "app_matching": 501, "result": "refused", "reason": "over-limit", "rows": 0, "elapsed_ms": 327, "configured_cap": 500, "pass": true}
