@@ -1501,6 +1501,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
   failed safely at C4 too: the process-id read before the commit was empty, so no restart was sent.
   [Run 3](evidence/2026-12-07-srx4100-dev5-upgrade/README.md#run-3-the-upgrade-passes), with the
   process id read first, passed: J-Wicket runs dev5, every check passed and the stage was confirmed.
+  M3 then ran a fresh install of dev5 in the [QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
+  and the released dev6 image [upgraded it to dev6](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)
+  with the guide's unmodified `docker run`: the restart was sent, every check passed and both stages were confirmed.
 
 **Proposed site wizard tests (Spec 007).** [Spec 007](specs/007-site-setup-wizard.md#15-qualification-needed)
 marks which of its Junos facts are verified from documentation and YANG only, and names the test that
