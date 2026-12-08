@@ -1241,7 +1241,7 @@ class UninstallTests(unittest.TestCase):
         self.assertIn(plan.NOT_REMOVED_BY_TOOL, harness.output)
         # Without a workstation receipt the plan keeps the shared statements (spec 7.9's second source).
         self.assertTrue(box.committed.has("system scripts language", "python3"))
-        self.assertIn("Stays: S1", harness.output)
+        self.assertIn("Stays: 'set system scripts language python3' (S1): ", harness.output)
 
     def test_a_process_that_keeps_running_keeps_the_files(self) -> None:
         box, harness = f.installed_box()

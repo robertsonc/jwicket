@@ -229,8 +229,8 @@ def build_parser() -> argparse.ArgumentParser:
     urun.add_argument(
         "--evidence-dir",
         default=None,
-        help="where evidence-<id>-<time>/ is created (default: the current directory, or the state directory "
-        f"when {receipt.STATE_ENV} is set, as in the container)",
+        help="an existing, writable directory where evidence-<id>-<time>/ is created (default: the current "
+        f"directory, or the state directory when {receipt.STATE_ENV} is set, as in the container)",
     )
     urun.add_argument("--method", choices=sorted(METHODS), default="workstation", help=argparse.SUPPRESS)
     urun.add_argument("--json", action="store_true")

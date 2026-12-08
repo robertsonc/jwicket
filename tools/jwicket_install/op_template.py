@@ -2572,7 +2572,7 @@ class OpExecutor:
         for step in uplan.files:
             self.say(f"  {step.action} {step.path}")
         for kept in uplan.kept:
-            self.say(f"Stays: {kept.key}: {kept.reason}")
+            self.say(render.stays_line(kept))
         for path in uplan.leftovers:
             self.say(f"Left in {plan.STATE_DIR} (not J-Wicket's name): {path}")
         if uplan.state_dir_left:

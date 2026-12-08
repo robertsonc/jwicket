@@ -865,10 +865,7 @@ def render_cli_uninstall_units(uplan: UninstallPlan, *, prior: Optional[PriorSta
             ),
             after=(
                 f"STOP if, in 'show system commit', {p.PENDING_SIGNS}.",
-                *(
-                    f"Stays: {k.key} ({p.SPEC_BY_KEY[k.key].path[-1] if k.key in p.SPEC_BY_KEY else k.key}): {k.reason}"
-                    for k in uplan.kept
-                ),
+                *(stays_line(k) for k in uplan.kept),
             ),
             status="verified command",
         )
@@ -1062,13 +1059,22 @@ def _file_line(step: p.FileStep) -> str:
     return f"  {step.action:8} {step.path} mode {step.mode:04o}{sha}{source}"
 
 
-def _kept_line(key: str) -> str:
-    """A present-before statement as the set line an operator recognises, not its internal key."""
+def kept_line(key: str) -> str:
+    """A kept statement as the set line an operator recognises, not its internal key."""
     spec = p.SPEC_BY_KEY.get(key)
     if spec is None:
         return key
     value = f" {spec.fixed_value}" if spec.value_kind == "fixed" and spec.fixed_value else ""
     return "set " + " ".join(spec.path) + value
+
+
+def stays_line(kept: p.KeptStatement) -> str:
+    """The uninstaller's line for a statement it keeps: the statement first, then its key and the reason
+    (SRX4100 QA sweep, finding 6: "Stays: S1" alone did not say that S1 is 'language python3')."""
+    shown = kept_line(kept.key)
+    if shown == kept.key:
+        return f"Stays: {kept.key}: {kept.reason}"
+    return f"Stays: '{shown}' ({kept.key}): {kept.reason}"
 
 
 def render_plan_text(plan: InstallPlan, prior: PriorState, *, status: bool = True) -> str:
@@ -1108,7 +1114,7 @@ def render_plan_text(plan: InstallPlan, prior: PriorState, *, status: bool = Tru
     if plan.present_before:
         out.append("")
         out.append("Already present and kept (never removed by this tool):")
-        out.extend(f"  {_kept_line(key)}" for key in plan.present_before)
+        out.extend(f"  {kept_line(key)}" for key in plan.present_before)
     options = plan.options
     where = f" in routing instance {plan.routing_instance}" if plan.routing_instance else ""
     if options.tls:
