@@ -357,9 +357,11 @@ Record the certificate's SHA-256 fingerprint that the run prints, and the path o
 content.
 
 When step 0's history shows a commit by other means newer than the dev6 upgrade's commits (the
-temporary account's, if it was made after them), the dry run is expected to print one line saying that
-the history credits nothing, and the receipt alone then says what is J-Wicket's: expected, per the
-direction guard in [PR #73](https://github.com/robertsonc/jwicket/pull/73).
+temporary account's, if it was made after them), the dry run is expected to print the direction
+guard's line, `Commit history is not used to decide what this installer added: <why>. Shared statements
+stay, and no pending commit is taken for this installer's bootstrap.` The workstation receipt alone then
+says which `jwicket*.py` application entries are J-Wicket's, and the shared statements stay: expected,
+per the direction guard in [PR #73](https://github.com/robertsonc/jwicket/pull/73).
 
 **Pass:**
 - The dry run's provenance lines are `Provenance P-A: skipped (gh is not installed (or --no-gh))`, then
@@ -717,7 +719,8 @@ the candidate, and no other place for the links is used until the owner's decisi
    the installer's own, the history credits nothing, and the shared statements S1, S8 and S9 stay with
    "sources disagree" whatever the receipt says: expected, per the direction guard in
    [PR #73](https://github.com/robertsonc/jwicket/pull/73). At step 3 that is the temporary account's
-   commit, if it came after the dev6 upgrade; the receipt then decides alone. At step 6 it would be any
+   commit, if it came after the dev6 upgrade; the workstation receipt then decides alone which
+   application entries are J-Wicket's. At step 6 it would be any
    commit between steps 3 and 6, Junos's own rollback of an unconfirmed stage included. Either way the
    statements concerned are in step 0's residue list.
 
