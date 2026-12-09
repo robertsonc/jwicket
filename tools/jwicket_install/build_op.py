@@ -254,9 +254,8 @@ def _process_imports(tree: ast.AST) -> List[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             found.extend(alias.name for alias in node.names if alias.name.split(".")[0] in NO_PROCESS)
-        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
-            if node.module.split(".")[0] in NO_PROCESS:
-                found.append(node.module)
+        elif isinstance(node, ast.ImportFrom) and not node.level and (node.module or "").split(".")[0] in NO_PROCESS:
+            found.append(node.module or "")
     return found
 
 
