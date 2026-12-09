@@ -126,6 +126,38 @@ What these replies showed:
   whitespace and showed such a reply as empty; `logs.report_lines` reads the entry's text
   (`tests/test_recorded.py`, `tests/js/logparse.test.mjs`).
 
+## Added 9 December 2026, replies J-Wicket does not send
+
+Same device and release, still running J-Wicket 0.1.0.dev6;
+[the read record](../../../docs/evidence/2026-12-09-srx4100-reads/README.md) has the run. Read at
+the CLI with `| display xml` as `jwicket`, the super-user-class account the daemon uses, so these
+files are CLI XML (an `<rpc-reply>` with a trailing `<cli>` element and indentation), not NETCONF
+replies. `| display xml rpc` pairs each command with the RPC named below, sent with no arguments.
+Neither RPC is in `ALLOWED_RPCS`: these files are evidence, and J-Wicket does not send them.
+
+| File | Command | RPC |
+| --- | --- | --- |
+| `get-chassis-high-availability-information-not-configured.xml` | `show chassis high-availability information \| display xml` | `<get-chassis-high-availability-information/>` |
+| `get-authorization-information-super-user.xml` | `show cli authorization \| display xml` | `<get-authorization-information/>` |
+
+Redaction: none was needed. The lab redaction list found nothing in either reply; the only account
+name is `jwicket`.
+
+What these replies showed:
+
+- On this standalone device the HA read answers with an `xnm:error` from `jsrpd`, as the cluster
+  read does, with the message "error: chassis high-availability mode not configured". J-Wicket's
+  error patterns read that message as `failed`, not `unsupported`, and `facts.cluster`, given the
+  error as a reply body, does not take it for "cluster not enabled". Whether NETCONF returns it in
+  the reply body or as an `rpc-error` was not recorded. Whether a `read-only`-class account gets the same reply or a
+  permission error was not recorded.
+- The authorization read names the caller (`user`, `user-class`), lists each permission bit of the
+  class as one `user-permission-entry` (44 for `super-user`, which is listed as its bits plus
+  `all-control`, not as `all`), and reports the four allow and deny expressions (`none` here). It
+  names no logical or tenant system.
+
+`tests/test_recorded_ha_signals.py` reads these files.
+
 ## Acceptance criteria these replies exercise
 
 `tests/test_recorded_srx4100_paths.py` (added 9 December 2026) runs these files through the paths the

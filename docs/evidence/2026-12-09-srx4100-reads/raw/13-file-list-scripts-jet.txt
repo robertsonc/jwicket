@@ -1,0 +1,13 @@
+### file list /var/db/scripts/jet detail
+
+/var/db/scripts/jet:
+total blocks: 16536
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket_selftest.py
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 7

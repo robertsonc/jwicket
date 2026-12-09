@@ -1,0 +1,7 @@
+### show system uptime | no-more
+Current time: 2026-12-09 11:48:40 CST
+Time Source:  LOCAL CLOCK 
+System booted: 2026-01-02 16:03:43 CST (48w4d 19:44 ago)
+Protocols started: 2026-01-02 16:05:22 CST (48w4d 19:43 ago)
+Last configured: 2026-12-08 11:22:33 CST (1d 00:26 ago) by jwicket
+11:48AM  up 340 days, 19:45, 2 users, load averages: 2.51, 2.25, 2.06

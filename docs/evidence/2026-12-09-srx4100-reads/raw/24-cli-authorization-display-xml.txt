@@ -1,0 +1,196 @@
+### show cli authorization | display xml
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <authorization-information>
+        <user-information>
+            <user>jwicket</user>
+            <user-class>super-user</user-class>
+        </user-information>
+        <user-permission-list>
+            <user-permission-entry>
+                <permission-type>access</permission-type>
+                <permission-type-help>Can view access configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>access-control</permission-type>
+                <permission-type-help>Can modify access configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>admin</permission-type>
+                <permission-type-help>Can view user accounts</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>admin-control</permission-type>
+                <permission-type-help>Can modify user accounts</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>clear</permission-type>
+                <permission-type-help>Can clear learned network info</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>configure</permission-type>
+                <permission-type-help>Can enter configuration mode</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>control</permission-type>
+                <permission-type-help>Can modify any config</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>edit</permission-type>
+                <permission-type-help>Can edit full files</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>field</permission-type>
+                <permission-type-help>Can use field debug commands</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>firewall</permission-type>
+                <permission-type-help>Can view firewall configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>firewall-control</permission-type>
+                <permission-type-help>Can modify firewall configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>floppy</permission-type>
+                <permission-type-help>Can read and write the floppy</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>interface</permission-type>
+                <permission-type-help>Can view interface configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>interface-control</permission-type>
+                <permission-type-help>Can modify interface configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>maintenance</permission-type>
+                <permission-type-help>Can become the super-user</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>network</permission-type>
+                <permission-type-help>Can access the network</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>reset</permission-type>
+                <permission-type-help>Can reset/restart interfaces and daemons</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>rollback</permission-type>
+                <permission-type-help>Can rollback to previous configurations</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>routing</permission-type>
+                <permission-type-help>Can view routing configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>routing-control</permission-type>
+                <permission-type-help>Can modify routing configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>secret</permission-type>
+                <permission-type-help>Can view secret statements</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>secret-control</permission-type>
+                <permission-type-help>Can modify secret statements</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>security</permission-type>
+                <permission-type-help>Can view security configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>security-control</permission-type>
+                <permission-type-help>Can modify security configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>shell</permission-type>
+                <permission-type-help>Can start a local shell</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>snmp</permission-type>
+                <permission-type-help>Can view SNMP configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>snmp-control</permission-type>
+                <permission-type-help>Can modify SNMP configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>storage</permission-type>
+                <permission-type-help>Can view fibre channel storage protocol configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>storage-control</permission-type>
+                <permission-type-help>Can modify fibre channel storage protocol configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>system</permission-type>
+                <permission-type-help>Can view system configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>system-control</permission-type>
+                <permission-type-help>Can modify system configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>trace</permission-type>
+                <permission-type-help>Can view trace file settings</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>trace-control</permission-type>
+                <permission-type-help>Can modify trace file settings</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>view</permission-type>
+                <permission-type-help>Can view current values and statistics</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>view-configuration</permission-type>
+                <permission-type-help>Can view all configuration (not including secrets)</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>all-control</permission-type>
+                <permission-type-help>Can modify any configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>flow-tap</permission-type>
+                <permission-type-help>Can view flow-tap configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>flow-tap-control</permission-type>
+                <permission-type-help>Can modify flow-tap configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>flow-tap-operation</permission-type>
+                <permission-type-help>Can tap flows</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>idp-profiler-operation</permission-type>
+                <permission-type-help>Can Profiler data</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>pgcp-session-mirroring</permission-type>
+                <permission-type-help>Can view pgcp session mirroring configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>pgcp-session-mirroring-control</permission-type>
+                <permission-type-help>Can modify pgcp session mirroring configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>unified-edge</permission-type>
+                <permission-type-help>Can view unified edge configuration</permission-type-help>
+            </user-permission-entry>
+            <user-permission-entry>
+                <permission-type>unified-edge-control</permission-type>
+                <permission-type-help>Can modify unified edge configuration</permission-type-help>
+            </user-permission-entry>
+        </user-permission-list>
+        <command-authorization>
+            <allow-command>none</allow-command>
+            <deny-command>none</deny-command>
+            <allow-config>none</allow-config>
+            <deny-config>none</deny-config>
+        </command-authorization>
+    </authorization-information>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>

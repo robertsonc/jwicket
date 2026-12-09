@@ -1,0 +1,6 @@
+### show extension-service status all | no-more
+Extension service application details:
+Name : jwicket
+Process-id: 16726
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
