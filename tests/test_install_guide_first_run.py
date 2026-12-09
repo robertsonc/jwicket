@@ -33,6 +33,8 @@ GUIDE = ROOT / "docs" / "install.md"
 SPEC = ROOT / "docs" / "specs" / "006-installation.md"
 SRC = ROOT / "src" / "jwicket"
 FENCE = re.compile(r"^\s*(```+|~~~+)")
+# A run of pip download with at least one argument, up to the end of its code span or line.
+PIP_DOWNLOAD = re.compile(r"\bpip3? download\s+[^`\s][^`]*")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 
 # The evidence record of the host-key read, added by a parallel change. Until it is in this tree the
@@ -40,7 +42,9 @@ HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 # (which test_docs checks) may remain.
 HOST_KEY_RECORD = "docs/evidence/2026-12-09-srx4100-reads/README.md"
 HOST_KEY_RELATIVE = "](evidence/2026-12-09-srx4100-reads/README.md)"
-HOST_KEY_ABSOLUTE = "](https://github.com/robertsonc/jwicket/blob/main/docs/evidence/2026-12-09-srx4100-reads/README.md)"
+HOST_KEY_ABSOLUTE = (
+    "](https://github.com/robertsonc/jwicket/blob/main/docs/evidence/2026-12-09-srx4100-reads/README.md)"
+)
 
 
 def flat(text: str) -> str:
@@ -246,7 +250,7 @@ class BrowserAndSignInTests(unittest.TestCase):
 
 
 class PathsAndRemovalTests(unittest.TestCase):
-    """"Which install path is mine?": removal for M1 and M4, and the Windows notes."""
+    """The "Which install path is mine?" section: removal for M1 and M4, and the Windows notes."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -321,11 +325,30 @@ class OfflineKitTests(unittest.TestCase):
         return found
 
     def test_every_pip_download_takes_wheels_only(self) -> None:
+        # Every run of `pip download`, whatever its first argument, line by line so that a command
+        # cannot borrow the option from the text after it. A bare mention ("`pip download` takes")
+        # has a backtick right after it and is not a run.
+        commands = []
         for path in (GUIDE, SPEC):
-            text = flat(path.read_text(encoding="utf-8"))
-            for match in re.finditer(r"pip download --[^`]*", text):
-                with self.subTest(doc=path.name, command=match.group(0)[:80]):
-                    self.assertIn("--only-binary=:all:", match.group(0))
+            for line in path.read_text(encoding="utf-8").splitlines():
+                for match in PIP_DOWNLOAD.finditer(line):
+                    commands.append(match.group(0))
+                    with self.subTest(doc=path.name, command=match.group(0)[:80]):
+                        self.assertIn("--only-binary=:all:", match.group(0))
+        # The guide's kit and the Spec 006 row: the check above did run.
+        self.assertGreaterEqual(len(commands), 2, commands)
+
+    def test_the_pip_download_pattern_finds_any_argument_order(self) -> None:
+        for line in (
+            "pip download -r requirements-install.txt -d wheels",
+            "`python3 -m pip3 download -d wheels --require-hashes -r requirements-install.txt`",
+            "pip download --require-hashes -r requirements-install.txt -d wheels",
+        ):
+            with self.subTest(line=line):
+                self.assertIsNotNone(PIP_DOWNLOAD.search(line))
+        for line in ("`pip download` takes `--platform`", "on the machine that runs `pip download`, not"):
+            with self.subTest(line=line):
+                self.assertIsNone(PIP_DOWNLOAD.search(line))
 
     def test_the_guide_and_the_spec_give_the_same_commands(self) -> None:
         commands = self.pip_commands()
