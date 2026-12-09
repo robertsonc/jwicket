@@ -575,13 +575,17 @@ class BackgroundRequestTests(HttpCase):
         self.assertTrue(self.get("/api/session", cookie).json()["authenticated"])
 
     def test_background_header_on_post_is_ignored(self) -> None:
+        self.assertFalse(api_mod.is_background(Request(method="POST", path="/api/logout", query={},
+                                                       headers=dict(BACKGROUND), client="c", tls=False)))
         cookie = self.signed_in()
         self.clock.advance(600)
-        # A POST always counts as foreground, even when it is then refused (here: no CSRF token).
-        refused = self.srv.post_json("/api/logout", {}, cookie=cookie, extra=dict(BACKGROUND))
-        self.assertEqual(refused.status, 403)
-        self.clock.advance(600)
-        self.assertTrue(self.get("/api/session", cookie).json()["authenticated"])
+        # A POST is never background, but one refused for want of the CSRF token does not refresh the
+        # idle clock either, with the header or without it (architecture section 15, gap 8).
+        for extra in (dict(BACKGROUND), {}):
+            refused = self.srv.post_json("/api/logout", {}, cookie=cookie, extra=extra)
+            self.assertEqual((refused.status, refused.json()["reason"]), (403, "csrf"))
+        self.clock.advance(301)
+        self.assertEqual(self.get("/api/inventory", cookie).json()["reason"], "idle")
 
     def test_header_values_other_than_1_are_foreground(self) -> None:
         for value in ("true", "0", "yes", "11", "", "1 1"):

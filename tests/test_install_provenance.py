@@ -246,6 +246,10 @@ class ReleaseTests(unittest.TestCase):
             provenance.parse_sums("not a line\n")
 
 
+# What 'gh --version' prints for a gh at the floor (tests/test_gh_floor.py covers older ones).
+GH_AT_FLOOR = "gh version 2.93.0 (fake)\nhttps://github.com/cli/cli/releases/tag/v2.93.0\n"
+
+
 class Recorder:
     def __init__(self, answers: Optional[Dict[str, Tuple[int, str]]] = None) -> None:
         self.calls: List[Tuple[List[str], Dict[str, Any]]] = []
@@ -257,6 +261,8 @@ class Recorder:
         for prefix, answer in self.answers.items():
             if " ".join(argv[1:]).startswith(prefix):
                 return answer
+        if list(argv[1:]) == ["--version"]:
+            return 0, GH_AT_FLOOR
         return 1, ""
 
     @staticmethod
@@ -288,8 +294,9 @@ class SourceTests(unittest.TestCase):
         runner = Recorder({f"release verify-asset {TAG}": (0, "")})
         prov, _ = self.establish(provenance.Sources(repo=REPO, tag=TAG), runner)
         self.assertEqual((prov.kind, prov.evidence), ("immutable-release", True))
+        self.assertEqual(runner.calls[0][0], ["/usr/bin/gh", "--version"])
         self.assertEqual(
-            runner.calls[0][0], ["/usr/bin/gh", "release", "verify-asset", TAG, str(self.path), "--repo", REPO]
+            runner.calls[1][0], ["/usr/bin/gh", "release", "verify-asset", TAG, str(self.path), "--repo", REPO]
         )
 
     def test_p_b_attestation_with_ancestry(self) -> None:
@@ -297,7 +304,7 @@ class SourceTests(unittest.TestCase):
         runner = Recorder({"attestation verify": (0, ""), f"api repos/{REPO}/compare/{commit}...main": (0, "ahead\n")})
         prov, attempts = self.establish(provenance.Sources(repo=REPO, tag=TAG), runner)
         self.assertEqual(prov.kind, "attestation")
-        argv = runner.calls[1][0]
+        argv = runner.calls[2][0]
         self.assertIn("--signer-workflow", argv)
         self.assertIn(f"{REPO}/.github/workflows/release.yml", argv)
         self.assertIn(f"refs/tags/{TAG}", argv)
@@ -308,7 +315,7 @@ class SourceTests(unittest.TestCase):
         commit = "a1" * 20
         runner = Recorder({"attestation verify": (0, ""), f"api repos/{REPO}/compare/{commit}...main": (0, "ahead\n")})
         self.establish(provenance.Sources(repo=REPO, tag=TAG), runner)
-        argv = runner.calls[1][0]
+        argv = runner.calls[2][0]
         self.assertEqual(argv[argv.index("--source-digest") + 1], commit)
 
     def test_p_b_fails_when_the_attested_commit_is_not_the_header_commit(self) -> None:
@@ -316,10 +323,10 @@ class SourceTests(unittest.TestCase):
 
         class Attested(Recorder):
             def __call__(self, argv: Sequence[str], **kwargs: Any) -> Tuple[int, str]:
-                super().__call__(argv, **kwargs)
+                answer = super().__call__(argv, **kwargs)
                 if "attestation" in argv:
                     return (0, "") if argv[argv.index("--source-digest") + 1] == attested else (1, "")
-                return (0, "ahead\n") if "api" in argv else (1, "")
+                return (0, "ahead\n") if "api" in argv else answer
 
         runner = Attested()
         prov, attempts = self.establish(provenance.Sources(repo=REPO, tag=TAG), runner)

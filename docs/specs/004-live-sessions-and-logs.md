@@ -168,13 +168,17 @@ signed-in operator, Spec 001's included, answers a request without a live web se
   absolute limit, and is lost when the daemon restarts. A sign-in that replaces the browser's own
   session, and a shutdown, leave none.
 - `GET /api/session` while signed out adds `ended: {reason, at}` when such a record exists.
-- Idle time counts from the last foreground request. A GET carrying `X-JWicket-Background: 1` is
-  answered as usual but does not reset the idle clock; any other value, and any POST, is
-  foreground. The header can only shorten a session, and only the sender's own
-  (`BackgroundRequestTests` in `test_http_server.py`; `test_auth.py`). The browser sends it on every
-  GET made without operator input since its last foreground request, so timed polls alone never
-  keep a session alive; when the operator was active but no foreground request went out within
-  60 s, it sends one `GET /api/session` to say so, at most once a minute
+- Idle time counts from the last foreground request that carries the session's CSRF token. A GET
+  carrying `X-JWicket-Background: 1` is answered as usual but does not reset the idle clock; any
+  other value, and any POST, is foreground. A request without the token never resets it
+  ([architecture, gap 8](../architecture.md#15-known-gaps-in-the-current-code)). The header can
+  only shorten a session, and only the sender's own (`BackgroundRequestTests` in
+  `test_http_server.py`; `test_auth.py`). The browser sends it on every GET made without operator
+  input since its last foreground request, so timed polls alone never keep a session alive; when
+  the operator was active but no foreground request went out within 60 s, it sends one
+  `GET /api/session` with the token to say so, at most once a minute. When the answer names
+  another token (another tab of the browser signed in since, so the server did not count it), the
+  browser takes it and sends the keep-alive once more
   ([`static/js/api.js`](../../src/jwicket/static/js/api.js)).
 
 ### 5.2 Sessions
@@ -926,8 +930,9 @@ output styles, clusters and multi-SPU platforms are not recorded. Q-REL-01.
   a scalar. J-Wicket does not send `node primary` or `node local`, so cluster lists transfer both
   copies. The development server's `cluster-lsys` fixture serves a synthetic two-node table in that
   shape: each session on both nodes under the same id, the node1 copy with zero counters and no role
-  field. Whether a real XML reply keeps the same id on both nodes is **unknown** (the CLI sample
-  shows it for CLI text only).
+  field, except one profile whose copies carry `session-state` `Active` and `Backup` (J-Wicket's
+  inferred reading of that element), so both of the browser's paths show. Whether a real XML reply
+  keeps the same id on both nodes is **unknown** (the CLI sample shows it for CLI text only).
 - `parse_summary` sums each count over the SPUs of one node and takes the largest node's `active`,
   `max` and `matching` (each node holds a copy of every session), and lists the nodes in `nodes`.
   `failed` is not summed across nodes: on more than one node the top-level `failed` is `null` and
@@ -1096,7 +1101,10 @@ puts RT_FLOW there: **unknown** (Q-LOG-01). The operator-facing `where` text for
   until 2026-11-25 they used `TCP RST`, which is not in the table
   (`LiveModelTests.test_every_fixture_close_reason_is_documented`,
   `.test_devserver_sample_holds_only_documented_close_reasons`). Which reason a fixture session gets
-  is the fixture's choice, not device behaviour.
+  is the fixture's choice, not device behaviour. One reason outside the table, `SYNTHETIC
+  undocumented reason`, is kept apart in a profile's `close_undocumented` (`branch`, `branch-edge`)
+  so that the browser's verbatim path shows; `test_fixture_cases.py` checks that it is not one of the
+  28.
 - The browser ([`logparse.closeReason`](../../src/jwicket/static/js/logparse.js)) matches the 28
   strings case-insensitively and groups them, separated here by semicolons as above: normal (TCP
   FIN; response received), reset (TCP CLIENT RST; TCP SERVER RST), timeout (idle Timeout; aged out;
@@ -1297,7 +1305,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-17 | Every corpus line tokenises back to exactly itself | [`logparse.test.mjs`](../../tests/js/logparse.test.mjs): "every corpus line tokenises back to exactly itself", "tokenisation stays lossless on every prefix of every corpus line, and with hints" | Met (unit) on 46 documentation lines and the development-server corpus |
 | AC-004-18 | RT_FLOW decoding (structured data, BSD text across releases, buffer), other families, formats | `logparse.test.mjs`: "every documented RT_FLOW line decodes with the right session id, 5-tuple, policy, zones and NAT", "every dev-server RT_FLOW line decodes correctly (structured data, BSD text and buffer)", "RT_FLOW BSD positional bodies across releases (24.4 template, NAT rule types, LSYS)", "RFC 5424: PRI severity and facility, SD-ID, no SD-ID, bracketless, no PRI", "BSD: default, explicit-priority, year and millisecond time formats, year inference", "decode: screen, IDP, commit, configuration mode, login, VPN, link" | Met (unit) |
 | AC-004-19 | Own-read detection: `UI_NETCONF_CMD` lines of the signed-in user only | `logparse.test.mjs`: "isSelfRead: UI_NETCONF_CMD lines of the signed-in user only" | Met (unit); hiding in the view open |
-| AC-004-20 | UI requirements UI-004-01 to UI-004-42 in a browser against the development server (`branch`: event mode, syslog files, buffer; `cluster-lsys`: cluster, stream mode, on-box report; `auditor`), with no console errors or CSP violations, and smooth at 2,000 rows | Browser check against the development server, by hand or driven by an external, development-only browser tool ([CONTRIBUTING, browser rules](../../CONTRIBUTING.md#browser)), screenshots at desktop and phone widths | **Not met**: the views are built and committed and have been exercised by hand on the development server, but this check has not been run against the requirement list and signed off |
+| AC-004-20 | UI requirements UI-004-01 to UI-004-42 in a browser against the development server (`branch`: event mode, syslog files, buffer; `branch-edge`: a table too large to list unfiltered, denied and failed session reads; `cluster-lsys`: cluster, stream mode, on-box report; `auditor`; the cases listed in [tests/fixtures/README.md](../../tests/fixtures/README.md#cases-for-the-ac-004-20-browser-check)), with no console errors or CSP violations, and smooth at 2,000 rows | Browser check against the development server, by hand or driven by an external, development-only browser tool ([CONTRIBUTING, browser rules](../../CONTRIBUTING.md#browser)), screenshots at desktop and phone widths | **Not met**: the views are built and committed and have been exercised by hand on the development server, but this check has not been run against the requirement list and signed off |
 | AC-004-21 | AC-004-01 to -14 pass against recorded replies from a qualified platform, including a cluster and a multi-SPU platform | Q-REL-01 recorded fixtures | **Not met**: replies are recorded on two platforms, one release each, and neither is qualified: SRX4100 25.2R1-S1.4 (the session summary and list, the log-source configuration and the buffer, [`test_recorded.py`](../../tests/test_recorded.py)) and vSRX 24.4R2-S3.5 (a filtered list, both summaries, `get-log` allowed and denied, [`test_recorded_vsrx.py`](../../tests/test_recorded_vsrx.py)). No cluster, no multi-SPU platform, and where `session-state` appears, and so whether State shows an HA role on any reply, is open (7.3) |
 | AC-004-22 | On a qualified platform, listing up to `MAX_UNFILTERED` sessions at the default interval keeps RE CPU and mgd within the Q-LOAD-02 pass criterion | Q-LOAD-02 | **Not met** |
 | AC-004-23 | A failed sources read is cached per web session (denied or unsupported 60 s, other failures 10 s); while it fails, `/api/logs` answers 200 with the state and repeats within 1.5 s get 429 | `LogSourcesFailureTests.test_denied_sources_are_read_once_per_ttl`, `.test_other_failures_are_retried_sooner` | Met (fixtures) |
