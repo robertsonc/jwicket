@@ -8,7 +8,7 @@
 | Decides scope | Project owner. G1 sign-off: the named security reviewer |
 | Code | [`live.py`](../../src/jwicket/live.py), [`junos/sessions.py`](../../src/jwicket/junos/sessions.py), [`junos/logs.py`](../../src/jwicket/junos/logs.py), [`junos/session.py`](../../src/jwicket/junos/session.py) (allowlist, `LOGS_FILTER`), [`api.py`](../../src/jwicket/api.py) (401 and 429 bodies, reuse of a read just made), [`auth/sessions.py`](../../src/jwicket/auth/sessions.py) (idle clock, why a session ended), browser engines [`static/js/query.js`](../../src/jwicket/static/js/query.js) and [`static/js/logparse.js`](../../src/jwicket/static/js/logparse.js) |
 | Tests | [`test_live.py`](../../tests/test_live.py), [`test_http_server.py`](../../tests/test_http_server.py) and [`test_auth.py`](../../tests/test_auth.py) (web sessions, reuse), [`tests/js/query.test.mjs`](../../tests/js/query.test.mjs), [`tests/js/logparse.test.mjs`](../../tests/js/logparse.test.mjs), corpus [`tests/fixtures/log-samples/`](../../tests/fixtures/log-samples/README.md) |
-| Decisions it rests on | [ADR 0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md); Spec 001 for policy and zone context. For section 5.8: [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md) (accepted 2026-11-29, not built) |
+| Decisions it rests on | [ADR 0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md); Spec 001 for policy and zone context. For section 5.8: [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md) (accepted 2026-11-29; not built, except the browser's 429 hold-off key, section 5.8.3) |
 
 ## 1. Status
 
@@ -582,12 +582,12 @@ device did not report, except busy CPU and the mean over SPUs.
 ### 5.8 Read pressure: backing off when the routing engine is busy
 
 **Amendment of 2026-11-27, revised 2026-11-29. Accepted by the owner on 2026-11-29 (governance
-D22); not built.** The owner's answers to open questions 15 to 20 of the same day are written into
+D22); not built, except the browser's 429 hold-off key (5.8.3, AC-004-39).** The owner's answers to open questions 15 to 20 of the same day are written into
 this section; open question 15 still needs the security reviewer (D1). Recorded with [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md). Every number in
 this section marked P*n* is a provisional default, chosen without device data, and stays
 provisional until Q-LOAD-04 measures it on a qualified platform and the owner writes the result
-here. Until this section is built, J-Wicket behaves as sections 5.2 to 5.5 say, which is the same
-at any routing-engine load.
+here. Until the rest of this section is built, J-Wicket behaves as sections 5.2 to 5.5 say, which is the
+same at any routing-engine load.
 
 **Revision of 2026-11-29.** The owner asked that the SRX itself be responsible for limiting
 J-Wicket, with no part played by the browser, and that a taxed device answer 429. So the daemon,
