@@ -318,10 +318,12 @@ ADR first.
   CSP violations.
 - **Strict Content-Security-Policy** ([`web/http.py`](src/jwicket/web/http.py)): no inline script,
   no inline style, no `style` attribute (`setAttribute('style', ...)`); setting CSSOM properties
-  (`el.style.x = ...`) is fine. Trusted Types are required, so the UI never parses strings as HTML
-  or code: no `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`,
-  `new Function`, `DOMParser` or inline event handlers. Build DOM with `createElement` and
-  `textContent`. [`tests/test_static.py`](tests/test_static.py) enforces this.
+  (`el.style.x = ...`) is fine. Trusted Types are required and no policy may be created
+  (`trusted-types 'none'`), so the UI never parses strings as HTML or code: no `innerHTML`,
+  `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `DOMParser` or
+  inline event handlers. Build DOM with `createElement` and `textContent`.
+  [`tests/test_static.py`](tests/test_static.py) enforces this, and `TrustedTypesPolicyTests`
+  ([`tests/test_preauth_bounds.py`](tests/test_preauth_bounds.py)) that no policy is created.
 - **No external URLs** in any asset (`test_no_external_urls`).
 - **No device data in browser storage.** `localStorage` holds UI preferences and query text the
   operator explicitly saved (Spec 004 UI-004-05), never device replies, every access wrapped in
