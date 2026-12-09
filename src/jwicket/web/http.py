@@ -72,8 +72,9 @@ class Request:
         try:
             data = json.loads(self.body.decode("utf-8"))
         except RecursionError as exc:
-            # Nesting deeper than the interpreter's recursion limit (8,000 '[' fit in the default
-            # 8 KiB body cap). Malformed input like any other: a 400, not a 500 with a traceback
+            # Nesting deeper than the parser's recursion limit: on Python 3.7 to 3.11, 8,000 '['
+            # within the default 8 KiB body cap are enough (3.12 and later parse deeper, but still
+            # have a limit). Malformed input like any other: a 400, not a 500 with a traceback
             # logged at ERROR before anyone has signed in.
             raise ValueError("JSON body is nested too deeply") from exc
         if not isinstance(data, dict):

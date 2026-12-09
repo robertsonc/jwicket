@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import logging
 import socket
+import sys
 import tempfile
 import threading
 import unittest
@@ -350,10 +351,25 @@ class SeparateLogFilesTests(unittest.TestCase):
 
 class NestedJsonTests(unittest.TestCase):
     def test_deep_nesting_is_a_value_error(self) -> None:
+        # On Python 3.7 to 3.11 these exceed the parser's recursion limit, and the first two fit in the
+        # default 8 KiB body cap. Python 3.12 and later give the C parser a higher limit of its own,
+        # so there they are truncated JSON (the first two) or an array, refused as not an object.
         for body in (b"[" * 8000, b'{"a":' * 1600, b"[" * 8000 + b"]" * 8000):
             with self.subTest(body=body[:8]), self.assertRaises(ValueError) as ctx:
                 json_request(body).json()
             self.assertNotIsInstance(ctx.exception, RecursionError)
+            if sys.version_info < (3, 12):
+                self.assertIsInstance(ctx.exception.__cause__, RecursionError)
+
+    def test_nesting_past_every_interpreters_limit_takes_the_recursion_path(self) -> None:
+        # Request.json has no size cap of its own. 100,000 levels exceed the limit of every supported
+        # interpreter, so this reaches the RecursionError branch on every CI leg, 3.12 and later too.
+        for body in (b"[" * 100000, b'{"a":' * 100000):
+            with self.subTest(body=body[:8]), self.assertRaises(ValueError) as ctx:
+                json_request(body).json()
+            self.assertNotIsInstance(ctx.exception, RecursionError)
+            self.assertIsInstance(ctx.exception.__cause__, RecursionError)
+            self.assertEqual(str(ctx.exception), "JSON body is nested too deeply")
 
     def test_ordinary_bodies_still_parse(self) -> None:
         self.assertEqual(json_request(b'{"username": "admin", "password": "x"}').json(),
