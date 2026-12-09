@@ -2,7 +2,8 @@
 
 * The diagnostic log: request data in a line is clipped, so one request writes a line of a few
   hundred bytes, not one of up to 64 KB (a 16 KiB request line of control bytes, each escaped to
-  four characters).
+  four characters). The clip counts bytes as the UTF-8 log file holds them, so bytes 0xA0 to 0xFF,
+  which are not escaped but take two bytes each, are bounded too.
 * The audit trail cannot share the diagnostic log's file, which any client can rotate.
 * A JSON body nested too deeply for the parser is a 400, not a 500 with a traceback at ERROR.
 * The Content-Security-Policy forbids creating any Trusted Types policy.
@@ -23,7 +24,13 @@ from helpers import BRANCH, LiveServer, make_app, parse_raw_response, wait_until
 
 from jwicket import resources
 from jwicket.devserver import FixtureBackend
-from jwicket.logs import MAX_LOGGED_REQUEST, clip_request_text, escape_controls, escape_handlers
+from jwicket.logs import (
+    MAX_LOGGED_REQUEST,
+    PrivateRotatingFileHandler,
+    clip_request_text,
+    escape_controls,
+    escape_handlers,
+)
 from jwicket.resources import STATIC_DIR
 from jwicket.settings import (
     ConfigError,
@@ -38,8 +45,12 @@ from jwicket.web.server import JWicketServer, Router
 # The daemon's format (logs.setup_logging).
 DAEMON_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 # "A few hundred bytes": the timestamp, level, logger name, an IPv4 client, the clipped request line
-# with its marker, and the status come to at most 335 (329 from 127.0.0.1).
+# with its marker, and the status come to at most 335 bytes in UTF-8, whatever bytes the request
+# line holds.
 MAX_LINE_BYTES = 400
+# The same from 127.0.0.1: 23 + 1 + 4 + 1 + 11 + 1 + 9 + 1 before the quoted request line, at most
+# 1 + 256 + 14 + 1 for it, and 6 for " 400 -".
+MAX_LOCAL_LINE_BYTES = 329
 # The longest marker a request under the 16 KiB head cap can get.
 MAX_MARKER = len("[+16384 bytes]")
 
@@ -95,7 +106,8 @@ class CapturedLog:
 
 class ClipRequestTextTests(unittest.TestCase):
     def test_short_text_is_unchanged(self) -> None:
-        for text in ("", "GET /healthz HTTP/1.0", "a" * MAX_LOGGED_REQUEST, "\x80" * (MAX_LOGGED_REQUEST // 4)):
+        for text in ("", "GET /healthz HTTP/1.0", "a" * MAX_LOGGED_REQUEST, "\x80" * (MAX_LOGGED_REQUEST // 4),
+                     "\xff" * (MAX_LOGGED_REQUEST // 2)):
             with self.subTest(length=len(text)):
                 self.assertEqual(clip_request_text(text), text)
 
@@ -103,6 +115,9 @@ class ClipRequestTextTests(unittest.TestCase):
         self.assertEqual(clip_request_text("a" * 16000), "a" * 256 + "[+15744 bytes]")
         # Each 0x80 is escaped to four characters, so 64 of them fill the 256.
         self.assertEqual(clip_request_text("\x80" * 16000), "\x80" * 64 + "[+15936 bytes]")
+        # 0xA0 to 0xFF are not escaped, but each takes two bytes in the UTF-8 log file.
+        self.assertEqual(clip_request_text("\xff" * 16000), "\xff" * 128 + "[+15872 bytes]")
+        self.assertEqual(clip_request_text("\xa0" * 16000), "\xa0" * 128 + "[+15872 bytes]")
         self.assertEqual(clip_request_text("abcdef", 4), "abcd[+2 bytes]")
 
     def test_an_escape_is_never_split(self) -> None:
@@ -110,12 +125,21 @@ class ClipRequestTextTests(unittest.TestCase):
         self.assertEqual(clip_request_text("a" * 254 + "\x1b" + "b" * 10), "a" * 254 + "[+11 bytes]")
         self.assertEqual(clip_request_text("a" * 252 + "\x1b" + "b" * 10), "a" * 252 + "\x1b[+10 bytes]")
 
-    def test_escaped_size_is_bounded_whatever_the_input(self) -> None:
-        samples = ["\\" * 16000, "\x00\x7f\x9f" * 5000, "x\x85" * 8000, "\u2028" * 16000, "a\x1b[2J" * 3000]
+    def test_a_character_is_never_split(self) -> None:
+        # 255 plain characters leave room for one more byte, not for a two-byte character.
+        self.assertEqual(clip_request_text("a" * 255 + "\xff" + "b"), "a" * 255 + "[+2 bytes]")
+        self.assertEqual(clip_request_text("a" * 254 + "\xff" + "b"), "a" * 254 + "\xff[+1 bytes]")
+        self.assertEqual(clip_request_text("a" * 254 + "\u2028" + "b"), "a" * 254 + "[+2 bytes]")
+
+    def test_written_size_is_bounded_whatever_the_input(self) -> None:
+        samples = ["\\" * 16000, "\x00\x7f\x9f" * 5000, "x\x85" * 8000, "\u2028" * 16000, "a\x1b[2J" * 3000,
+                   "\xff" * 16000, "a\xa0\xc3" * 5000, "\U0001f600" * 4000, "\udcff" * 4000]
         for text in samples:
-            with self.subTest(sample=text[:6]):
+            with self.subTest(sample=ascii(text[:3])):
                 written = escape_controls(clip_request_text(text))
-                self.assertLessEqual(len(written), MAX_LOGGED_REQUEST + MAX_MARKER)
+                # As the UTF-8 log file writes it; a lone surrogate as standard error writes it.
+                self.assertLessEqual(len(written.encode("utf-8", "backslashreplace")),
+                                     MAX_LOGGED_REQUEST + MAX_MARKER)
                 self.assertTrue(written.endswith(" bytes]"))
 
 
@@ -143,6 +167,14 @@ class AccessLogBoundTests(unittest.TestCase):
         self.assertIn('"' + "\\x80" * 64 + '[+15936 bytes]" 400 -', line)
         self.assertNotIn("\x80", line)
 
+    def test_a_16000_byte_request_line_of_high_bytes_writes_a_short_line(self) -> None:
+        # 0xFF is not escaped: the line holds U+00FF, which the UTF-8 log file writes as two bytes.
+        reply = parse_raw_response(self.srv.raw(b"\xff" * 16000 + b"\r\n\r\n"))
+        self.assertEqual(reply.status, 400)
+        line = self.line_for("[+15872 bytes]")
+        self.assertLessEqual(len(line.encode("utf-8")), MAX_LOCAL_LINE_BYTES)
+        self.assertIn('"' + "\xff" * 128 + '[+15872 bytes]" 400 -', line)
+
     def test_a_long_path_keeps_the_status(self) -> None:
         path = "/" + "a" * 15900
         reply = parse_raw_response(self.srv.raw(
@@ -158,6 +190,49 @@ class AccessLogBoundTests(unittest.TestCase):
         line = self.line_for("/healthz")
         self.assertIn('127.0.0.1 "GET /healthz HTTP/1.1" 200 -', line)
         self.assertNotIn("[+", line)
+
+
+class DiagnosticLogFileBytesTests(unittest.TestCase):
+    """What the daemon's diagnostic log file gains per hostile request, in bytes on disk."""
+
+    REQUEST_LINES = (
+        b"\x80" * 16000,  # escaped to four characters each
+        b"\xff" * 16000,  # not escaped, two bytes each in UTF-8
+        b"\xc3" * 16000,
+        b"\xc3\xbf" * 8000,  # UTF-8 for U+00FF, read as ISO-8859-1: two characters of two bytes
+        b"GET /" + b"\xff" * 15900 + b" HTTP/1.0",
+        b"GET /" + b"a" * 15900 + b" HTTP/1.0",
+    )
+
+    def setUp(self) -> None:
+        resources.reset_cache()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "jwicket.log"
+        # The daemon's file handler (logs.setup_logging): UTF-8, the daemon's format, escaped.
+        handler = PrivateRotatingFileHandler(self.path, max_bytes=10_000_000, backups=1)
+        self.addCleanup(handler.close)
+        handler.setFormatter(logging.Formatter(DAEMON_FORMAT))
+        escape_handlers([handler])
+        logger = logging.getLogger("jwicket.web")
+        self.addCleanup(logger.setLevel, logger.level)
+        logger.setLevel(logging.INFO)
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+        self.srv = LiveServer(make_app(FixtureBackend(BRANCH)))
+        self.addCleanup(self.srv.stop)
+
+    def test_each_request_adds_one_line_of_at_most_329_bytes(self) -> None:
+        for request_line in self.REQUEST_LINES:
+            self.srv.raw(request_line + b"\r\n\r\n")
+        expected = len(self.REQUEST_LINES)
+        self.assertTrue(wait_until(lambda: self.path.read_bytes().count(b"\n") >= expected))
+        written = self.path.read_bytes().splitlines()
+        self.assertEqual(len(written), expected, [line[:80] for line in written])
+        for line in written:
+            with self.subTest(line=line[:80]):
+                self.assertLessEqual(len(line), MAX_LOCAL_LINE_BYTES)
+                self.assertTrue(line.endswith(b" -"), line[-40:])
 
 
 class ErrorLogBoundTests(unittest.TestCase):

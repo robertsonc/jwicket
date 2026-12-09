@@ -24,8 +24,8 @@ Differences from the spike, each closing a specific gap:
 * Request bodies are capped and need a Content-Length; chunked bodies are refused.
 * Optional Host allowlist; no version in the Server header; errors never carry stack traces.
 * Request data in the diagnostic log (the request line in the line each response writes, the path
-  in an error line) is clipped to ``MAX_LOGGED_REQUEST`` characters once escaped, so a client cannot
-  write lines of up to 64 KB and rotate the log away with a few dozen requests.
+  in an error line) is clipped to ``MAX_LOGGED_REQUEST`` bytes once escaped and encoded as UTF-8,
+  so a client cannot write lines of up to 64 KB and rotate the log away with a few dozen requests.
 """
 
 from __future__ import annotations
