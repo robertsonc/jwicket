@@ -3,8 +3,11 @@
 > **LAB ONLY.** This topology starts one throwaway vSRX on a Linux host, for installing, testing and
 > removing J-Wicket pre-releases. Its default credentials are public (below): never run it where
 > anyone but you can reach its management address. **Nothing here has been deployed** (the
-> environment it was written in had no containerlab, KVM or vSRX image), and **no J-Wicket installer
-> step has run on a device: every device step is unverified until lab test Q-INST-06.**
+> environment it was written in had no containerlab, KVM or vSRX image), and no installer run on this
+> topology is recorded. The workstation installer (M1) and its container (M3) have run elsewhere: on
+> one lab SRX4100, owner-verified, not certified ([M1 runs][q-inst-06], [M3 install][qa-sweep]), and
+> M1 on a standalone lab vSRX, as the owner's [alpha decision][alpha] reports. **Every device step
+> stays uncertified until lab test Q-INST-06 is certified.**
 
 [Spec 006](../../docs/specs/006-installation.md) section 6.9 is the design. The topology,
 `jwicket-lab.clab.yml`, has one `juniper_vsrx` node and nothing else: no `startup-config`, no
@@ -220,3 +223,6 @@ changing the box's routing instances to make it pass.
 [vrnetlab-readme]: https://github.com/srl-labs/vrnetlab/blob/5af59cf917659e3a1b905ea3ffb404c000f83683/juniper/vsrx/README.md
 [ssh-keygen]: https://man.openbsd.org/ssh-keygen.1
 [srx4100]: ../../docs/evidence/2026-11-24-srx4100-lab/README.md
+[q-inst-06]: ../../docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md
+[qa-sweep]: ../../docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md
+[alpha]: ../../docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md

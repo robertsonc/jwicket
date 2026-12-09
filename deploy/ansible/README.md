@@ -268,7 +268,7 @@ transfers (M5); `--rollback-now`; `--keep-partial`; the CLI paste units (M6); cr
 | The typed answers reach the executor's standard input one per line, the host name first | **Verified** with a fake executor (behaviour test); that the real executor reads the second line only for lab hardware is **unverified** against it |
 | The executor's flags and its `--json` documents behave as these plays expect | Flags: checked against the real argument parser (contract test). Documents: the install plan against `render.plan_to_json`, the uninstall document against the real CLI on the fake device. Otherwise **unverified**: the behaviour tests use a fake that records arguments |
 | `/var/db/jwicket` cannot be made by the account; root's step works; the `tls` listener settings; `commit confirmed` rolls back by itself | **Verified** on a lab SRX4100 by hand ([lab evidence][srx4100]), not through these plays |
-| Every device step | **Unverified**: they are M1's, and none has run on a device (Q-INST-06) |
+| Every device step | **Uncertified** until Q-INST-06: they are M1's. M1 has run on a lab SRX4100, owner-verified, not certified ([M1 runs][q-inst-06]), though some of its steps no run has reached ([Spec 006, section 14](../../docs/specs/006-installation.md#14-what-is-verified-inferred-and-unknown-in-one-place)); no run of these plays is recorded |
 
 ## Checks
 
@@ -298,3 +298,4 @@ together. The file was resolved for that one environment: `cryptography` 49 and 
 Intel macOS wheel (`requirements-install.txt`'s header), so an Intel Mac controller is not covered.
 
 [srx4100]: ../../docs/evidence/2026-11-24-srx4100-lab/README.md
+[q-inst-06]: ../../docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md
