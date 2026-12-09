@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import importlib
 import io
+import re
 import shutil
 import subprocess
 import sys
@@ -324,6 +325,17 @@ class RepositoryChangelogTests(unittest.TestCase):
         self.assertEqual(values["PREVIOUS_TAG"], release_record.previous_record(tag, release_record.DEFAULT_RECORD_DIR))
         release_record.check_template_slots(self.template)
         self.assertNotRegex(self.template, r"(?i)what\s+changed\s+since\s+`?v[0-9]")  # never hand-written again
+
+    def test_the_templates_links_at_the_commit_name_files_in_this_checkout(self) -> None:
+        # The notes link records at the tagged commit, so each must exist at that commit: this checkout.
+        # A link to the tag's own release record is left out: that record reaches main after publication.
+        paths = re.findall(r"\]\(https://github\.com/@@REPO@@/blob/(?:@@COMMIT@@|main)/([^)#\s]+)", self.template)
+        self.assertIn("docs/evidence/2026-12-08-vsrx-dev6-browser-polling/README.md", paths)
+        for path in paths:
+            if "@@TAG@@" in path:
+                continue
+            with self.subTest(path=path):
+                self.assertTrue((REPO / path).is_file(), path)
 
     def test_the_template_carries_the_standing_limitations(self) -> None:
         block = self.template[self.template.index("\n## Known limitations\n") : self.template.index("\n## Assets\n")]

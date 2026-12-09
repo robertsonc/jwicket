@@ -81,12 +81,21 @@ record` and `fetch` refuse a `gh` older than 2.93.0.
 
 ### Known limitations
 
-- No build with these changes has run on a device. The device facts above come from runs of
+- No release build with these changes has run on a device. A build with the Multinode HA
+  fallback (jwicket#83) ran on a vSRX 24.4R2.21 Multinode HA pair in a lab retest on 2026-12-08,
+  recorded in `docs/governance.md` ("Phase 2 follow-up: Make HA detection more robust"); that
+  record does not say how the build was made or which of the other changes it held. No other run
+  of these changes on a device is recorded. The other device facts above come from runs of
   `v0.1.0.dev6` and from replies recorded on the lab SRX4100.
 - The report reading for entries made of child elements is tested on synthetic replies only: no
   device has sent one (Q-REL-01).
 - A hand-written settings file that binds `0.0.0.0` or `::` without `allowed_hosts` now stops
   J-Wicket at startup.
+- Sessions still polls every 5 seconds by default. On `v0.1.0.dev6`, on a standalone vSRX
+  24.4R2.21, that interval exceeded both log budgets (Q-LOAD-03, partial,
+  `docs/evidence/2026-12-08-vsrx-dev6-browser-polling/README.md`). These changes were not
+  measured; that they log the same per poll is inferred.
+- `pressure.py` is shipped but not used: reads do not back off under routing-engine load yet.
 
 ## v0.1.0.dev6 (2026-12-07)
 
@@ -130,6 +139,13 @@ failed (QA sweep, finding 2). CI runs the image as an unknown uid.
   `allowed_hosts` unset any `Host` is accepted (the installers set it).
 - When the device rejects the full inventory filter, Multinode HA settings are not read, and the
   snapshot says so.
+- `pressure.py` is shipped but not used: reads do not back off under routing-engine load yet.
+- Found later (Q-LOAD-03, `docs/evidence/2026-12-08-vsrx-dev6-browser-polling/README.md`): on a
+  standalone vSRX 24.4R2.21, Sessions at its 5-second default added 64.8 lines a minute (21.6 of
+  them command entries) and 7.38 KiB a minute to the log that records NETCONF commands, over both
+  the L8 budget of 30 lines a minute and the owner's 5 KiB a minute. Logs at its 5-second default
+  stayed within both; the Overview was not measured. No default was changed. Partial, not
+  certified.
 
 ## v0.1.0.dev5 (2026-12-07)
 
@@ -197,8 +213,11 @@ notes had no change list.
   `v0.1.0.dev5` notes record, that left the published installer's runtime stage unconfirmed, and
   Junos rolled it back. The M1 runs of dev4 on 6 and 7 December used installers with the fix that
   `v0.1.0.dev5` first shipped.
-- No installer had run on a device when it was published; J-Wicket itself had run once, installed
-  by hand, on the lab SRX4100.
+- No installer had run on a device when it was published. J-Wicket had run, installed by hand, on
+  the lab SRX4100: on 24 November (`docs/evidence/2026-11-24-srx4100-lab/README.md`) and, as the
+  released `v0.1.0.dev3`, on 26 November (`docs/evidence/2026-11-26-srx4100-dev3/README.md`). On 26
+  November a temporary build derived from `v0.1.0.dev3` also ran on two standalone lab vSRXs
+  (`docs/evidence/2026-11-26-vsrx-vlab/README.md`).
 - J-Wicket lists up to 5,000 matching sessions. Found later on the lab SRX4100: lists of about
   1,000 rows took 21 to 31 s (governance D24).
 - `--access tunnel` was refused on the lab SRX4100 (`docs/evidence/2026-11-24-srx4100-lab/README.md`),
