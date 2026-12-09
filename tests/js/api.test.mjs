@@ -330,9 +330,9 @@ test('every result carries reason, waited and internal; backoff() is gone', asyn
 
 test('reset() (sign-out) cancels calls still waiting: they are never sent (F3)', async (t) => {
   const { api, calls } = await setup(t, (c, i) => (c.url.includes('logs') && i === 1 ? reply(429, { reason: 'rate', retry_after_s: 3 }, { 'Retry-After': '3' }) : reply(200, {})));
-  // A list read, then another paced behind it in the same bucket (rows=none has a bucket of its own).
-  const first = await api.get('/api/sessions', { scope: 'root' });
-  assert.equal(first.status, 200);
+  // The Overview's summary read, then its list read paced behind it in the same /api/sessions bucket.
+  const summary = await api.get('/api/sessions', { scope: 'root', rows: 'none' });
+  assert.equal(summary.status, 200);
   const list = api.get('/api/sessions', { scope: 'root' });
   // A read between 429 retries.
   const logs = api.get('/api/logs', { source: 'buffer' }, { retry429: true });

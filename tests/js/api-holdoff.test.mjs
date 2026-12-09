@@ -1,8 +1,8 @@
-// Tests for src/jwicket/static/js/api.js: the 429 hold-off and pacing key of /api/sessions includes
-// `rows` (Spec 004 5.8.3, AC-004-39, browser half), and the no-answer texts give the TLS access path's
-// checks, not an SSH tunnel's (governance D27). fetch is stubbed; timers and Date are mocked, as in
-// api.test.mjs. Each test imports a fresh copy of the module (a distinct URL), so module state never
-// leaks. Run: node --test tests/js/*.test.mjs
+// Tests for src/jwicket/static/js/api.js: the 429 hold-off key of /api/sessions includes `rows` while
+// pacing stays per endpoint (Spec 004 5.8.3, AC-004-39, browser half), and the no-answer texts give
+// the TLS access path's checks, not an SSH tunnel's (governance D27). fetch is stubbed; timers and
+// Date are mocked, as in api.test.mjs. Each test imports a fresh copy of the module (a distinct URL),
+// so module state never leaks. Run: node --test tests/js/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as dom from '../../src/jwicket/static/js/dom.js';
@@ -56,18 +56,20 @@ const PRESSURE = () => reply(429, { error: 'The device is busy; the session list
 const isSummary = (call) => /[?&]rows=none(&|$)/.test(call.url);
 const after = (call) => call.at - START;
 
-test('a 429 on the session list leaves an immediate rows=none read unheld; the list stays held', async (t) => {
+test('a 429 on the session list does not hold back a rows=none read; the list stays held', async (t) => {
   const { api, calls } = await setup(t, (c, i) => (i === 0 ? PRESSURE() : reply(200, { summary: { active: 1 } })));
   const list = await api.get('/api/sessions', { scope: 'root', rows: 'list' });
   assert.equal(list.status, 429);
   assert.equal(list.retryAfter, 30);
 
+  // The summary waits only for the endpoint's pacing gap after the list read was sent, not for the
+  // list's 30 s Retry-After.
   const summary = api.get('/api/sessions', { scope: 'root', rows: 'none' });
-  await advance(t, 300);
+  await advance(t, 2000);
   assert.equal((await summary).ok, true);
   assert.equal(calls.length, 2);
   assert.ok(isSummary(calls[1]));
-  assert.ok(after(calls[1]) < 300, `the summary went out at once, not after the list's Retry-After or pacing: ${after(calls[1])} ms`);
+  assert.ok(after(calls[1]) >= 1600 && after(calls[1]) < 2000, `the summary went out after the pacing gap only: ${after(calls[1])} ms`);
 
   // The list, with rows=list or without rows (the server's default), is still held for its Retry-After.
   const again = api.get('/api/sessions', { scope: 'root' });
@@ -78,17 +80,17 @@ test('a 429 on the session list leaves an immediate rows=none read unheld; the l
   assert.ok(after(calls[2]) >= 30000, `the list waited out Retry-After: ${after(calls[2])} ms`);
 });
 
-test('a 429 on rows=none leaves an immediate list read unheld; the summary stays held', async (t) => {
+test('a 429 on rows=none does not hold back a list read; the summary stays held', async (t) => {
   const { api, calls } = await setup(t, (c, i) => (i === 0 ? reply(429, { error: 'Reading too often.', reason: 'rate', retry_after_s: 5 }, { 'Retry-After': '5' }) : reply(200, {})));
   const summary = await api.get('/api/sessions', { scope: 'root', rows: 'none' });
   assert.equal(summary.status, 429);
 
   const list = api.get('/api/sessions', { scope: 'root' });
-  await advance(t, 300);
+  await advance(t, 2000);
   assert.equal((await list).ok, true);
   assert.equal(calls.length, 2);
   assert.ok(!isSummary(calls[1]));
-  assert.ok(after(calls[1]) < 300, `the list went out at once: ${after(calls[1])} ms`);
+  assert.ok(after(calls[1]) >= 1600 && after(calls[1]) < 2000, `the list went out after the pacing gap only: ${after(calls[1])} ms`);
 
   // URLSearchParams take the same key as a plain object.
   const again = api.get('/api/sessions', new URLSearchParams({ scope: 'root', rows: 'none' }));
@@ -99,23 +101,30 @@ test('a 429 on rows=none leaves an immediate list read unheld; the summary stays
   assert.ok(after(calls[2]) >= 5000, `the summary waited out Retry-After: ${after(calls[2])} ms`);
 });
 
-test('pacing is per rows mode too: a list and a summary read go out together, each paced on its own', async (t) => {
+test('pacing is not split by rows: the Overview start sends at most two reads at once', async (t) => {
+  // overview.js start(): the summary, the list and health in the same tick. The server runs at most two
+  // read routes at once for an account (api.py, MAX_ACCOUNT_READS) and answers a third 429 "busy".
   const { api, calls } = await setup(t, () => reply(200, {}));
   const reads = [
+    api.get('/api/sessions', { scope: 'root', rows: 'none' }),
     api.get('/api/sessions', { scope: 'root' }),
-    api.get('/api/sessions', { scope: 'root', rows: 'none' }),
-    api.get('/api/sessions', { scope: 'root', rows: 'list' }),
-    api.get('/api/sessions', { scope: 'root', rows: 'none' }),
+    api.get('/api/health'),
   ];
   await advance(t, 2500);
   await Promise.all(reads);
-  const lists = calls.filter((c) => !isSummary(c)).map(after);
-  const summaries = calls.filter(isSummary).map(after);
-  assert.equal(lists.length, 2);
-  assert.equal(summaries.length, 2);
-  assert.ok(lists[0] < 100 && summaries[0] < 100, `the first of each went out at once: ${lists[0]}, ${summaries[0]}`);
-  assert.ok(lists[1] - lists[0] >= 1600, `lists paced: ${lists}`);
-  assert.ok(summaries[1] - summaries[0] >= 1600, `summaries paced: ${summaries}`);
+  assert.equal(calls.length, 3);
+  const summaryAt = after(calls.find(isSummary));
+  const listAt = after(calls.find((c) => c.url.startsWith('/api/sessions') && !isSummary(c)));
+  const healthAt = after(calls.find((c) => c.url.startsWith('/api/health')));
+  assert.ok(summaryAt < 100 && healthAt < 100, `the summary and health went out at once: ${summaryAt}, ${healthAt}`);
+  assert.ok(listAt >= 1600, `the list read was paced behind the summary read: ${listAt} ms`);
+
+  // A list read and a summary read made in the same tick, in either order, are paced 1.6 s apart.
+  const more = [api.get('/api/sessions', { scope: 'root', rows: 'list' }), api.get('/api/sessions', { scope: 'root', rows: 'none' })];
+  await advance(t, 4000);
+  await Promise.all(more);
+  const [a, b] = calls.slice(3).map(after);
+  assert.ok(b - a >= 1600, `paced: ${a}, ${b}`);
 });
 
 test('rows is part of the key for /api/sessions only', async (t) => {
