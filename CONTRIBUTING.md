@@ -338,8 +338,7 @@ ADR first.
 - Test what a device would refuse too: denied reads, unsupported RPCs, malformed replies, lost
   sessions.
 - Browser modules with logic (`query.js`, `logparse.js`) have Node tests in [`tests/js/`](tests/js/).
-- Before you push: `make test`, `make lint`, `make typecheck`, `node --test tests/js/*.test.mjs`,
-  `make bundle`.
+- Before you push: `make test`, `make lint`, `make typecheck`, `make test-js`, `make bundle`.
 
 ## Security rules
 

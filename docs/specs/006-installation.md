@@ -1635,27 +1635,32 @@ passed on it. `ci.yml`'s `bundle` and `reproduce` checks are `build`'s and `rebu
   The playbooks are not a release asset (they run from a checkout, 6.3); `install-test` still runs
   their text, structure and contract checks here.
 - `actionlint`: it checks the workflow files themselves, and a release run is already running the
-  tagged `release.yml`; `ci.yml` and `make actionlint` check both files before they reach `main`.
+  tagged `release.yml`. CI runs it on every pull request and on each push to `main`, and
+  `make actionlint` runs it locally, but nothing in the tree requires it to pass before a merge: that
+  would be a required status check, which 11.2 does not propose.
 - `container`: the image is not a release asset; an operator builds it from a published
   pre-release (`make container-context TAG= REPO=`, 6.4).
 
-`release.yml` and `ci.yml` pass actionlint 1.7.12 (CI's pin, tarball SHA-256 checked) and 1.7.7.
+Before the gates above were added, `release.yml` and `ci.yml` passed actionlint 1.7.12 (CI's pin,
+tarball SHA-256 checked) and 1.7.7. With the gates, that is **unverified** until CI's `actionlint`
+job passes on them and the owner runs 1.7.7 again.
 `gh` is preinstalled on GitHub-hosted runners (**verified**), so no third-party action gets a
 `contents: write` token; with assets, `gh release create` makes a draft, uploads, then publishes
 (**verified**), which suits immutable releases.
 
 ### 11.4 Pins
 
-Full commit SHAs with the version as a comment, resolved with `git ls-remote` and dated by a shallow
-fetch on 2026-11-24; all lightweight tags. `ci.yml` is pinned the same way in this change and gains
-the install, autospec, reproduce, Ansible, actionlint and container jobs. The node24 actions need runner
-2.327.1 or later ([gh-checkout], **verified**), which GitHub-hosted runners meet.
+Full commit SHAs with the version as a comment. All but `actions/setup-node` were resolved with
+`git ls-remote` and dated by a shallow fetch on 2026-11-24, and all of those are lightweight tags.
+`ci.yml` is pinned the same way in this change and gains the install, autospec, reproduce, Ansible,
+actionlint and container jobs. The node24 actions need runner 2.327.1 or later ([gh-checkout],
+**verified**), which GitHub-hosted runners meet.
 
 | Action | Version | Commit | Commit date |
 | --- | --- | --- | --- |
 | `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` | 2026-07-17 |
 | `actions/setup-python` | v7.1.0 | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` | 2026-10-21 |
-| `actions/setup-node` | v7.1.0 | `949feb2413d6458794dcd2491c4babbbce0c15c1` | not recorded; `ci.yml`'s pin since 2026-11-25 |
+| `actions/setup-node` | v7.1.0 | `949feb2413d6458794dcd2491c4babbbce0c15c1` | not recorded. Not resolved here: `release.yml` copies `ci.yml`'s pin (there since 2026-11-25), and the version is `ci.yml`'s comment |
 | `actions/upload-artifact` | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | 2026-10-07 |
 | `actions/download-artifact` | v8.0.2 | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | 2026-10-07 |
 | `actions/attest` | v4.2.2 | `1e69f48acb82d1966a394da916b4c1698aa569d6` | 2026-08-04 |
@@ -1855,7 +1860,8 @@ The installers are terminal programs; these are their "UI" requirements, all ope
 - **Credentials, secrets, host identity, supply chain, Ansible, injection and device replies:**
   INV-07 to INV-09, INV-12, 6.3, 7.11, 8.9, 8.10, SC-18 and SC-19: agent, key or prompt only;
   select-only reads; host keys on every connection; immutable, attested, reproducible pre-releases
-  with SHA-pinned actions and hash-pinned dependencies; no `shell=True`, `eval` or `exec`; size caps
+  with SHA-pinned actions and hash-pinned shipped and installed dependencies (the release's `lint`
+  job installs ruff and mypy by version only, 11.3); no `shell=True`, `eval` or `exec`; size caps
   and no DTDs on replies; device text never a path, template or command.
 - **Residual risks.** The gate is an attestation; R-MODEL and the production signs cannot detect a
   production cloud vSRX, or lab hardware attested falsely. In its window the bootstrap is active
