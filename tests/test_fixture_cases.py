@@ -81,12 +81,18 @@ class SelfReadLineTests(unittest.TestCase):
                 self.assertNotIn(other, users)
                 self.assertEqual(set(users), {user, "nms-poller"})
 
-    def test_own_reads_name_j_wicket_rpcs_in_the_recorded_rendering(self) -> None:
-        lines = [ln for ln in log_lines(BRANCH, "admin", TIMES[0], "interactive-commands")
-                 if "User 'admin' used NETCONF client" in ln]
-        commands = {re.search(r"run command '([^']+)'", ln).group(1) for ln in lines}  # type: ignore[union-attr]
-        self.assertIn("get-flow-session-information summary", commands)
-        self.assertIn("get-log filename=interactive-commands", commands)
+    def test_own_summary_and_log_reads_follow_the_recorded_rendering(self) -> None:
+        # Recorded on SRX4100 25.2R1-S1.4 (raw/interactive-commands-netconf.txt):
+        # 'get-flow-session-information level=summary' and 'get-log filename=messages'. The fixture's
+        # other command texts are its own choice.
+        for directory in (BRANCH, EDGE):
+            with self.subTest(fixture=directory.name):
+                lines = [ln for ln in log_lines(directory, "admin", TIMES[0], "interactive-commands")
+                         if "User 'admin' used NETCONF client" in ln]
+                commands = {re.search(r"run command '([^']+)'", ln).group(1) for ln in lines}  # type: ignore[union-attr]
+                self.assertIn("get-flow-session-information level=summary", commands)
+                self.assertIn("get-log filename=interactive-commands", commands)
+                self.assertNotIn("get-flow-session-information summary", commands)
 
     def test_lines_are_only_in_the_configured_file(self) -> None:
         for name in ("messages", "traffic-log"):
