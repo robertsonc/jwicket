@@ -4,8 +4,11 @@
   ``test_x`` function, in backticks) exists under ``tests/``; a table cell that says the tests are
   planned is skipped. SECURITY.md once cited a ``TunnelTests`` class that no longer existed.
 * Spec 004's UI table and the browser check of 2026-11-29 (``docs/evidence/2026-11-29-ac-004-20-
-  browser-check``): a result the spec quotes is the record's, and no requirement the check
-  exercised is still called open.
+  browser-check``): a result the spec quotes is the record's, every Fail is quoted, and no
+  requirement the check exercised is still called open.
+* Which installers have run on which device: outside a quote of ``DEVICE_STATUS``, a sentence that
+  says which installers "have run on a device" also cites the owner's alpha decision record, which
+  reports an M1 install on a standalone lab vSRX; Spec 006's "On a device" row cites it too.
 * The lab pre-release tags in the README's download example and in the container guide's commands
   have a release record in ``docs/releases``, the P-C source the installer reads
   (``tools/jwicket_install/provenance.py``), which the container needs because it has no ``gh``.
@@ -41,6 +44,9 @@ OPEN_STATUS = re.compile(r"\bopen\b(?! question)", re.IGNORECASE)
 DEV_TAG = re.compile(r"\bv\d+\.\d+\.\d+\.dev\d+\b")
 GH_RELEASE = re.compile(r"\bgh release ([a-z][a-z-]*)")
 REST_METHOD = re.compile(r"`(GET|POST|PATCH|PUT|DELETE)\b")
+ALPHA_DECISION = "2026-12-09-dev6-standalone-alpha-decision.md"
+RUN_CLAIM = "have run on a device"
+BLOCKQUOTE = re.compile(r"^\s*>\s?")
 
 
 def cited_documents() -> List[Path]:
@@ -101,6 +107,35 @@ def fenced_blocks(path: Path) -> Iterator[Tuple[int, str]]:
             yield number, line
 
 
+def device_status() -> str:
+    """``plan.DEVICE_STATUS`` as the source has it, read without importing the installer."""
+    tree = ast.parse((ROOT / "tools" / "jwicket_install" / "plan.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(
+            isinstance(t, ast.Name) and t.id == "DEVICE_STATUS" for t in node.targets
+        ):
+            return str(ast.literal_eval(node.value))
+    raise AssertionError("plan.py defines no DEVICE_STATUS")
+
+
+def text_units(path: Path) -> Iterator[Tuple[int, str]]:
+    """Paragraphs (block-quote markers removed) and table rows, each as one line of single spaces,
+    with the number of its first line."""
+    block: List[Tuple[int, str]] = []
+    lines = [*path.read_text(encoding="utf-8").splitlines(), ""]
+    for number, raw in enumerate(lines, 1):
+        line = BLOCKQUOTE.sub("", raw).strip()
+        if line.startswith("|"):
+            yield number, " ".join(line.split())
+            continue
+        if line:
+            block.append((number, line))
+            continue
+        if block:
+            yield block[0][0], " ".join(" ".join(text for _, text in block).split())
+            block = []
+
+
 class CitedTestNameTests(unittest.TestCase):
     def test_every_cited_test_exists(self) -> None:
         classes, functions = defined_tests()
@@ -159,6 +194,15 @@ class BrowserCheckStatusTests(unittest.TestCase):
         self.assertGreater(quoted, 10, "Spec 004 quotes the check's result for the rows it updated")
         self.assertEqual(wrong, [])
 
+    def test_every_fail_is_quoted(self) -> None:
+        # A row the check failed must not read as built and nothing more (UI-004-41 once did).
+        unquoted = [
+            ident
+            for ident, result in self.record.items()
+            if result == "Fail" and QUOTED_RESULT.search(self.spec[ident][-1]) is None
+        ]
+        self.assertEqual(unquoted, [], "requirements the 2026-11-29 check failed whose status does not say so")
+
     def test_no_requirement_the_check_exercised_is_called_open(self) -> None:
         stale = [
             f"{ident}: {row[-1][:80]}"
@@ -166,6 +210,40 @@ class BrowserCheckStatusTests(unittest.TestCase):
             if self.record[ident] in ("Pass", "Partial", "Fail") and OPEN_STATUS.search(row[-1])
         ]
         self.assertEqual(stale, [], "the 2026-11-29 browser check saw these in the views")
+
+
+class DeviceRunTests(unittest.TestCase):
+    def test_the_alpha_decision_record_exists(self) -> None:
+        self.assertTrue((ROOT / "docs" / "evidence" / ALPHA_DECISION).is_file())
+
+    def test_spec_006_on_a_device_row_cites_the_vsrx_install(self) -> None:
+        lines = SPEC_006.read_text(encoding="utf-8").splitlines()
+        rows = [line for line in lines if line.startswith("| On a device |")]
+        self.assertEqual(len(rows), 1, "Spec 006 section 1 has one 'On a device' row")
+        self.assertIn(ALPHA_DECISION, rows[0])
+        self.assertNotIn("any vSRX", rows[0], "the alpha decision reports an M1 install on a vSRX")
+
+    def test_run_claims_outside_device_status_cite_the_vsrx_install(self) -> None:
+        status = " ".join(device_status().split())
+        paths = [
+            ROOT / "README.md",
+            ROOT / "SECURITY.md",
+            ROOT / "docs" / "governance.md",
+            ROOT / "docs" / "deploy-lab.md",
+            ROOT / "tools" / "jwicket_install" / "__init__.py",
+        ]
+        claims = 0
+        uncited = []
+        for path in paths:
+            for number, unit in text_units(path):
+                own = unit.replace(status, "")
+                if RUN_CLAIM not in own:
+                    continue
+                claims += 1
+                if ALPHA_DECISION not in own:
+                    uncited.append(f"{path.relative_to(ROOT)}:{number}")
+        self.assertGreater(claims, 4, "these documents say which installers have run on a device")
+        self.assertEqual(uncited, [], "says which installers ran on a device, but not the vSRX M1 install")
 
 
 class ReleaseRecordTests(unittest.TestCase):
