@@ -435,9 +435,18 @@ and build.
 
 **Stop:**
 - the sign-in fails, or any answer is 5xx;
+- `/api/session` does not say `authenticated: true` after sign-in;
+- the `device` panel is not `ok`;
 - a panel the class may not read shows `ok` or empty;
-- a read is attributed to `jwicket`;
-- the old cookie is accepted.
+- sign-out does not answer 200, or `/api/session` does not say `authenticated: false` after it;
+- the old cookie is accepted;
+- an RPC is not attributed to that account in the device log, or a read is attributed to `jwicket`;
+- the audit trail lacks `login`, `read_inventory` or `logout` for that account;
+- `show system users` still lists a session of that account after sign-out;
+- a password, cookie or token appears in `signin-matrix.jsonl` or in any other file of the record.
+
+Step 6 does not start until the owner has looked at step 5's result. Its removal closes every session
+and deletes J-Wicket's state on the device, which would hide a sign-out defect.
 
 ### Step 6: Uninstall and compare with the baseline
 
