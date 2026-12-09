@@ -89,7 +89,7 @@ export const view = {
 
 /**
  * The read-progress line for a read in flight: { text, elapsed, announce }, or null for nothing.
- * Client elapsed time only: the session endpoint does not stream progress.
+ * Client wait, including request pacing: the session endpoint does not stream progress.
  *   hasResults       the answer held lists sessions (status ok)
  *   previousFilters  the answer held is for other device filters than this read
  *   hasPayload       an answer is held as the payload, a list or not: ok, refused over the listing
@@ -104,14 +104,14 @@ export const view = {
 export function sessionReadProgress(elapsedMs, hasResults, previousFilters, hasPayload = hasResults) {
   const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
   const elapsed = seconds > 0 ? `${seconds}s elapsed` : '';
-  if (!hasPayload) return { text: 'Reading sessions from Junos…', elapsed, announce: seconds > 0 };
+  if (!hasPayload) return { text: 'Waiting for Sessions…', elapsed, announce: seconds > 0 };
   if (previousFilters) {
-    return { text: 'Refreshing… using the last read from the previous device filters.', elapsed, announce: seconds > 0 };
+    return { text: 'Waiting for Sessions… using the last read from the previous device filters.', elapsed, announce: seconds > 0 };
   }
   // A routine refresh: no line for a quick one, and never announced.
   if (seconds === 0) return null;
   // The answer held is not a list (refused over the listing cap, denied, no count): not the first read.
-  const text = hasResults ? 'Refreshing… showing the last successful read.' : 'Refreshing…';
+  const text = hasResults ? 'Waiting for Sessions… showing the last successful read.' : 'Waiting for Sessions… refreshing.';
   return { text, elapsed, announce: false };
 }
 
@@ -835,7 +835,7 @@ class SessionsView {
     this.el.classList.add('view-fill', 'sx-view');
 
     // head: title, read-as line, live controls
-    this.sub = h('p', { class: 'view-sub' }, 'Reading the session table…');
+    this.sub = h('p', { class: 'view-sub' }, 'Waiting for Sessions…');
     // While a read runs: what it reads and for how long, on a line that keeps its height when empty
     // (sessions.css), so a refresh does not move the strip and the table. The status region is
     // always in the page and gets the text once per run of reads of one set of device filters;
@@ -1937,7 +1937,7 @@ class SessionsView {
       live: this.slowS
         ? `Live: the session table is read every ${s} s while the filtered count is not known (the table-wide count it depends on is read at most every ${SLOW_S} s). Pause (space).`
         : `Live: the session table is read every ${s} s. Pause (space).`,
-      reading: 'Reading the session table for the first time. Pause (space).',
+      reading: 'Waiting for the first Sessions response. Pause (space).',
       retry: countFail
         ? `The session count could not be read, so sessions were not listed; J-Wicket tries again every ${Math.max(RETRY_S, s)} s. Pause (space).`
         : `The last read failed; J-Wicket tries again every ${Math.max(RETRY_S, s)} s. Pause (space).`,

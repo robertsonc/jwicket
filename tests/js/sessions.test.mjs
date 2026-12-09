@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readProgressAnnouncement, sessionReadProgress } from '../../src/jwicket/static/js/views/sessions.js';
 
-const FIRST = 'Reading sessions from Junos…';
-const PREVIOUS = 'Refreshing… using the last read from the previous device filters.';
-const ROUTINE = 'Refreshing… showing the last successful read.';
+const FIRST = 'Waiting for Sessions…';
+const PREVIOUS = 'Waiting for Sessions… using the last read from the previous device filters.';
+const ROUTINE = 'Waiting for Sessions… showing the last successful read.';
 
 test('session read progress shows initial status immediately and uses elapsed, not predicted, time', () => {
   assert.deepEqual(sessionReadProgress(0, false, true), { text: FIRST, elapsed: '', announce: false });
@@ -26,7 +26,7 @@ test('session refresh suppresses quick flashes and identifies results for previo
 test('a refresh after an answer that was not a list does not say it is the first read', () => {
   // Refused over the listing cap, or count unknown with no count: a payload is held, but not a list.
   assert.equal(sessionReadProgress(999, false, false, true), null);
-  assert.deepEqual(sessionReadProgress(30_200, false, false, true), { text: 'Refreshing…', elapsed: '30s elapsed', announce: false });
+  assert.deepEqual(sessionReadProgress(30_200, false, false, true), { text: 'Waiting for Sessions… refreshing.', elapsed: '30s elapsed', announce: false });
   assert.deepEqual(sessionReadProgress(0, false, true, true), { text: PREVIOUS, elapsed: '', announce: false });
   assert.deepEqual(sessionReadProgress(1_000, false, true, true), { text: PREVIOUS, elapsed: '1s elapsed', announce: true });
 });
@@ -68,7 +68,7 @@ test('routine refreshes are never live, however long they take', () => {
       ['', ''], ['', ROUTINE], ['', ROUTINE], ['', ''],
     ]);
   }
-  assert.deepEqual(renderRead(state, '{}', [31_000], false, false, true), [['', 'Refreshing…'], ['', '']]);
+  assert.deepEqual(renderRead(state, '{}', [31_000], false, false, true), [['', 'Waiting for Sessions… refreshing.'], ['', '']]);
   assert.deepEqual(state.said, { key: '{}', text: FIRST });
 });
 
@@ -146,7 +146,7 @@ test('where nothing else can be read, the line shows only while a read has progr
   assert.doesNotMatch(css, /\.sx-solo-hard \.sx-read-progress(?!:not\(\.sx-rp-busy\))/);
   const js = readFileSync(new URL('../../src/jwicket/static/js/views/sessions.js', import.meta.url), 'utf8');
   assert.match(js, /this\.readProgress\.classList\.toggle\('sx-rp-busy', Boolean\(progress\)\);/);
-  // That manual read, after a denied answer: no line while it is quick, then "Refreshing…".
+  // That manual read, after a denied answer: no line while it is quick, then "Waiting for Sessions… refreshing.".
   assert.equal(sessionReadProgress(400, false, false, true), null);
-  assert.deepEqual(sessionReadProgress(1_000, false, false, true), { text: 'Refreshing…', elapsed: '1s elapsed', announce: false });
+  assert.deepEqual(sessionReadProgress(1_000, false, false, true), { text: 'Waiting for Sessions… refreshing.', elapsed: '1s elapsed', announce: false });
 });
