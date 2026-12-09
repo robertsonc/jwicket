@@ -447,8 +447,10 @@ security posture still needs the review specified in [Who decides what](#who-dec
   sign-out over private, verified access. Keep the release read-only. Keep existing installer
   refusals for HA and other unsupported devices. A different release, topology, or trust profile
   is outside the alpha claim unless it gets its own evidence and explicit approval.
-- Link the device record and known limitations in the release notes. Record the owner's Alpha
-  Exit decision separately; do not mark a gate or matrix cell passed based on this decision.
+- Link the device record and known limitations in the release notes (after publication, with
+  `tools/release_record.py alpha-exit`; [Spec 006, section 11.6](specs/006-installation.md#116-release-notes)).
+  Record the owner's Alpha Exit decision separately; do not mark a gate or matrix cell passed
+  based on this decision.
 
 The three-release reply matrix, broad performance testing, and HA qualification stay in the
 existing gates. They are not prerequisites for a standalone alpha. This proposal changes no

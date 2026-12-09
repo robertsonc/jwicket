@@ -172,12 +172,18 @@ network.
 Pre-releases are lab-only and unsupported (owner decision,
 [ADR 0011](docs/adr/0011-owner-decisions-lab-gated-install.md)); the process is
 [Spec 006, section 11](docs/specs/006-installation.md#11-release-workflow). Published so far:
-`v0.1.0.dev2` to `v0.1.0.dev5` ([releases](https://github.com/robertsonc/jwicket/releases));
+`v0.1.0.dev2` to `v0.1.0.dev6` ([releases](https://github.com/robertsonc/jwicket/releases));
 `v0.1.0.dev1` stayed a draft. Each tag needs the owner's go.
 
 1. **Bump the three versions together** in one reviewed pull request to `main`:
    `src/jwicket/__init__.py`, `pyproject.toml` and `tools/jwicket_install/__init__.py`, in PEP 440
-   form `X.Y.Z.devN` ([`tests/test_version.py`](tests/test_version.py) requires them equal).
+   form `X.Y.Z.devN` ([`tests/test_version.py`](tests/test_version.py) requires them equal). In the
+   same pull request, rename `## Unreleased` in [`CHANGELOG.md`](CHANGELOG.md) to
+   `## vX.Y.Z.devN (<date>)`, check its `Changed` and `Known limitations` parts, and start a new
+   `## Unreleased`, empty or with only the two part headings; once it has text, the tests hold it
+   to the rules of a release section. The release notes copy the renamed section; without it, or
+   with the previous release not yet recorded in `docs/releases/`, the workflow's `build` job fails
+   ([Spec 006, section 11.6](docs/specs/006-installation.md#116-release-notes)).
 2. **Before the tag**, the owner checks that the repository settings of Spec 006 section 11.2 are on
    (immutable releases; a tag ruleset letting only the owner create `v*` tags; branch protection with
    review on `main`; environment `lab-prerelease`; variable `JWICKET_IMMUTABLE_RELEASES=true`;
@@ -199,8 +205,25 @@ Pre-releases are lab-only and unsupported (owner decision,
    request with it; once the owner's review merges it to `main`, it is the provenance source the
    installers and the op script's operators read (P-C). In a private repository without attestations
    the release stays a draft until the owner signs `SHA256SUMS` (`VERIFY=signature`;
-   [docs/releases/README.md](docs/releases/README.md)).
-6. **Reproduce a release** from the tagged commit with the commands in its release notes (P-D):
+   [docs/releases/README.md](docs/releases/README.md)). `make release-record` refuses a `gh` older
+   than 2.93.0.
+6. **An Alpha Exit record, if there is one.** The notes are built before any Alpha Exit record can
+   exist, so they say there is none. Once the owner's Alpha Exit record for the tag is on `main`,
+   by a reviewed pull request, with a `## Known limitations` section written one paragraph or list
+   item to a line (it is copied unchanged, as a `CHANGELOG.md` section is), save the published notes
+   and prepare the new ones:
+
+   ```
+   gh release view <tag> --repo <owner>/<repo> --json body --jq .body > notes.md
+   python3 tools/release_record.py alpha-exit --tag <tag> --repo <owner>/<repo> --notes notes.md --record docs/<path>.md --record-commit <commit on main> --out notes-alpha.md
+   ```
+
+   `alpha-exit` reads the record with local `git` only (fetch `main` first: the commit must be on
+   `origin/main`), never calls GitHub, and prints the
+   `gh release edit <tag> --repo <owner>/<repo> --notes-file notes-alpha.md` command; read the file,
+   then run that command yourself. Whether an immutable release keeps its notes editable is
+   inferred, for the owner to confirm under governance D14.
+7. **Reproduce a release** from the tagged commit with the commands in its release notes (P-D):
 
    ```
    git checkout <commit>
