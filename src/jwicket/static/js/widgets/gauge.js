@@ -14,6 +14,20 @@ const START = 135; // degrees, measured clockwise from 3 o'clock
 export const WARN_AT = 0.7;
 export const CRIT_AT = 0.9;
 
+/**
+ * What update() draws for value of max: `known` (a finite value and a finite max above 0), `frac`
+ * (value / max held to 0..1, or 0 when not known) and `level`, the class on the svg. Pure, so the
+ * WARN_AT and CRIT_AT boundaries are tested without a DOM (tests/js/widgets.test.mjs).
+ */
+export function gaugeReading(value, max) {
+  const v = Number(value);
+  const m = Number(max);
+  const known = value !== null && value !== undefined && Number.isFinite(v) && Number.isFinite(m) && m > 0;
+  const frac = known ? Math.max(0, Math.min(1, v / m)) : 0;
+  const level = !known ? 'idle' : frac >= CRIT_AT ? 'crit' : frac >= WARN_AT ? 'warn' : 'ok';
+  return { known, frac, level };
+}
+
 export class Gauge {
   constructor({ size = 120, stroke = 9, label = 'gauge' } = {}) {
     const c = size / 2;
@@ -55,13 +69,12 @@ export class Gauge {
   update(value, max, { text, sub } = {}) {
     const v = Number(value);
     const m = Number(max);
-    const known = value !== null && value !== undefined && Number.isFinite(v) && Number.isFinite(m) && m > 0;
-    const frac = known ? Math.max(0, Math.min(1, v / m)) : 0;
+    const { known, frac, level } = gaugeReading(value, max);
     // A non-zero value always shows a visible sliver, so "almost empty" never reads as "no data".
     const len = known && v > 0 ? Math.max(this.circ * SWEEP * frac, 2.5) : 0;
     this.arc.setAttribute('stroke-dasharray', `${len.toFixed(2)} ${this.circ.toFixed(2)}`);
     this.el.classList.remove('ok', 'warn', 'crit', 'idle');
-    this.el.classList.add(!known ? 'idle' : frac >= CRIT_AT ? 'crit' : frac >= WARN_AT ? 'warn' : 'ok');
+    this.el.classList.add(level);
     this.value.textContent = text !== undefined ? String(text) : known ? `${Math.round(frac * 100)}%` : '—';
     this.sub.textContent = sub !== undefined ? String(sub) : '';
     this.el.setAttribute('aria-label', known ? `${this.label}: ${v} of ${m} (${(frac * 100).toFixed(1)}%)` : `${this.label}: not known`);
