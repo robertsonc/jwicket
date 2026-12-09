@@ -23,6 +23,9 @@ Differences from the spike, each closing a specific gap:
   allows 64 KiB per line and 100 headers).
 * Request bodies are capped and need a Content-Length; chunked bodies are refused.
 * Optional Host allowlist; no version in the Server header; errors never carry stack traces.
+* Request data in the diagnostic log (the request line in the line each response writes, the path
+  in an error line) is clipped to ``MAX_LOGGED_REQUEST`` characters once escaped, so a client cannot
+  write lines of up to 64 KB and rotate the log away with a few dozen requests.
 """
 
 from __future__ import annotations
@@ -34,9 +37,11 @@ import logging
 import socket
 import ssl
 import threading
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, BinaryIO, Callable, Dict, List, Optional, Tuple
+from typing import Any, BinaryIO, Callable, Dict, List, Optional, Tuple, Union
 
+from jwicket.logs import MAX_LOGGED_REQUEST, clip_request_text
 from jwicket.peer import peer_key
 from jwicket.web.http import BASE_HEADERS, HSTS, Request, Response, parse_query
 
@@ -181,7 +186,10 @@ class Router:
         if public:
             return None
         if self._guard is None:
-            LOG.error("route %s %s needs sign-in but the router has no guard; refused", req.method, req.path)
+            LOG.error(
+                "route %s %s needs sign-in but the router has no guard; refused",
+                req.method, clip_request_text(req.path),
+            )
             return Response.error(500, "internal error")
         return self._guard(req)
 
@@ -427,8 +435,16 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             LOG.debug("client went away before error %d could be sent", code)
 
+    def log_request(self, code: Union[int, str] = "-", size: Union[int, str] = "-") -> None:
+        """The standard library's line for every response, with the request line clipped."""
+        if isinstance(code, HTTPStatus):
+            code = code.value
+        self.log_message('"%s" %s %s', clip_request_text(self.requestline), str(code), str(size))
+
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
-        LOG.info("%s %s", self.client_address[0], format % args)
+        # Every line the standard library writes comes here. Clipped as a whole too, with room for
+        # the clipped request line above, so a message added in a later Python is bounded as well.
+        LOG.info("%s %s", self.client_address[0], clip_request_text(format % args, 2 * MAX_LOGGED_REQUEST))
 
     def _respond(self, resp: Response, *, head_only: bool = False) -> None:
         self.send_response(resp.status)
@@ -503,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             resp = self.server.router.dispatch(req)
         except Exception:
-            LOG.exception("unhandled error serving %s %s", method, path)
+            LOG.exception("unhandled error serving %s %s", method, clip_request_text(path))
             resp = Response.error(500, "internal error")
         self._respond(resp)
 

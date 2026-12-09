@@ -7,6 +7,10 @@ a password, a session token, a cookie or raw device configuration.
 * Diagnostic messages are escaped before they are written: control characters (C0, DEL, C1) and
   the backslash become ``\\xNN`` / ``\\\\``. Request lines and paths come from anyone who can
   connect, before any check, and must not plant terminal escapes or forge log lines.
+* Request data in a diagnostic message is clipped first (:func:`clip_request_text`), to at most
+  ``MAX_LOGGED_REQUEST`` characters once escaped. A request line may be 16 KiB and each control
+  byte in it is escaped to four characters, so without the clip one request could write a 64 KB
+  line, and about 63 requests would rotate the default 4 MB diagnostic log away.
 * The audit trail records a failed sign-in under a keyed hash of the submitted user name
   (``user_hash``), never the name itself: the commonest malformed name is a password typed into the
   user-name field. The key is random per process, so the hash correlates attempts within one run
@@ -59,6 +63,30 @@ _ESCAPES = _escape_table()
 
 def escape_controls(text: str) -> str:
     return text.translate(_ESCAPES)
+
+
+# Characters of request data (a request line, a path) one diagnostic message may carry, counted as
+# they are written, after escaping.
+MAX_LOGGED_REQUEST = 256
+
+
+def clip_request_text(text: str, limit: int = MAX_LOGGED_REQUEST) -> str:
+    """The longest start of ``text`` that takes at most ``limit`` characters once escaped, then
+    ``[+N bytes]`` if anything was left out.
+
+    The text is not escaped here: :class:`EscapeControls` still does that when the line is written.
+    The standard library decodes the request line as ISO-8859-1, one character per byte received,
+    so for request data N is the number of bytes left out.
+    """
+    used = kept = 0
+    for ch in text[:limit]:  # every character takes at least one, so no more than this can fit
+        used += len(_ESCAPES.get(ord(ch), ch))
+        if used > limit:
+            break
+        kept += 1
+    if kept == len(text):
+        return text
+    return f"{text[:kept]}[+{len(text) - kept} bytes]"
 
 
 class EscapeControls(logging.Filter):
