@@ -2384,8 +2384,10 @@ function signInUnavailableText(data) {
     }
     return `${text} Ask a colleague to sign out, or try again later.`;
   }
+  // The 503 tells a client without a session only that the management service did not answer, not
+  // whether it refused or timed out, so the advice names a common cause without claiming it.
   const base = String(d.error || 'Sign-in is not available right now.').trim();
-  return `${base} J-Wicket cannot tell when the device's management service will answer; try again in a minute.`;
+  return `${base} If this persists, an administrator can check that NETCONF is enabled: show configuration system services netconf.`;
 }
 
 let signingOut = false;

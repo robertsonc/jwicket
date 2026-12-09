@@ -38,10 +38,13 @@
 
 const PATH = /^\/api\/[a-z][a-z/]*$/;
 const TIMEOUT_MS = 30000;
-const NETWORK_ERROR =
-  'J-Wicket did not answer. Check that it is running on the device and, if you reach it through an SSH tunnel, that the tunnel is open.';
-const NETWORK_ERROR_TWICE =
-  'J-Wicket did not answer twice in a row. It may be busy (too many open connections) or not running; through an SSH tunnel, check the tunnel.';
+// J-Wicket is reached only by TLS on the management address (governance D27), so that path is what to
+// check. The placeholders are written out as the install guide writes them, and the address carries
+// no scheme because static files hold no URL (tests/test_static.py).
+const REACH_ADVICE =
+  'Check that this computer reaches <management address>:<port> over HTTPS (the address of this page) and that the management source filter admits it on TCP 9443, or the port J-Wicket was installed on. An administrator can run jwicket-install status --host <device> --user <user> to see whether J-Wicket is running.';
+const NETWORK_ERROR = `J-Wicket did not answer. ${REACH_ADVICE}`;
+const NETWORK_ERROR_TWICE = `J-Wicket did not answer twice in a row. It may be busy (too many open connections) or not running. ${REACH_ADVICE}`;
 // "<status>" is replaced by the HTTP status.
 const INTERNAL_ERROR =
   'J-Wicket hit an internal error (HTTP <status>). This is a J-Wicket fault, not a device failure; the J-Wicket log on the device has the details.';

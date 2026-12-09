@@ -1,9 +1,11 @@
 // Tests for src/jwicket/static/js/api.js: the 429 hold-off and pacing key of /api/sessions includes
-// `rows` (Spec 004 5.8.3, AC-004-39, browser half). fetch is stubbed; timers and Date are mocked, as in
+// `rows` (Spec 004 5.8.3, AC-004-39, browser half), and the no-answer texts give the TLS access path's
+// checks, not an SSH tunnel's (governance D27). fetch is stubbed; timers and Date are mocked, as in
 // api.test.mjs. Each test imports a fresh copy of the module (a distinct URL), so module state never
 // leaks. Run: node --test tests/js/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as dom from '../../src/jwicket/static/js/dom.js';
 
 const START = Date.UTC(2026, 11, 9, 8, 0, 0);
 let instance = 0;
@@ -124,4 +126,30 @@ test('rows is part of the key for /api/sessions only', async (t) => {
   await other;
   assert.equal(calls.length, 2);
   assert.ok(after(calls[1]) >= 5000, 'a stray rows parameter does not split another endpoint\'s hold-off');
+});
+
+// ---- the no-answer texts (D27: TLS on the management address is the only access path) --------------
+
+const REACH =
+  'Check that this computer reaches <management address>:<port> over HTTPS (the address of this page) and that the management source filter admits it on TCP 9443, or the port J-Wicket was installed on. An administrator can run jwicket-install status --host <device> --user <user> to see whether J-Wicket is running.';
+
+test('no answer: the texts name the TLS path, the source filter and jwicket-install status, never a tunnel', async (t) => {
+  const { api } = await setup(t, () => {
+    throw new TypeError('fetch failed');
+  });
+  assert.equal(api.messages.NETWORK_ERROR, `J-Wicket did not answer. ${REACH}`);
+  assert.equal(api.messages.NETWORK_ERROR_TWICE, `J-Wicket did not answer twice in a row. It may be busy (too many open connections) or not running. ${REACH}`);
+  assert.equal(
+    dom.STATE_HINTS.offline,
+    'From this computer, check that <management address>:<port> is reachable over HTTPS and that the management source filter admits TCP 9443. An administrator can run jwicket-install status --host <device> --user <user>.',
+  );
+  for (const text of [api.messages.NETWORK_ERROR, api.messages.NETWORK_ERROR_TWICE, dom.STATE_HINTS.offline]) {
+    assert.doesNotMatch(text, /\btunnel\b|\bSSH\b/i);
+    assert.doesNotMatch(text, /https?:\/\//, 'static files hold no URL');
+  }
+  const p = api.get('/api/session');
+  await advance(t, 3000);
+  const res = await p;
+  assert.equal(res.status, 0);
+  assert.equal(res.data.error, api.messages.NETWORK_ERROR_TWICE);
 });

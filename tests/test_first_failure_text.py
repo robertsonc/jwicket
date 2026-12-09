@@ -1,14 +1,16 @@
-"""First-failure texts from the server: what a sign-in by root and a foreign Host header tell the
-operator.
+"""First-failure texts: what a sign-in by root, a foreign Host header, an unreachable management
+service and a lost connection tell the operator.
 
 The texts change; the controls do not: root is still refused by the format check (401, no throttle
 budget, audited as before), the Host allowlist still answers 421 and never names the allowed hosts,
 and the 503 of an unreachable management service carries nothing new for a client without a session.
+The browser's offline texts are also checked in tests/js/api-holdoff.test.mjs.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -17,6 +19,7 @@ from typing import Any, ClassVar, Dict, Tuple
 from unittest import mock
 
 from helpers import BRANCH, FakeClock, LiveServer, StaticBackend, make_app
+from test_static import strip_js_comments
 
 from jwicket import resources
 from jwicket.auth.backends import ROOT_REFUSED, NetconfBackend, validate_username
@@ -24,6 +27,7 @@ from jwicket.auth.throttle import LoginThrottle
 from jwicket.devserver import FixtureBackend
 from jwicket.junos.errors import LoginRejected, LoginUnavailable
 from jwicket.logs import AuditTrail
+from jwicket.resources import STATIC_DIR
 from jwicket.web.http import CSP
 from jwicket.web.server import HOST_REFUSED
 
@@ -135,6 +139,27 @@ class HostRefusedTextTests(LiveCase):
                     for allowed in ("fw.example.test", "192.0.2.10", "8443", "9443"):
                         self.assertNotIn(allowed, text)
         self.assertEqual(self.srv.get("/healthz", host="192.0.2.10:9443").status, 200)
+
+
+def static_text(name: str) -> str:
+    return (STATIC_DIR / name).read_text(encoding="utf-8")
+
+
+class FirstFailureStaticTests(unittest.TestCase):
+    """The browser's own texts for a lost connection and an unreachable management service."""
+
+    def test_unavailable_sign_in_advice_is_neutral(self) -> None:
+        main = strip_js_comments(static_text("js/main.js"))
+        advice = "If this persists, an administrator can check that NETCONF is enabled: "
+        self.assertIn(advice + "show configuration system services netconf.", main)
+        self.assertNotIn("try again in a minute", main)
+
+    def test_no_tunnel_access_advice_in_api_or_dom(self) -> None:
+        for name in ("js/api.js", "js/dom.js"):
+            with self.subTest(file=name):
+                text = static_text(name)
+                self.assertIsNone(re.search(r"tunnel", text, re.IGNORECASE))
+                self.assertIn("jwicket-install status --host <device> --user <user>", text)
 
 
 if __name__ == "__main__":
