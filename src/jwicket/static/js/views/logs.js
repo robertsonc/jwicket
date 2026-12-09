@@ -17,7 +17,10 @@
 // where the date changes, hides the RFC 5424 <pri>, "-" and SD-ID boilerplate (and the host while the
 // window holds one host), and paints RT_FLOW lines as a summary (5-tuple, policy, zones, NAT, reason)
 // followed by the remaining fields. Copy line, the decoded panel and the tokenizer stay exact.
+//
+// CSV cells and file names come from format.js (csvCell, safeName), shared with Sessions.
 
+import { csvCell, safeName } from '../format.js';
 import { Histogram, clock } from '../widgets/histogram.js';
 
 const ICON = 'M5 5.5h14M5 9.5h9M5 13.5h14M5 17.5h6M15 17.5h4';
@@ -232,18 +235,6 @@ function termText(key, value) {
 
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function safeName(s) {
-  return String(s || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'x';
-}
-
-function csvCell(v) {
-  if (v === null || v === undefined) return '';
-  let s = String(v);
-  // Spreadsheet formula injection: a cell that starts with = + - @ (or a control) is text.
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 const PLACEHOLDER = /^(?:N\/A|NA|None|NONE|UNKNOWN|unknown|-|0x0|)$/;
