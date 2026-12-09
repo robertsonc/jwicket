@@ -87,7 +87,7 @@ Open <http://127.0.0.1:8080/> and sign in as `admin` with any non-empty password
 4. **Ctrl+K**, type `deny`; or paste an address such as `10.10.3.4`.
 5. **Sign out and sign in as `auditor`**, a fixture user whose simulated login class is denied the configuration read and the data-plane monitoring read: panels say DENIED instead of showing empty tables.
 6. **The cluster fixture:** stop the server, run `make dev DEV_FIXTURE=tests/fixtures/cluster-lsys` and sign in as `admin` or `lsys-a-admin` to see a two-node chassis cluster, a logical system and a deactivated tenant system in the scope picker, and a synthetic two-node session table in Sessions.
-7. **The edge cases:** `make dev DEV_FIXTURE=tests/fixtures/branch-edge` shows deactivated statements, configuration comments, hidden characters in names and a configured time zone; `tests/fixtures/log-states` shows every log-source state.
+7. **The edge cases:** `make dev DEV_FIXTURE=tests/fixtures/branch-edge` shows deactivated statements, configuration comments, hidden characters in names, a configured time zone and a session table too large to list without a device filter; `tests/fixtures/log-states` shows every log-source state. The cases kept for the Sessions and Logs browser check are listed in [tests/fixtures/README.md](tests/fixtures/README.md#cases-for-the-ac-004-20-browser-check).
 
 Port 8080 taken? Run `PYTHONPATH=src python3 -m jwicket.devserver --fixture tests/fixtures/branch --port 8301`. Stop the server with Ctrl+C.
 
