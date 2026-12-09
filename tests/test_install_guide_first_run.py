@@ -214,6 +214,11 @@ class BrowserAndSignInTests(unittest.TestCase):
         printed_again = "`jwicket-install open --host <device> --user <user>`"
         for words in ("Chrome or Edge", "Firefox", "Safari", "SHA-256", printed_again):
             self.assertIn(words, body)
+        # `open` reads the host key only, and the M3 container's entry point refuses it.
+        self.assertIn("does not sign in, so it needs no `--password-prompt`", body)
+        self.assertIn("The M3 container's entry point refuses `open`", body)
+        entrypoint = (ROOT / "deploy" / "container" / "entrypoint.py").read_text(encoding="utf-8")
+        self.assertIn("* It refuses ``open``", entrypoint)
         self.assertIn("**inferred**", flat(self.part.split("####", 1)[0]))
 
     def test_chrome_compares_the_certificate_value(self) -> None:

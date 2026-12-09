@@ -1282,8 +1282,8 @@ the previous build once it has seen both. On the lab SRX4100, `file copy` (the i
 as the installer's SHA-256 check after every copy and the records' file reads show (owner-verified,
 not certified: the same two records). Elsewhere it is **unknown** (Q-INST-01): if the device refuses,
 the upgrade stops before its commit (exit 4) with the old daemon still running; uninstall, then
-install. The TLS pair is kept when this workstation's
-record names it ([The access mode](#the-access-mode)).
+install. The TLS pair is kept when this workstation's record names it
+([The access mode](#the-access-mode)).
 A run that rewrites `jwicket.ini` or the TLS pair without a runtime stage says so: the running daemon
 reads them only when it starts, so restart it (`kill <pid>` in the shell; it came back by itself after
 SIGTERM on the SRX4100, **verified**).
@@ -1581,7 +1581,8 @@ shows is the one you wrote down:
 - M1, M2 and M3: the install's `TLS certificate for <address>: SHA-256 fingerprint` line, or
   `jwicket-install open --host <device> --user <user>`, which prints it again from this
   workstation's record. It checks the device's host key but does not sign in, so it needs no
-  `--password-prompt` (`reach`, `tools/jwicket_install/workstation.py`).
+  `--password-prompt` (`reach`, `tools/jwicket_install/workstation.py`). The M3 container's entry
+  point refuses `open` ([M3](#m3-container-image)): use the line its install printed.
 - M4 and M6: the `SHA256 Fingerprint=` line of the certificate unit; the op script prints the same
   value.
 
