@@ -175,7 +175,21 @@ test('known difference: in BSD text parseDeny shows the service even when the ap
     '0x0 junos-http 6(0) deny-web trust untrust HTTP UNKNOWN N/A(N/A) ge-0/0/1.0 No policy deny';
   assert.equal(lp.parse(line).fields.application, 'HTTP');
   assert.equal(viaLogparse(line).app, 'HTTP');
-  assert.equal(parseDeny(line).app, 'junos-http');
+  assert.deepEqual(parseDeny(line), {
+    line,
+    time: '10:00:00',
+    src: '192.0.2.10',
+    sport: '40000',
+    dst: '198.51.100.80',
+    dport: '80',
+    proto: '6',
+    policy: 'deny-web',
+    from: 'trust',
+    to: 'untrust',
+    app: 'junos-http', // the service, although the application is HTTP
+    iface: 'ge-0/0/1.0',
+    reason: null, // the other known difference
+  });
 });
 
 test('parseDeny: synthetic lines for IPv6, ICMP, a known application, and reth and ae interfaces', () => {
@@ -191,17 +205,61 @@ test('parseDeny: synthetic lines for IPv6, ICMP, a known application, and reth a
     'protocol-id="6" icmp-type="0" policy-name="deny-web" source-zone-name="trust" destination-zone-name="untrust" application="HTTP" ' +
     'nested-application="UNKNOWN" username="N/A" roles="N/A" packet-incoming-interface="ae0.100" encrypted="No" reason="policy deny" ' +
     'session-id-32="7"] session denied 192.0.2.10/40000->198.51.100.80/80';
-  const a = parseDeny(v6);
-  assert.deepEqual([a.time, a.src, a.sport, a.dst, a.dport, a.proto, a.iface], ['10:00:01', '2001:db8::5', '51000', '2001:db8:1::10', '443', '6', 'reth0.0']);
-  const b = parseDeny(icmp);
-  assert.deepEqual([b.sport, b.dport, b.proto, b.app, b.policy], ['0', '0', '1', 'icmp', 'deny-icmp']);
-  const c = parseDeny(sd);
-  assert.deepEqual([c.time, c.app, c.iface, c.reason], ['10:00:03', 'HTTP', 'ae0.100', 'policy deny']);
+  // The whole result of each line, read from the line itself.
+  assert.deepEqual(parseDeny(v6), {
+    line: v6,
+    time: '10:00:01',
+    src: '2001:db8::5',
+    sport: '51000',
+    dst: '2001:db8:1::10',
+    dport: '443',
+    proto: '6',
+    policy: 'deny-v6',
+    from: 'trust',
+    to: 'untrust',
+    app: 'junos-https', // application UNKNOWN: the service
+    iface: 'reth0.0',
+    reason: null, // BSD text: the known difference
+  });
+  assert.deepEqual(parseDeny(icmp), {
+    line: icmp,
+    time: '10:00:02',
+    src: '192.0.2.10',
+    sport: '0',
+    dst: '198.51.100.1',
+    dport: '0',
+    proto: '1', // from "1(8)"
+    policy: 'deny-icmp',
+    from: 'trust',
+    to: 'untrust',
+    app: 'icmp',
+    iface: 'ge-0/0/1.0',
+    reason: null, // BSD text: the known difference
+  });
+  assert.deepEqual(parseDeny(sd), {
+    line: sd,
+    time: '10:00:03',
+    src: '192.0.2.10',
+    sport: '40000',
+    dst: '198.51.100.80',
+    dport: '80',
+    proto: '6',
+    policy: 'deny-web',
+    from: 'trust',
+    to: 'untrust',
+    app: 'HTTP', // application known: shown instead of the service
+    iface: 'ae0.100',
+    reason: 'policy deny',
+  });
   for (const line of [v6, icmp, sd]) {
     const want = viaLogparse(line);
     const got = parseDeny(line);
     for (const key of [...Object.keys(FIELD), 'app', 'time']) {
-      if (formOf(line) === 'bsd' && key === 'reason') continue;
+      if (formOf(line) === 'bsd' && key === 'reason') {
+        // The known difference: logparse.js reads the reason that parseDeny leaves out.
+        assert.equal(want.reason, 'policy deny', line);
+        continue;
+      }
       assert.equal(got[key], want[key], `${key} of ${line}`);
     }
   }
