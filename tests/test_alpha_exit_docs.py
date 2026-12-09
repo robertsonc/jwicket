@@ -272,8 +272,13 @@ class AlphaExitProvenanceTests(unittest.TestCase):
                     raise provenance.ProvenanceError(f"not served here: {url}")
                 return record
 
+        floor = ".".join(str(part) for part in provenance.GH_MIN_VERSION)
+
         def runner(argv: Sequence[str], **kwargs: Any) -> Tuple[int, str]:
-            # gh release verify-asset passes; nothing else is run when it does.
+            # gh reports the version floor (read once, before P-A), and gh release verify-asset passes;
+            # nothing else is run when it does.
+            if list(argv[1:2]) == ["--version"]:
+                return 0, f"gh version {floor} (2026-01-01)\n"
             return (0, "") if list(argv[1:3]) == ["release", "verify-asset"] else (1, "")
 
         sources = provenance.Sources(repo=provenance.DEFAULT_REPO, tag=self.TAG, use_gh=use_gh)
