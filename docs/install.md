@@ -572,7 +572,13 @@ the explicit M1 commands below; the [dev4 quickstart](quickstart-dev4-vsrx.md) i
 only. `guide` downloads the bundle itself, so it needs internet access; offline, see
 [M18](#m18-an-offline-kit).
 
-**Unverified on a device.** Every device step below has run only against fake device sessions. By
+**Unverified on a device**: not certified (Q-INST-06). The explicit M1 commands have run on one lab
+SRX4100, owner-verified: install, a re-run with nothing to change, uninstall, the revert after an
+induced failed check, and the dev4-to-dev5 upgrade, which passed on its third run
+([dev4 record](evidence/2026-11-30-srx4100-dev4-status-replies/README.md),
+[Q-INST-06 runs](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
+[dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). `jwicket-install guide` and the
+NETCONF bootstrap units have not run on a device: only against fake device sessions. By
 hand, the spike verified `scp -O`, the four daemon statements and the start at commit, and the
 SRX4100 run verified the diagnostic and daemon statements, `commit confirmed 5` with a check before
 the confirm, and the TLS listener's settings.

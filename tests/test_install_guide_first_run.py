@@ -10,7 +10,8 @@ Stdlib only, Python 3.7 syntax, no network, no device. What each check covers:
 * the M4 notes for Windows without WSL are in the path table and at unit 0, labelled inferred;
 * the M18 offline kit takes wheels only, and the guide and Spec 006 give the same two pip commands;
 * status lines that the lab runs overtook stay corrected (the manual procedure as the only one run,
-  C8 as unverified, a checksum commit that restarts J-Wicket, the dev4 pointer, the host-key read).
+  M1 as run only against fakes, M3 as run once, C8 as unverified, a checksum commit that restarts
+  J-Wicket, the dev4 pointer, the host-key read).
 """
 
 from __future__ import annotations
@@ -396,6 +397,22 @@ class StatusLineTests(unittest.TestCase):
     def test_the_manual_procedure_is_not_called_the_only_one_run(self) -> None:
         self.assertNotIn("The only install procedure that has run on a device is still that manual one", self.flat)
         self.assertIn("No other method has run on a device.", self.flat)
+
+    def test_m1_status_names_its_runs(self) -> None:
+        # M1 has run on the SRX4100 (the intro and the path table say so), so its section must not say
+        # that every step ran only against fakes; the guide and the bootstrap units have not run there.
+        body = flat(section(self.guide, "Interactive M1 guide"))
+        self.assertNotIn("Every device step below has run only against fake device sessions", body)
+        status = body.split("**Unverified on a device**: not certified (Q-INST-06).", 1)[1].split("By hand,", 1)[0]
+        self.assertIn("owner-verified", status)
+        self.assertIn("`jwicket-install guide` and the NETCONF bootstrap units have not run on a device", status)
+        for record in (
+            "2026-11-30-srx4100-dev4-status-replies",
+            "2026-12-07-srx4100-installer-q-inst-06",
+            "2026-12-07-srx4100-dev5-upgrade",
+        ):
+            with self.subTest(record=record):
+                self.assertIn(f"](evidence/{record}/README.md)", status)
 
     def test_c8_is_not_listed_as_unverified(self) -> None:
         still = self.flat.split("Still **unverified**:", 1)[1].split(". ", 1)[0]
