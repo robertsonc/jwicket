@@ -519,7 +519,14 @@ class Executor:
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        evidence = plan.ownership_from_history(prior.history, deltas, user=self.user)
+        # The direction guard (spec 7.9) also needs the deltas of any commit newer than the installer's last change.
+        for sequence in plan.direction_reads(prior.history, deltas, user=self.user):
+            delta = self._delta(sequence)
+            if delta is not None:
+                deltas[sequence] = delta
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
+        if evidence.mismatch is not None:
+            self.say(plan.sanitize_display(plan.history_mismatch_line(evidence.mismatch), limit=600))
         return Preflight(facts, prior, evidence, deltas)
 
     # -- refusals and the gate ------------------------------------------------------------------------
@@ -2051,7 +2058,7 @@ class Executor:
             f"Workstation receipt: {'bundle ' + receipt_ws.bundle_version if receipt_ws else 'none'}; "
             f"device receipt (advisory): {'bundle ' + receipt_dev.bundle_version if receipt_dev else 'none'}"
         )
-        if receipt_ws is not None and pre.evidence.history_available:
+        if receipt_ws is not None and pre.evidence.history_available and pre.evidence.mismatch is None:
             agree = set(receipt_ws.statements_added) <= pre.evidence.keys | set(receipt_ws.statements_present_before)
             self.say(
                 f"Commit history and the workstation receipt {'agree' if agree else 'disagree'} about what "

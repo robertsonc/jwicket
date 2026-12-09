@@ -37,7 +37,8 @@ One run, in the order of spec 6.5 and 9.2:
    (verified).
 3. Its own unconfirmed bootstrap is recognised (``plan.recognise_bootstrap``: the newest pending entry,
    by this account, with the comment ``jwicket-bootstrap op`` or ``jwicket-bootstrap op-url``, whose
-   committed delta adds exactly the bootstrap's statements); anything else pending is R-PENDING. Cut C5:
+   committed delta adds exactly the bootstrap's statements and agrees with the committed configuration,
+   the direction guard of spec 7.9); anything else pending is R-PENDING. Cut C5:
    confirming the operator's own bootstrap after the gate is an owner decision open for veto. The
    bootstrap pattern itself is unverified.
 4. The bundle source: ``<home>/jwicket.py`` when the operator copied it there (opened with
@@ -884,6 +885,14 @@ class OpExecutor:
         reply = self._read("get-rollback-information", rollback=str(sequence), compare=str(sequence + 1))
         return transport.output_text(reply, ("configuration-output", "output", "rollback-information"))
 
+    def _direction_reads(self, prior: plan.PriorState, deltas: Dict[int, str]) -> None:
+        """The deltas the direction guard (spec 7.9) needs beyond the installer's own entries: any commit newer
+        than the installer's last change. A read that fails is left out, and the guard fails closed."""
+        for sequence in plan.direction_reads(prior.history, deltas, user=self.user):
+            delta = self._delta(sequence)
+            if delta is not None:
+                deltas[sequence] = delta
+
     def _veriexec(self) -> Tuple[Optional[str], str]:
         text, why = self.sysctl()
         if text is not None and state.parse_veriexec(text) is not None:
@@ -960,7 +969,10 @@ class OpExecutor:
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        evidence = plan.ownership_from_history(prior.history, deltas, user=self.user)
+        self._direction_reads(prior, deltas)
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
+        if evidence.mismatch is not None:
+            self.say(plan.sanitize_display(plan.history_mismatch_line(evidence.mismatch), limit=600))
         self._note_confirmed_by_others(prior)
         return Preflight(facts, prior, evidence, self._method(prior))
 
@@ -2454,7 +2466,9 @@ class OpExecutor:
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        evidence = plan.ownership_from_history(prior.history, deltas, user=self.user)
+        # The direction guard applies here too. Nothing is printed: this read only renders uninstall-cli.txt.
+        self._direction_reads(prior, deltas)
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
         return Preflight(facts, prior, evidence, self._method(prior))
 
     def _summary(self, built: InstallPlan) -> None:
