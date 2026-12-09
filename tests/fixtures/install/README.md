@@ -20,6 +20,30 @@ directory (revision R4).
 Secrets are obvious placeholders (`$9$FIXTURE-PLACEHOLDER-NOT-A-SECRET`, `$6$FIXTURE-PLACEHOLDER-HASH`,
 `fixture-user:fixture-pass`); the tests require that none of them survives parsing or reaches any output.
 
+## Recorded replies (none yet)
+
+No recorded set exists yet. The first will live in `recorded-srx4100-25.2R1-S1.4/` (the lab SRX4100 and
+its release), and any later one in its own `recorded-<model>-<release>/`, beside `base/` and
+`scenarios/`, as `tests/fixtures/README.md` describes for the daemon's recorded sets. Each is written by
+the lab tool [`tools/lab/record_install_replies.py`](../../../tools/lab/record_install_replies.py), which
+sends only the preflight's read requests: the facts reads, the select-only `<get-configuration>` raw and
+inherited, `get-commit-information`, `file-list detail` of `plan.READ_DIRS` and `plan.S1_SCRIPT_DIRS`,
+the checksums the preflight reads (never `tls.key`), the extension-service status of `jwicket.py`, and
+`get-rollback-information` for one history entry in both argument orders, so that the two replies show
+which argument is the base. It never sends `file-show`, a `<get-configuration>` without the installer's
+filter, or a write. A set holds:
+
+- one file per reply, named as in the table below (`rollback-<a>-compare-<b>.xml` for the two rollback
+  reads, `jet-application-status.xml` and `jet-status-command.xml` for the status), each the whole
+  `<rpc-reply>` with secret material replaced by `REDACTED`;
+- `SOURCE.md`, which the tool writes: one row per request (file, request, arguments, account class,
+  Junos release, date) and the exact request XML.
+
+The tool keeps identifiers (host name, serial numbers, addresses, account names) as the device sent them.
+The owner reviews a set, and redacts what should not be published, before it is committed here. Running
+the tool against the lab device is a device read the owner approves first; until a set is committed,
+every reply in this directory is synthetic.
+
 ## Layout
 
 | Path | What it holds |
