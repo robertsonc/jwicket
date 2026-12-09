@@ -42,7 +42,14 @@ from jwicket.junos.errors import (
     RpcUnsupported,
     SessionLost,
 )
-from jwicket.junos.inventory import SCHEMA, build_inventory, configuration_root, scope_summaries, unselectable_warnings
+from jwicket.junos.inventory import (
+    SCHEMA,
+    build_inventory,
+    configuration_root,
+    root_confirmed,
+    scope_summaries,
+    unselectable_warnings,
+)
 from jwicket.junos.xmlutil import Element, local
 from jwicket.junos.session import MNHA_FILTER, DeviceSession, open_config
 from jwicket.logs import AuditTrail
@@ -542,42 +549,103 @@ MINIMAL_CLOCK = {
     "status": "unsupported",
     "message": "The time zone was not read: the device rejected the configuration filter that includes it.",
 }
+# After Junos refused the full filter to the login class (session.open_config, fallback "denied").
+DENIED_MANAGEMENT = {
+    "status": "denied",
+    "message": ("Central management was not read: Junos refused the configuration read that includes it. Your "
+                "login class may not view [edit system] or [edit chassis]."),
+}
+DENIED_CLOCK = {
+    "status": "denied",
+    "message": ("The time zone was not read: Junos refused the configuration read that includes it. Your login "
+                "class may not view [edit system] or [edit chassis]."),
+}
+
+# What J-Wicket checked to decide the HA mode (``ha.checks``), each a closed set, so that the UI can say
+# why without device text. ``cluster``, the get-chassis-cluster-status read: "cluster" (a recognised
+# cluster reply), "not-enabled" (the standalone error), "denied", "unsupported", "failed", or
+# "unrecognised" (an answer that is neither). ``mnha``, the Multinode HA peer settings in the committed
+# configuration: "configured" (an active peer is visible), "deactivated", "not-visible" (read, with no
+# active peer in it: not configured, incomplete, or hidden from the login class), "denied" or "failed"
+# (the narrow MNHA read), "not-read" (the configuration read did not succeed), or "skipped" (a
+# recognised cluster reply is authoritative).
+_CLUSTER_MODE_CHECK = {"chassis-cluster": "cluster", "standalone": "not-enabled"}
+_CLUSTER_TEXT = {
+    "not-enabled": "Chassis cluster is not enabled.",
+    "denied": "Chassis cluster status was not read: your login class does not allow it.",
+    "unsupported": "Chassis cluster status was not read: the device reported the request as unsupported.",
+    "failed": "Chassis cluster status could not be read.",
+    "unrecognised": "The chassis cluster status reply was not one J-Wicket recognises.",
+}
+_MNHA_TEXT = {
+    "deactivated": "Multinode HA is deactivated in the configuration.",
+    "not-visible": ("No active Multinode HA peer is visible in the configuration J-Wicket read: it may not be "
+                    "configured, or your login class may not view it."),
+    "denied": "Multinode HA settings were not read: your login class may not view [edit chassis high-availability].",
+    "failed": "Multinode HA settings could not be read.",
+}
+MNHA_NOT_READ_DENIED = "Multinode HA settings were not read: your login class may not view the configuration."
+MNHA_NOT_READ = "Multinode HA settings were not read: the configuration could not be read."
+MNHA_CONFIGURED = (
+    "Multinode High Availability is configured: this device is one of two independent devices, and J-Wicket "
+    "shows this device only. Peer health and failover were not checked."
+)
 
 
-def _read_ha(device: DeviceSession, config: Optional[Element], minimal: bool) -> Json:
-    """One operational cluster read; at most one narrow MNHA read after inventory fallback."""
+def _ha_reason(cluster: str, mnha: str, config_status: Json) -> str:
+    """The operator-safe reason for an HA result, from the checks alone (device text is only logged)."""
+    if mnha == "not-read":
+        mnha_text = MNHA_NOT_READ_DENIED if config_status.get("status") == "denied" else MNHA_NOT_READ
+    else:
+        mnha_text = _MNHA_TEXT.get(mnha, "")
+    return " ".join(t for t in (_CLUSTER_TEXT.get(cluster, ""), mnha_text) if t)
+
+
+def _read_ha(device: DeviceSession, config: Optional[Element], minimal: bool, config_status: Json) -> Json:
+    """One operational cluster read; at most one narrow MNHA read after inventory fallback.
+
+    ``config`` is the inventory configuration (None when that read did not succeed, ``config_status``
+    says why); ``minimal`` means it holds no chassis settings, so the MNHA peer fields are read apart.
+    """
     try:
         cluster = facts.cluster(device.rpc("get-chassis-cluster-status"))
+        cluster_check = _CLUSTER_MODE_CHECK.get(str(cluster.get("mode")), "unrecognised")
     except SessionLost:
         raise
     except RpcUnsupported as err:
         if "chassis cluster is not enabled" in str(err).lower():
-            cluster = facts.standalone()
+            cluster, cluster_check = facts.standalone(), "not-enabled"
         else:
-            cluster = {**_panel_error(err, "chassis cluster status"), "mode": "unknown"}
+            cluster, cluster_check = {**_panel_error(err, "chassis cluster status"), "mode": "unknown"}, "unsupported"
     except JunosError as err:
         cluster = {**_panel_error(err, "chassis cluster status"), "mode": "unknown"}
+        cluster_check = "denied" if isinstance(err, RpcDenied) else "failed"
 
-    if cluster.get("mode") == "chassis-cluster":
-        return cluster
+    if cluster_check == "cluster":
+        return {**cluster, "checks": {"cluster": "cluster", "mnha": "skipped"}}
     if minimal:
         try:
             config = configuration_root(device.get_configuration(MNHA_FILTER))
         except SessionLost:
             raise
         except JunosError as err:
-            return {**_panel_error(err, "Multinode HA configuration"), "mode": "unknown"}
+            # The cluster evidence is kept, but the mode stays unknown: never standalone without both.
+            mnha_check = "denied" if isinstance(err, RpcDenied) else "failed"
+            return {**_panel_error(err, "Multinode HA configuration"), "mode": "unknown",
+                    "message": _ha_reason(cluster_check, mnha_check, config_status),
+                    "checks": {"cluster": cluster_check, "mnha": mnha_check}}
 
     configured = facts.mnha_peer_configured(config)
     if configured is True:
-        return {"status": "ok", "mode": "mnha",
-                "message": "Multinode High Availability is configured. Peer health was not checked."}
-    if configured is False or cluster.get("status") != "ok":
-        return cluster
-    message = "No active Multinode HA peer was visible. The configuration may be absent or restricted."
-    if cluster.get("message"):
-        message = f"{cluster['message']} {message}"
-    return {"status": "ok", "mode": "unknown", "message": message}
+        return {"status": "ok", "mode": "mnha", "basis": "configuration", "peer_health": "not-checked",
+                "message": MNHA_CONFIGURED, "checks": {"cluster": cluster_check, "mnha": "configured"}}
+    mnha_check = "deactivated" if configured is False else "not-read" if config is None else "not-visible"
+    checks = {"cluster": cluster_check, "mnha": mnha_check}
+    message = _ha_reason(cluster_check, mnha_check, config_status)
+    if cluster_check == "not-enabled" and mnha_check == "deactivated":
+        # Positive evidence for both: the standalone error and an explicitly deactivated MNHA.
+        return {**facts.standalone(), "message": message, "checks": checks}
+    return {"status": cluster.get("status", "failed"), "mode": "unknown", "message": message, "checks": checks}
 
 
 def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
@@ -590,6 +658,7 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
     clock: Json
     inventories: Dict[str, Json] = {}
     config_root = None
+    root_ok = False
     used: Dict[str, str] = {}
 
     with device_turn(sess):
@@ -602,12 +671,14 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
         try:
             config_root = configuration_root(open_config(sess.device, warnings, report=used))
             config_status = {"status": "ok", "filter": used.get("filter", "full")}
+            if "fallback" in used:
+                config_status["fallback"] = used["fallback"]
         except SessionLost:
             raise
         except JunosError as err:
             config_status = _panel_error(err, "inventory configuration read")
         minimal = config_status.get("filter") == "minimal"
-        ha = _read_ha(sess.device, config_root, minimal)
+        ha = _read_ha(sess.device, config_root, minimal, config_status)
 
     if config_root is None:
         # Central management and the time zone are read from the configuration, so they share its
@@ -618,8 +689,9 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
         inventories = build_inventory(config_root)
         if minimal:
             # The minimal filter has no system or chassis part: not read is not "not configured".
-            management = dict(MINIMAL_MANAGEMENT)
-            clock = dict(MINIMAL_CLOCK)
+            denied = config_status.get("fallback") == "denied"
+            management = dict(DENIED_MANAGEMENT if denied else MINIMAL_MANAGEMENT)
+            clock = dict(DENIED_CLOCK if denied else MINIMAL_CLOCK)
         else:
             management = facts.central_management(config_root)
             clock = facts.time_zone(config_root)
@@ -632,6 +704,16 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
                 f"Either nothing is configured, or {sess.user}'s login class cannot view it (Junos may leave "
                 "it out rather than refuse)."
             )
+        # The top of the reply is labelled "Root system" either way; the scope id stays "root".
+        root_ok = not minimal and root_confirmed(config_root)
+        if not root_ok:
+            why = ("the narrower read asks for nothing that only the root system has" if minimal else
+                   "the reply has no system or chassis settings and no logical or tenant systems")
+            warnings.append(
+                f"J-Wicket cannot confirm that this is the root system's configuration: {why}. If {sess.user}'s "
+                "login class is bound to a logical or tenant system, this is that system's configuration, not the "
+                "root."
+            )
         warnings.extend(unselectable_warnings(inventories))
 
     if config_root is not None and scope not in inventories:
@@ -643,6 +725,8 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
             "read_at": _utc(read_at),
             "scope": scope,
             "scopes": scope_summaries(inventories),
+            # Whether the reply shows it is the root system's configuration (inventory.root_confirmed).
+            "root_confirmed": root_ok,
             "read_as": {"user": sess.user, "backend": sess.backend},
             "source": {"database": "committed", "inheritance": True, "groups_annotated": True},
             "fixture": app.fixture,
