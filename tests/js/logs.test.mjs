@@ -216,6 +216,35 @@ test('a literal "*" in a clicked value is quoted, so as free text or after a tex
   assert.deepEqual(hits(L.termText(null, 'a*b', true)), [0, 1], 'a*b is a wildcard');
 });
 
+test('termText reads back as the same value for every short string over the characters the grammar treats specially', () => {
+  // Every string of one to three characters from this alphabet, as a free term and after a key. Two
+  // known gaps are left out, because closing them changes what Logs asks the device for and needs the
+  // owner's decision: after a key, a value starting with ":" (the IPv6 address ::1) reads back as free
+  // text, and a value starting with "/" can read back as a /regex/.
+  const A = ['a', 'R', '0', '.', '_', '-', '/', '*', '@', ':', '"', "'", '\\', ' ', '\t', '!', '|', '(', ')', '&', '=', '<', '>', '~', '#'];
+  const values = [];
+  for (const a of A) {
+    values.push(a);
+    for (const b of A) {
+      values.push(a + b);
+      for (const c of A) values.push(a + b + c);
+    }
+  }
+  const knownGap = (key, v) => (key !== null && v.startsWith(':')) || v.startsWith('/');
+  let checked = 0;
+  for (const key of [null, 'policy']) {
+    for (const v of values) {
+      if (!v.trim() || knownGap(key, v)) continue;
+      const { text, value } = readBack(key, v);
+      if (value.text !== v || value.kind === 'regex' || (value.kind === 'word' && v.includes('*'))) {
+        assert.fail(`${JSON.stringify(v)} as ${text} reads back as ${value.kind} ${JSON.stringify(value.text)}`);
+      }
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 30000, String(checked));
+});
+
 test('after an address key, an address with a literal "*" is quoted but still read as a prefix (query.js parseNet)', () => {
   // quoteValue quotes it as for any key, but the address keys parse the quoted text as an address too,
   // and parseNet reads 10.0.0.* as 10.0.0.0/24. Junos writes no "*" in an address (inferred, not checked
