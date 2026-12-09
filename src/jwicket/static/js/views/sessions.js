@@ -27,6 +27,7 @@
 // offers to drop the device filters or to apply them in the browser. A 429 (another read of this
 // session is running) only marks the last-read time: it is not a failure.
 
+import { csvCell, safeName } from '../format.js';
 import { Gauge } from '../widgets/gauge.js';
 import { Sparkline } from '../widgets/sparkline.js';
 import { FlowDiagram, flowModel } from '../widgets/flowdiagram.js';
@@ -219,22 +220,14 @@ function tick(el, text) {
   }
 }
 
-function csvCell(value) {
-  let text = value === null || value === undefined ? '' : Array.isArray(value) ? value.join(' ') : String(value);
-  // Spreadsheet formula injection: neutralise cells a spreadsheet would evaluate (as the server does).
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 function fileStamp(date) {
   const d = date instanceof Date ? date : new Date(date);
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}T${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}Z`;
 }
 
-function safeName(s) {
-  return String(s || 'device').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 60) || 'device';
-}
+// The device name in an export's file name (format.safeName): case and dashes kept, at most 60 characters.
+const FILE_NAME = { lower: false, trim: false, max: 60, fallback: 'device' };
 
 /**
  * A rate for the table cell: at most 8 characters ("6.9 kB/s", "69 kB/s", "314 kB/s") so it fits
@@ -3486,7 +3479,7 @@ class SessionsView {
       blob = new Blob([`${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' });
     }
     const url = URL.createObjectURL(blob);
-    const name = `jwicket-sessions-${safeName(st.device)}-${fileStamp(new Date())}.${kind}`;
+    const name = `jwicket-sessions-${safeName(st.device, FILE_NAME)}-${fileStamp(new Date())}.${kind}`;
     const a = this.h('a', { href: url, download: name, class: 'sr-only' });
     document.body.append(a);
     a.click();
