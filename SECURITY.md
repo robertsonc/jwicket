@@ -194,10 +194,11 @@ report that only restates one is not needed.
 10. **`GET /api/session` is unauthenticated** and returns the J-Wicket version and sign-in backend,
     and, from a bundle, `build`: the first 16 hex characters of its payload digest, so an installer
     can tell which build is listening (Spec 006 change D3). The digest names public code. To a
-    client presenting the cookie of a session that ended, it (and every 401) also says why and when
-    that session ended; nothing else about it. With the installers' default `--access tls` (the
-    owner's decision of 2026-11-25, ADR 0011) it is reachable by anything that reaches the
-    management address, and check C8 reads it there.
+    client presenting the cookie of a session that ended, from the peer that session signed in from
+    (its IPv4 address or IPv6 /64), it (and every 401) also says why and when that session ended;
+    nothing else about it. From any other peer they answer as for a token J-Wicket never issued.
+    With the installers' default `--access tls` (the owner's decision of 2026-11-25, ADR 0011) it
+    is reachable by anything that reaches the management address, and check C8 reads it there.
 11. **The installers are new surface, and the gate is an attestation.** Typing the host name proves
     intent, not that the box is a lab device: the model check and the production signs cannot detect
     a production cloud vSRX. With `--lab-hardware` a physical SRX passes the model check once the
