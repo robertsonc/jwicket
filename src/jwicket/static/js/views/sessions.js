@@ -88,6 +88,59 @@ export const view = {
 
 // ---- helpers -------------------------------------------------------------------------------------
 
+/**
+ * The read-progress line for a read in flight: { text, elapsed, announce }, or null for nothing.
+ * Client wait, including request pacing: the session endpoint does not stream progress.
+ *   hasResults       the answer held lists sessions (status ok)
+ *   previousFilters  the answer held is for other device filters than this read
+ *   hasPayload       an answer is held as the payload, a list or not: ok, refused over the listing
+ *                    cap, denied, unsupported, filter-rejected, or count unknown with no count. A
+ *                    failed read and a count that could not be read (count unknown, summary-failed)
+ *                    leave the payload as it was: after only such answers, a retry still says it
+ *                    is the first read.
+ * `announce` marks the reads a screen reader is told about (readProgressAnnouncement): the first
+ * read, and a read for new device filters, once it has taken a second. A quick read needs no
+ * announcement, and by then the status region has been in the page before its text arrives.
+ */
+export function sessionReadProgress(elapsedMs, hasResults, previousFilters, hasPayload = hasResults) {
+  const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
+  const elapsed = seconds > 0 ? `${seconds}s elapsed` : '';
+  if (!hasPayload) return { text: 'Waiting for Sessions…', elapsed, announce: seconds > 0 };
+  if (previousFilters) {
+    return { text: 'Waiting for Sessions… using the last read from the previous device filters.', elapsed, announce: seconds > 0 };
+  }
+  // A routine refresh: no line for a quick one, and never announced.
+  if (seconds === 0) return null;
+  // The answer held is not a list (refused over the listing cap, denied, no count): not the first read.
+  const text = hasResults ? 'Waiting for Sessions… showing the last successful read.' : 'Waiting for Sessions… refreshing.';
+  return { text, elapsed, announce: false };
+}
+
+/**
+ * Where the read-progress text goes, so that a screen reader hears it once per run of reads of one
+ * set of device filters, not on every poll: `status` is the text for the role=status region, `quiet`
+ * the text for the aria-live=off span next to it (only one of them is set; they show as one label).
+ *   progress   what sessionReadProgress() returned, or null
+ *   key        the device filters of the read in flight, or null when no read is in flight
+ *   announced  this read already holds the announcement
+ *   said       what was announced last ({ key, text }), or null
+ * Returns { status, quiet, announced, said }: the new `announced` for this read, and the new `said`.
+ * A retry of the same read, a routine refresh and every later render say nothing new. A read in
+ * flight for other device filters than `said` ends the run and clears it, so that going back to
+ * filters announced before is announced again (the view renders every read as it starts).
+ */
+export function readProgressAnnouncement(progress, key, announced, said) {
+  const kept = said && (key === null || key === said.key) ? said : null;
+  if (!progress) return { status: '', quiet: '', announced: false, said: kept };
+  const live = kept && kept.text === progress.text ? announced : progress.announce;
+  return {
+    status: live ? progress.text : '',
+    quiet: live ? '' : progress.text,
+    announced: live,
+    said: live ? { key, text: progress.text } : kept,
+  };
+}
+
 function prefGet(key) {
   try {
     return window.localStorage.getItem(key);
@@ -594,6 +647,8 @@ class SessionsView {
 
     // poll state
     this.payload = null;
+    this.payloadDeviceKey = null;
+    this.readSaid = null; // the last read progress announced (readProgressAnnouncement)
     this.readAt = 0;
     this.lastOkAt = 0;
     this.failure = null;
@@ -679,6 +734,8 @@ class SessionsView {
       this.timer = 0;
       if (this.inflight) this.inflight.abort();
       this.inflight = null;
+      this.strip.classList.remove('reading');
+      this.renderReadProgress();
       this.nextAt = 0;
       this.renderNext();
     }
@@ -771,7 +828,20 @@ class SessionsView {
     this.el.classList.add('view-fill', 'sx-view');
 
     // head: title, read-as line, live controls
-    this.sub = h('p', { class: 'view-sub' }, 'Reading the session table…');
+    this.sub = h('p', { class: 'view-sub' }, 'Waiting for Sessions…');
+    // While a read runs: what it reads and for how long, on a line that keeps its height when empty
+    // (sessions.css), so a refresh does not move the strip and the table. The status region is
+    // always in the page and gets the text once per run of reads of one set of device filters;
+    // routine refreshes, retries and the elapsed seconds are not live (readProgressAnnouncement).
+    this.readProgressSay = h('span', { role: 'status' });
+    this.readProgressQuiet = h('span', { 'aria-live': 'off' });
+    this.readProgressTime = h('span', { class: 'num sx-rp-time', role: 'timer', 'aria-live': 'off' });
+    this.readProgress = h(
+      'p',
+      { class: 'sx-read-progress' },
+      h('span', { class: 'sx-rp-label' }, this.readProgressSay, this.readProgressQuiet),
+      this.readProgressTime,
+    );
     this.livePill = h('button', { class: 'live-pill', type: 'button', on: { click: () => this.togglePause() } });
     this.intervalSeg = h('div', { class: 'seg sx-every', role: 'group', 'aria-label': 'Poll interval' });
     this.refreshBtn = h('button', { class: 'btn', type: 'button', title: 'Read the session table now (r)', on: { click: () => this.poll(true) } }, icon('refresh'), h('span', { class: 'sx-hide-sm' }, 'Refresh'));
@@ -883,7 +953,7 @@ class SessionsView {
     this.facets = h('aside', { class: 'sx-facets', id: 'sx-facets', 'aria-label': 'Facets' });
     this.body = h('div', { class: 'sx-body' }, this.gridCard, this.facets);
 
-    this.el.append(head, this.strip, this.qbHost, this.notices, tools, this.body);
+    this.el.append(head, this.readProgress, this.strip, this.qbHost, this.notices, tools, this.body);
 
     this.list = new RowWindow({
       container: this.scroller,
@@ -1328,14 +1398,26 @@ class SessionsView {
     if (this.limit !== DEFAULT_LIMIT) params.limit = String(this.limit);
     const ctl = new AbortController();
     ctl.key = this.deviceKey;
+    ctl.startedAt = performance.now();
     this.inflight = ctl;
     const seq = (this.pollSeq += 1);
     const key = this.deviceKey;
     this.strip.classList.add('reading');
-    const res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal });
-    if (this.inflight === ctl) this.inflight = null;
+    this.renderReadProgress();
+    let res;
+    try {
+      res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal });
+    } finally {
+      // A superseded read must not remove the new read's status or timer.
+      if (this.inflight === ctl) {
+        this.inflight = null;
+        if (!this.dead) {
+          this.strip.classList.remove('reading');
+          this.renderReadProgress();
+        }
+      }
+    }
     if (this.dead || res.aborted || seq !== this.pollSeq) return;
-    this.strip.classList.remove('reading');
     if (res.status === 401) return; // the shell returns to sign-in
     let wait = this.intervalS() * 1000;
     if (res.status !== 429 && this.limited) {
@@ -1471,6 +1553,7 @@ class SessionsView {
     const readMs = Date.parse((data.meta && data.meta.read_at) || '');
     const readAt = Number.isFinite(readMs) ? readMs : now;
     this.payload = data;
+    this.payloadDeviceKey = this.deviceKey;
     this.readAt = now;
     this.lastOkAt = now;
     this.polls += 1;
@@ -1847,7 +1930,7 @@ class SessionsView {
       live: this.slowS
         ? `Live: the session table is read every ${s} s while the filtered count is not known (the table-wide count it depends on is read at most every ${SLOW_S} s). Pause (space).`
         : `Live: the session table is read every ${s} s. Pause (space).`,
-      reading: 'Reading the session table for the first time. Pause (space).',
+      reading: 'Waiting for the first Sessions response. Pause (space).',
       retry: countFail
         ? `The session count could not be read, so sessions were not listed; J-Wicket tries again every ${Math.max(RETRY_S, s)} s. Pause (space).`
         : `The last read failed; J-Wicket tries again every ${Math.max(RETRY_S, s)} s. Pause (space).`,
@@ -2042,7 +2125,29 @@ class SessionsView {
     if (box.title !== title) box.title = title;
   }
 
+  renderReadProgress() {
+    const pending = this.inflight;
+    const table = this.payload && this.payload.sessions;
+    const hasResults = Boolean(table) && table.status === 'ok';
+    // As renderGridState sees it: a payload still loading shows the skeleton, as before any read.
+    const hasPayload = Boolean(this.payload) && !(table && table.status === 'loading');
+    const progress = pending ? sessionReadProgress(
+      performance.now() - pending.startedAt, hasResults, this.payloadDeviceKey !== pending.key, hasPayload,
+    ) : null;
+    const say = readProgressAnnouncement(progress, pending ? pending.key : null, Boolean(pending && pending.announced), this.readSaid);
+    if (pending) pending.announced = say.announced;
+    this.readSaid = say.said;
+    const time = progress ? progress.elapsed : '';
+    // The line stays in the layout; empty spans leave it blank at its reserved height. Where nothing
+    // else on the view can be read, the line shows only while a read has progress (sessions.css).
+    this.readProgress.classList.toggle('sx-rp-busy', Boolean(progress));
+    if (this.readProgressSay.textContent !== say.status) this.readProgressSay.textContent = say.status;
+    if (this.readProgressQuiet.textContent !== say.quiet) this.readProgressQuiet.textContent = say.quiet;
+    if (this.readProgressTime.textContent !== time) this.readProgressTime.textContent = time;
+  }
+
   renderAge() {
+    this.renderReadProgress();
     this.renderActiveOf();
     if (!this.payload) return;
     this.readTime.textContent = `${this.fmt.time(this.payload.meta && this.payload.meta.read_at)} UTC`;
@@ -2211,7 +2316,14 @@ class SessionsView {
       card = () => this.stateFor(table || { status: 'failed' }, hard ? [history] : null);
     } else if (!this.rows.length) {
       const listed = this.listedCount || 0;
-      if (listed && this.browserActive) {
+      if (this.payloadDeviceKey !== this.deviceKey) {
+        sig = 'empty-previous-device-filters';
+        card = () => stateCard({
+          status: 'empty',
+          title: 'No rows from the previous read match the new filters',
+          message: 'The device has not returned a list for these filters yet.',
+        });
+      } else if (listed && this.browserActive) {
         sig = `empty-browser|${listed}|${this.deviceSentence()}|${this.q.toQueryString(this.plan.browser)}`;
         card = () => stateCard({
           status: 'empty',
