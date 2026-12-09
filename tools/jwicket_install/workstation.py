@@ -2177,6 +2177,7 @@ class Executor:
                 "stages": [{"name": s.name, "lines": list(plan.stage_lines(s, uplan.layout))} for s in uplan.stages],
                 "files": [f.path for s in uplan.stages for f in s.files_after_confirm] + [f.path for f in uplan.files],
                 "kept": [k.key for k in uplan.kept],
+                "warnings": list(uplan.warnings),
                 "refusals": [r.code for r in uplan.refusals],
                 "blocked": uplan.blocked,
                 "state_dir_left": uplan.state_dir_left,

@@ -466,6 +466,7 @@ class StateDirTests(Base):
         self.assertEqual(executor.uninstall(), plan.EXIT_OK, console.text())
         self.assertIn(plan.STATE_DIR, self.device.files)
         self.assertEqual(self.device.plain_files(), self.original_files)
+        self.assertIn(plan.EXTENSION_BASELINE_UNVERIFIED, console.text())
         self.assertIn(plan.STATE_DIR_LEFT, console.text())
         self.assertNotIn("delete-directory", self.device.names())
 

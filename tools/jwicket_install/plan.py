@@ -55,7 +55,7 @@ use ``directory_fallback(user)``), ``STATE_DIR_ROOT_STEP`` (the verified root co
 ``state_dir_root_step(user)``), ``STATE_DIR_LEFT``, ``STATE_DIR_ROOT_REMOVE``, ``LAB_HARDWARE_WARNING``,
 ``LAB_HARDWARE_PROMPT`` and ``LAB_HARDWARE_ANSWER`` (``lab_hardware_matches(typed)``), ``MANAGED_WARNING``,
 ``COMMIT_SCRIPTS_WARNING``, ``VERIEXEC_WARNING``, ``NOT_EVIDENCE``, ``PLAIN_HTTP_WARNING``,
-``GROUP_LAYOUT_WARNING``, ``OFFLINE_STAMP``, ``KEEP_SESSION_OPEN``, ``NOT_REMOVED_BY_TOOL``,
+``GROUP_LAYOUT_WARNING``, ``OFFLINE_STAMP``, ``KEEP_SESSION_OPEN``, ``EXTENSION_BASELINE_UNVERIFIED``, ``NOT_REMOVED_BY_TOOL``,
 ``NETCONF_NOT_CHECKED``, ``TUNNEL_WITHDRAWN``; ``WARNINGS`` maps each warning id (the constant's name) to
 its text; ``warning_text(id, user)``. ``REFUSALS`` maps each refusal code to ``(message, override flag or
 None)``.
@@ -492,6 +492,12 @@ TUNNEL_WITHDRAWN = (
     "uses an SSH channel. Install again with --access tls to reach it over HTTPS"
 )
 
+EXTENSION_BASELINE_UNVERIFIED = (
+    "Direct uninstall does not delete the shared 'system extensions' hierarchy. Junos can leave "
+    "empty containers there. The filtered configuration read cannot establish ownership of the "
+    "parent. To verify exact restoration, compare against the saved pre-install configuration."
+)
+
 NOT_REMOVED_BY_TOOL = (
     "Not removed by this tool: lab accounts or login classes created by hand ('system login'), "
     "'system services ssh allow-tcp-forwarding' or 'tcp-forwarding', whichever you added (deploy-lab step 7), "
@@ -556,6 +562,7 @@ WARNINGS: Mapping[str, str] = {
     "OFFLINE_STAMP": OFFLINE_STAMP,
     "KEEP_SESSION_OPEN": KEEP_SESSION_OPEN,
     "NOT_REMOVED_BY_TOOL": NOT_REMOVED_BY_TOOL,
+    "EXTENSION_BASELINE_UNVERIFIED": EXTENSION_BASELINE_UNVERIFIED,
 }
 
 USER_MARKER = "<user>"
@@ -4572,6 +4579,13 @@ def build_uninstall_plan(
         unknown_leaves.append(f"{other}: a jwicket stanza this tool does not know (kept)")
 
     warnings = ["DEVICE_STATUS"]
+    if layout is Layout.DIRECT:
+        # Junos may retain unkeyed containers after the last file stanza is removed. Neither a
+        # filtered empty parent nor ownership of file stanzas proves ownership of those containers.
+        visible = view.under("system extensions")
+        empty_containers = {(" ".join(_EXT[:depth]), "") for depth in range(2, len(_EXT))}
+        if any(st.path[: len(_EXT)] == _EXT for st in remove) or (visible and visible <= empty_containers):
+            warnings.append("EXTENSION_BASELINE_UNVERIFIED")
     netconf_removal: Optional[Statement] = None
     for key in SHARED_KEYS:
         statement = make_statement(key, "uninstall")

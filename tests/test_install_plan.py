@@ -644,6 +644,47 @@ class OwnershipTests(unittest.TestCase):
         self.assertNotIn(plan.JET_DIR + "/nc_grpc_app", deletes)
         self.assertIn(f"delete {EXT} jwicket.py", plan.stage_lines(stage, D))
 
+    def test_direct_uninstall_cannot_claim_parent_ownership(self) -> None:
+        facts, prior = s.prepared("running-install")
+        evidence = s.evidence_of("running-install", prior)
+        # Even agreement on the J-Wicket leaves is not evidence that the parent was absent.
+        uplan = plan.build_uninstall_plan(evidence, facts, prior, method=plan.Method.WORKSTATION)
+        self.assertFalse(uplan.blocked)
+        self.assertIn("EXTENSION_BASELINE_UNVERIFIED", uplan.warnings)
+        extension_removals = {
+            line
+            for stage in uplan.stages
+            for line in plan.stage_lines(stage, D)
+            if line.startswith("delete system extensions")
+        }
+        self.assertEqual(extension_removals, {f"delete {EXT} {name}" for name in plan.JWICKET_JET_FILES})
+
+    def test_existing_empty_extension_parent_is_left_untouched(self) -> None:
+        facts, prior = s.prepared("half-finished")
+        for suffix in ("", " extension-service", " extension-service application"):
+            with self.subTest(suffix=suffix):
+                path = "system extensions" + suffix
+                model = plan.StatementSet.of({*prior.direct.pairs, (path, "")})
+                state = dataclasses.replace(prior, direct=model, effective=model)
+                uplan = plan.build_uninstall_plan(
+                    plan.OwnershipEvidence.none(), facts, state, method=plan.Method.WORKSTATION
+                )
+                self.assertIn("EXTENSION_BASELINE_UNVERIFIED", uplan.warnings)
+                self.assertEqual(uplan.stages, ())
+                self.assertTrue(s.simulate_uninstall(uplan, state).has(path))
+
+    def test_third_party_extension_configuration_is_left_untouched(self) -> None:
+        facts, prior = s.prepared("running-install")
+        other = (f"{EXT} other.py username", s.USER)
+        visible = (f"{EXT} other.py", "")
+        model = plan.StatementSet.of({*prior.direct.pairs, visible, other})
+        state = dataclasses.replace(prior, direct=model, effective=model)
+        uplan = plan.build_uninstall_plan(
+            s.evidence_of("running-install", prior), facts, state, method=plan.Method.WORKSTATION
+        )
+        self.assertIn("EXTENSION_BASELINE_UNVERIFIED", uplan.warnings)
+        self.assertTrue({visible, other} <= s.simulate_uninstall(uplan, state).pairs)
+
     def test_unknown_file_keeps_the_directory(self) -> None:
         facts, prior = s.prepared("running-install")
         extra = plan.FileInfo(plan.STATE_DIR + "/notes.txt", "labadmin", 0o600, 10)
