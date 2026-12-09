@@ -12,13 +12,22 @@ This is partial Q-REL-01 evidence: one platform, one release, standalone, one SP
 qualified, so nothing here meets AC-001-22 or AC-004-21; SOURCE.md lists the acceptance criteria these
 replies exercise and those with no recording. Where a replay goes beyond what was recorded, it says so:
 
-* The replies were recorded on 25 November and 8 December 2026. Serving them in one session assumes the
-  configuration did not change in between (unknown).
+* The replies were recorded on 25 November and 8 December 2026, and the configuration was committed
+  again in between: the 25 November configuration replies carry a commit of 24 November, the allowed
+  8 December ones a commit of 7 December (device time). The security and system parts the inventory
+  reads are the same in both apart from ``system time-zone`` (verified by comparing the two full
+  inventory replies). The log configuration was recorded on 25 November only, so serving it with the
+  8 December ``get-log`` and report replies assumes that commit left ``system syslog`` and
+  ``security log`` as they were (unknown).
 * Since 8 December ``INVENTORY_FILTER`` asks only for the peer fields of ``chassis high-availability``;
-  both inventory replies answered earlier filters that asked for the whole of it (verified from the
-  history of jwicket/junos/session.py), and the 25 November reply a filter without ``system time-zone``
-  (SOURCE.md). Neither reply has a ``chassis`` part, so that today's filter gets the same reply is
-  inferred. The 25 November reply's clock panel says nothing about the device and is not checked.
+  both allowed inventory replies answered earlier filters that asked for the whole of it (verified from
+  the history of jwicket/junos/session.py), and the 25 November reply a filter without
+  ``system time-zone`` (SOURCE.md). Neither reply has a ``chassis`` part, so that today's filter gets
+  the same reply is inferred. The 25 November reply's clock panel says nothing about the device and is
+  not checked. The ``read-only`` class's refusal of the full filter (``get-configuration-inventory-denied``)
+  was also recorded against the earlier filter, about 14 hours before the change (verified from the
+  capture's time and the commit's); ``chassis`` is among the twelve elements it refuses. That today's
+  narrower ``chassis`` request is refused the same way is inferred.
 * SOURCE.md records that the ``read-only`` class's software and cluster status reads were answered as the
   super-user class's were, so the super-user's files stand in for them. That class's session list was
   not recorded, so it is not replayed.
@@ -26,6 +35,10 @@ replies exercise and those with no recording. Where a replay goes beyond what wa
   several as ``RpcError`` (``RecordedDenialThroughPyEZTests``). ``pyez_error`` builds the same exception
   name and text without PyEZ, and ``PyezErrorStandInTests`` compares the two where PyEZ is installed.
   The standalone cluster reply's ``<xnm:error>`` is returned, not raised, as PyEZ returns it.
+* PyEZ also strips the namespaces from a reply and returns lxml elements. ``pyez_reply`` returns
+  ElementTree elements that keep them, as test_recorded.py does. J-Wicket's readers match elements and
+  attributes by local name only (jwicket/junos/xmlutil.py), so the difference does not change what
+  they read.
 """
 
 from __future__ import annotations
@@ -159,8 +172,9 @@ def pyez_error(name: str) -> Exception:
 
 
 def pyez_reply(name: str) -> Any:
-    """A recorded reply as PyEZ hands it to J-Wicket: the element inside <rpc-reply>, or the exception
-    PyEZ raises when the reply holds <rpc-error> elements."""
+    """A recorded reply in place of what PyEZ hands J-Wicket: the element inside <rpc-reply>, or the
+    exception PyEZ raises when the reply holds <rpc-error> elements. Unlike PyEZ, it keeps the reply's
+    namespaces and returns ElementTree, not lxml, elements; J-Wicket's readers ignore namespaces."""
     root = ElementTree.parse(REC / f"{name}.xml").getroot()
     if any(local(k.tag) == "rpc-error" for k in root):
         raise pyez_error(name)
@@ -278,7 +292,8 @@ class RecordedInventoryTests(unittest.TestCase):
                     self.assertEqual((zone["inactive"], zone["inactive_parts"]), (False, []))
 
     def test_nothing_dropped_silently(self) -> None:
-        """AC-001-06: no unmodelled setting, so the one scope warning is the pre-ID policy's presence."""
+        """AC-001-06: no unmodelled setting, and one scope warning, with a pre-ID default policy present.
+        The warning is counted, not read: test_inventory.py checks its text."""
         for name, root in self.roots():
             with self.subTest(name=name):
                 for row in root["policies"]["rows"]:
@@ -293,7 +308,7 @@ class RecordedInventoryTests(unittest.TestCase):
                 self.assertEqual((root["address_books"]["rows"], root["applications"]["rows"]), ([], []))
                 self.assertEqual((root["security_present"], root["applications_present"]), (True, False))
                 self.assertEqual(len(root["warnings"]), 1)
-                self.assertIn("pre-ID default policy", root["warnings"][0])
+                self.assertIs(root["policies"]["pre_id_default_policy"], True)
 
 
 class ReplayCase(unittest.TestCase):

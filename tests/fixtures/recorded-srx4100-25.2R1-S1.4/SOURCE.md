@@ -132,8 +132,9 @@ What these replies showed:
 daemon runs, not only the parsers: `build_inventory`, `api.read_snapshot`, and `/api/inventory`,
 `/api/export`, `/api/sessions`, `/api/logs/sources` and `/api/logs` on a real server, with the daemon's
 `PyEzUserSession` over a stand-in for PyEZ's `Device` that answers each request with the reply recorded
-for it. Its docstring lists where the replay goes beyond what was recorded (replies from two dates in one
-session, and filters that have changed since the recording).
+for it. Its docstring lists where the replay goes beyond what was recorded (replies from two dates, with a
+commit in between, in one session, and filters that have changed since the recording, for the allowed
+and the refused inventory reads).
 
 The platform is **not qualified** (Q-REL-01): one platform, one release, standalone, one SPU. The tables
 below say which parts of each criterion run on recorded data; they mark no criterion met, and AC-001-22
@@ -158,7 +159,7 @@ Spec 001 (AC-001-22 asks for AC-001-01 to -19):
 | AC-001-14 | Device identity from a single-node reply; the standalone cluster reply; no MNHA peer visible, so the HA mode stays unknown | A cluster in either layout; MNHA configured or deactivated |
 | AC-001-15 | One active outbound-SSH client, without its secret | A deactivated client |
 | AC-001-16 | The CSV export of the recorded rules, and its file name from the recorded host name | Formula neutralising (no recorded value starts with a formula character) |
-| AC-001-17 to -19 | Not questions about a reply (read throttle, lost session, allowlist); every RPC replayed here passes the allowlist check | Not applicable |
+| AC-001-17 to -19 | Not questions about a reply (read throttle, lost session, allowlist); every operational RPC replayed here goes through `PyEzUserSession.rpc` and its allowlist check, and the configuration reads use the fixed filters instead | Not applicable |
 
 Spec 004 (AC-004-21 asks for AC-004-01 to -14, including a cluster and a multi-SPU platform):
 
@@ -169,7 +170,7 @@ Spec 004 (AC-004-21 asks for AC-004-01 to -14, including a cluster and a multi-S
 | AC-004-03 | None | A filtered read with the table-wide gauge |
 | AC-004-04 | 25 rows with both wings, the policy name and index split, source NAT on some rows, unique ids, no location on one SPU | A cluster, several SPUs, truncation |
 | AC-004-05 | Sign-in required, the root scope only, and the 1.5 s floor with `Retry-After` | The busy 429 |
-| AC-004-06 | The log configuration refused to the `read-only` class: the sources and every log source denied, with no lines and no log read sent | A denied session summary or list (that class reads both); `get-log`, buffer or report denied after the sources succeed for the same class |
+| AC-004-06 | The log configuration refused to the `read-only` class: the sources and every log source denied, with no lines and no log read sent | A denied session summary or list (that class was answered the summary; its session list was not requested); `get-log`, buffer or report denied after the sources succeed for the same class |
 | AC-004-07 | Three configured files, the structured-data flag, stream mode with its host | Path-like names, deactivated files, `messages` assumed, RADIUS and local stream files, deactivated mode, `security log disable` |
 | AC-004-08 | None | The documented default mode (this device sets the mode) |
 | AC-004-09 | No report source without `security log report`; no buffer source in stream mode | A configuration with `security log report` (the populated report replies were read after it was set, but the log configuration was not recorded again) |
