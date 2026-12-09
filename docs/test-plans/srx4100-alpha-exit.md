@@ -176,14 +176,25 @@ the released dev6 wheel. It has no receipt for this install, so it keeps the sha
    entry may have rotated out ([Spec 006, 7.9](../specs/006-installation.md#79-uninstall-inverse-and-ownership),
    **inferred**). Then record that, and the owner names another reference (a configuration saved before
    2026-11-24, if one exists) or accepts a review against J-Wicket's own lines only: `system scripts
-   language python3`, the empty `system extensions extension-service application`, and any lab filter
-   on port 9443.
-2. The owner reviews every difference. Each one goes in 0b or stays, with a reason. These stay, because
-   steps 3 and 5 need them: the account `jwicket` and its keys, the empty `/var/db/jwicket` (root made
-   it; [install guide](../install.md#the-state-directory-once-as-root)), the restricted operator and any
-   other lab sign-in accounts and their class, and `system services netconf ssh`, which M1 needs to
-   reach the device.
-3. In one CLI session as `jwicket`, with only the deletions the review kept (the example has both):
+   language python3`, the empty `system extensions extension-service application`, any lab filter on
+   port 9443, and the lab sign-in accounts and class made for J-Wicket's tests.
+2. The owner reviews every difference. Each one goes in 0b or stays, with a reason. Only these stay
+   without that review, because steps 3 and 5 use them: the account `jwicket` and its keys, the empty
+   `/var/db/jwicket` (root made it; [install guide](../install.md#the-state-directory-once-as-root)),
+   `system services netconf ssh`, which M1 needs to reach the device, and the one restricted operator
+   that step 5 signs in with.
+3. Every other lab sign-in account, and its class, is a difference like the rest. After the
+   [QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md) (A4) the lab sign-in accounts were
+   `ACCOUNT_RO`, `ACCOUNT_ROOT`, `ACCOUNT_RW`, `ACCOUNT_RW2`, `ACCOUNT_RO2` (read-only) and
+   `ACCOUNT_ROOT2` (super-user), with the class `CLASS_RW`, and the `root` account of the
+   [sign-in matrix](../evidence/2026-12-07-srx4100-signin-matrix/README.md) is a super-user account with
+   a password. The owner removes each account but step 5's operator in 0b, or
+   keeps it with its own reason, and each one kept goes in the record's `Baseline differences kept`
+   row. The sign-in matrix's three passwords are still in a plain-text env file on the lab server
+   ([sign-in matrix, clean-up](../evidence/2026-12-07-srx4100-signin-matrix/README.md#clean-up)): the
+   owner deletes the file or rotates those passwords, before the run or with this step.
+4. In one CLI session as `jwicket`, with only the deletions the review kept (the example has the two
+   J-Wicket lines, then one line for each account or class the review removes):
 
    ```
    configure exclusive
@@ -191,14 +202,17 @@ the released dev6 wheel. It has no receipt for this install, so it keeps the sha
    (stop if a commit is pending)
    delete system scripts language python3
    delete system extensions extension-service application
+   delete system login user <account>
+   delete system login class <class>
    show | compare | no-more
    commit confirmed 5 comment "Alpha Exit step 0: remove J-Wicket residue"
    ```
 
-   Check with `run show configuration system scripts | display set | no-more` and `run show
-   configuration system extensions | display set | no-more`, then `commit comment "Alpha Exit step 0:
-   remove J-Wicket residue confirmed"` and `exit`. The first `delete` ran on this device in the QA sweep;
-   the second has not run here.
+   A class is deleted only when no account that stays names it. Check with `run show configuration
+   system scripts | display set | no-more`, `run show configuration system extensions | display set |
+   no-more` and `run show configuration system login | display set | match class | no-more`, then
+   `commit comment "Alpha Exit step 0: remove J-Wicket residue confirmed"` and `exit`. The first
+   `delete` ran on this device in the QA sweep; the others have not run here.
 
    When the review keeps every difference, there is nothing to delete: 0b makes no commit, the record
    says so, and only the last **Pass** item below applies.
