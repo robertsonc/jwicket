@@ -87,16 +87,51 @@ export const view = {
 
 // ---- helpers -------------------------------------------------------------------------------------
 
-/** Client elapsed time only: the session endpoint does not stream progress. */
-export function sessionReadProgress(elapsedMs, hasResults, previousFilters) {
+/**
+ * The read-progress line for a read in flight: { text, elapsed, announce }, or null for nothing.
+ * Client elapsed time only: the session endpoint does not stream progress.
+ *   hasResults       the last read listed sessions (status ok)
+ *   previousFilters  the last read was for other device filters than this one
+ *   hasPayload       any read answered yet (a refused or count-unknown answer included)
+ * `announce` marks the reads a screen reader is told about (readProgressAnnouncement): the first
+ * read, and a read for new device filters, once it has taken a second. A quick read needs no
+ * announcement, and by then the status region has been in the page before its text arrives.
+ */
+export function sessionReadProgress(elapsedMs, hasResults, previousFilters, hasPayload = hasResults) {
   const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
-  // Don't flash a status line for quick background refreshes.
-  if (hasResults && !previousFilters && seconds === 0) return null;
   const elapsed = seconds > 0 ? `${seconds}s elapsed` : '';
-  const text = !hasResults ? 'Reading sessions from Junos…'
-    : previousFilters ? 'Refreshing… using the last read from the previous device filters.'
-      : 'Refreshing… showing the last successful read.';
-  return { text, elapsed };
+  if (!hasPayload) return { text: 'Reading sessions from Junos…', elapsed, announce: seconds > 0 };
+  if (previousFilters) {
+    return { text: 'Refreshing… using the last read from the previous device filters.', elapsed, announce: seconds > 0 };
+  }
+  // A routine refresh: no line for a quick one, and never announced.
+  if (seconds === 0) return null;
+  // The last answer was not a list (refused over the listing cap, count unknown): it is not the first read.
+  const text = hasResults ? 'Refreshing… showing the last successful read.' : 'Refreshing…';
+  return { text, elapsed, announce: false };
+}
+
+/**
+ * Where the read-progress text goes, so that a screen reader hears it once per read of a set of
+ * device filters, not on every poll: `status` is the text for the role=status region, `quiet` the
+ * text for the aria-live=off span next to it (only one of them is set; they show as one label).
+ *   progress   what sessionReadProgress() returned, or null
+ *   key        the device filters of the read in flight
+ *   announced  this read already holds the announcement
+ *   said       what was announced last (`${key}|${text}`), kept across reads
+ * Returns { status, quiet, announced, said }: the new `announced` for this read, and the new `said`.
+ * A retry of the same read, a routine refresh and every later render say nothing new.
+ */
+export function readProgressAnnouncement(progress, key, announced, said) {
+  if (!progress) return { status: '', quiet: '', announced: false, said };
+  const id = `${key}|${progress.text}`;
+  const live = id === said ? announced : progress.announce;
+  return {
+    status: live ? progress.text : '',
+    quiet: live ? '' : progress.text,
+    announced: live,
+    said: live ? id : said,
+  };
 }
 
 function prefGet(key) {
@@ -614,6 +649,7 @@ class SessionsView {
     // poll state
     this.payload = null;
     this.payloadDeviceKey = null;
+    this.readSaid = null; // the last read progress announced (readProgressAnnouncement)
     this.readAt = 0;
     this.lastOkAt = 0;
     this.failure = null;
@@ -794,10 +830,19 @@ class SessionsView {
 
     // head: title, read-as line, live controls
     this.sub = h('p', { class: 'view-sub' }, 'Reading the session table…');
-    this.readProgressLabel = h('span', { role: 'status' });
-    // Announce the status once, not every elapsed second.
-    this.readProgressTime = h('span', { class: 'num', role: 'timer', 'aria-live': 'off' });
-    this.readProgress = h('p', { class: 'sx-read-progress', hidden: true }, this.readProgressLabel, this.readProgressTime);
+    // While a read runs: what it reads and for how long, on a line that keeps its height when empty
+    // (sessions.css), so a refresh does not move the strip and the table. The status region is
+    // always in the page and gets the text once per read of a set of device filters; routine
+    // refreshes, retries and the elapsed seconds are not live (readProgressAnnouncement).
+    this.readProgressSay = h('span', { role: 'status' });
+    this.readProgressQuiet = h('span', { 'aria-live': 'off' });
+    this.readProgressTime = h('span', { class: 'num sx-rp-time', role: 'timer', 'aria-live': 'off' });
+    this.readProgress = h(
+      'p',
+      { class: 'sx-read-progress' },
+      h('span', { class: 'sx-rp-label' }, this.readProgressSay, this.readProgressQuiet),
+      this.readProgressTime,
+    );
     this.livePill = h('button', { class: 'live-pill', type: 'button', on: { click: () => this.togglePause() } });
     this.intervalSeg = h('div', { class: 'seg sx-every', role: 'group', 'aria-label': 'Poll interval' });
     this.refreshBtn = h('button', { class: 'btn', type: 'button', title: 'Read the session table now (r)', on: { click: () => this.poll(true) } }, icon('refresh'), h('span', { class: 'sx-hide-sm' }, 'Refresh'));
@@ -2083,14 +2128,20 @@ class SessionsView {
 
   renderReadProgress() {
     const pending = this.inflight;
-    const hasResults = this.payload?.sessions?.status === 'ok';
-    const progress = pending && sessionReadProgress(
-      performance.now() - pending.startedAt, hasResults, this.payloadDeviceKey !== pending.key,
-    );
-    this.readProgress.hidden = !progress;
-    const label = progress ? progress.text : '';
+    const table = this.payload && this.payload.sessions;
+    const hasResults = Boolean(table) && table.status === 'ok';
+    // As renderGridState sees it: a payload still loading shows the skeleton, as before any read.
+    const hasPayload = Boolean(this.payload) && !(table && table.status === 'loading');
+    const progress = pending ? sessionReadProgress(
+      performance.now() - pending.startedAt, hasResults, this.payloadDeviceKey !== pending.key, hasPayload,
+    ) : null;
+    const say = readProgressAnnouncement(progress, pending ? pending.key : null, Boolean(pending && pending.announced), this.readSaid);
+    if (pending) pending.announced = say.announced;
+    this.readSaid = say.said;
     const time = progress ? progress.elapsed : '';
-    if (this.readProgressLabel.textContent !== label) this.readProgressLabel.textContent = label;
+    // The line stays in the layout; empty spans leave it blank at its reserved height.
+    if (this.readProgressSay.textContent !== say.status) this.readProgressSay.textContent = say.status;
+    if (this.readProgressQuiet.textContent !== say.quiet) this.readProgressQuiet.textContent = say.quiet;
     if (this.readProgressTime.textContent !== time) this.readProgressTime.textContent = time;
   }
 

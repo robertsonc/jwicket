@@ -380,19 +380,30 @@
   --state-soft: var(--reject-soft);
 }
 
+/* While a read runs: what it reads and how long it has taken. The line keeps its height when it is
+ * empty and never wraps, so a refresh does not push the strip and the table down and back. */
 .sx-read-progress {
   display: flex;
   flex: none;
-  flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 10px;
+  min-width: 0;
+  min-height: 18px;
   margin: 0;
   color: var(--muted);
   font-size: 12.5px;
-  overflow-wrap: anywhere;
+  line-height: 18px;
+  white-space: nowrap;
 }
 
-.sx-read-progress[hidden] {
-  display: none;
+/* the status region and the quiet span read as one label; on a narrow screen it is cut, not wrapped */
+.sx-rp-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sx-rp-time {
+  flex: none;
 }
 
 /* before the first read, while another read of this session holds the device turn (429) */
@@ -1527,7 +1538,9 @@
 }
 
 /* Nothing on this view can be read (denied, unsupported, outside the root system): only the
- * explanation and its way out remain. */
+ * explanation and its way out remain. No read runs on its own, so no line is kept for its progress. */
+.sx-solo-hard .sx-read-progress,
+.sx-offscope .sx-read-progress,
 .sx-solo-hard .sx-strip,
 .sx-solo-hard .sx-qb,
 .sx-solo-hard .sx-every,

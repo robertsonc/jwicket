@@ -1,20 +1,119 @@
+// Tests for the Sessions view's read-progress line (src/jwicket/static/js/views/sessions.js): what it
+// says during a read, which reads a screen reader is told about, and that the stylesheet keeps the
+// line's height so a refresh does not move the table. Run: node --test tests/js/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sessionReadProgress } from '../../src/jwicket/static/js/views/sessions.js';
+import { readFileSync } from 'node:fs';
+import { readProgressAnnouncement, sessionReadProgress } from '../../src/jwicket/static/js/views/sessions.js';
+
+const FIRST = 'Reading sessions from Junos…';
+const PREVIOUS = 'Refreshing… using the last read from the previous device filters.';
+const ROUTINE = 'Refreshing… showing the last successful read.';
 
 test('session read progress shows initial status immediately and uses elapsed, not predicted, time', () => {
-  assert.deepEqual(sessionReadProgress(0, false, true), { text: 'Reading sessions from Junos…', elapsed: '' });
-  assert.deepEqual(sessionReadProgress(26_348, false, false), {
-    text: 'Reading sessions from Junos…', elapsed: '26s elapsed',
-  });
+  assert.deepEqual(sessionReadProgress(0, false, true), { text: FIRST, elapsed: '', announce: false });
+  assert.deepEqual(sessionReadProgress(26_348, false, false), { text: FIRST, elapsed: '26s elapsed', announce: true });
+  assert.deepEqual(sessionReadProgress(-5, false, true), { text: FIRST, elapsed: '', announce: false });
 });
 
 test('session refresh suppresses quick flashes and identifies results for previous device filters', () => {
   assert.equal(sessionReadProgress(999, true, false), null);
-  assert.deepEqual(sessionReadProgress(1_000, true, false), {
-    text: 'Refreshing… showing the last successful read.', elapsed: '1s elapsed',
-  });
-  assert.deepEqual(sessionReadProgress(2_490, true, true), {
-    text: 'Refreshing… using the last read from the previous device filters.', elapsed: '2s elapsed',
-  });
+  assert.deepEqual(sessionReadProgress(1_000, true, false), { text: ROUTINE, elapsed: '1s elapsed', announce: false });
+  assert.deepEqual(sessionReadProgress(0, true, true), { text: PREVIOUS, elapsed: '', announce: false });
+  assert.deepEqual(sessionReadProgress(2_490, true, true), { text: PREVIOUS, elapsed: '2s elapsed', announce: true });
+});
+
+test('a refresh after an answer that was not a list does not say it is the first read', () => {
+  // Refused over the listing cap, or count unknown: a payload exists, but not status ok.
+  assert.equal(sessionReadProgress(999, false, false, true), null);
+  assert.deepEqual(sessionReadProgress(30_200, false, false, true), { text: 'Refreshing…', elapsed: '30s elapsed', announce: false });
+  assert.deepEqual(sessionReadProgress(0, false, true, true), { text: PREVIOUS, elapsed: '', announce: false });
+  assert.deepEqual(sessionReadProgress(1_000, false, true, true), { text: PREVIOUS, elapsed: '1s elapsed', announce: true });
+});
+
+/** Renders one read, second by second, the way renderReadProgress() does; returns what each tick put where. */
+function renderRead(state, key, ticksMs, hasResults, previousFilters, hasPayload) {
+  const read = { key, announced: false };
+  const out = [];
+  for (const ms of ticksMs) {
+    const p = sessionReadProgress(ms, hasResults, previousFilters, hasPayload);
+    const say = readProgressAnnouncement(p, read.key, read.announced, state.said);
+    read.announced = say.announced;
+    state.said = say.said;
+    out.push([say.status, say.quiet]);
+  }
+  const end = readProgressAnnouncement(null, null, false, state.said);
+  state.said = end.said;
+  out.push([end.status, end.quiet]);
+  return out;
+}
+
+test('the first read is announced once, after a second, and its retries are not', () => {
+  const state = { said: null };
+  // At 0 s the text is shown but not live; from 1 s it is in the status region, and stays there
+  // (unchanged, so not spoken again) until the read ends.
+  assert.deepEqual(renderRead(state, '{}', [0, 1_000, 2_000, 26_000], false, true, false), [
+    ['', FIRST], [FIRST, ''], [FIRST, ''], [FIRST, ''], ['', ''],
+  ]);
+  // The read failed; J-Wicket retries every 15 s: the same status is shown, never live again.
+  assert.deepEqual(renderRead(state, '{}', [0, 1_000, 5_000], false, true, false), [
+    ['', FIRST], ['', FIRST], ['', FIRST], ['', ''],
+  ]);
+});
+
+test('routine refreshes are never live, however long they take', () => {
+  const state = { said: '{}|Reading sessions from Junos…' };
+  for (let poll = 0; poll < 3; poll += 1) {
+    assert.deepEqual(renderRead(state, '{}', [0, 1_000, 26_000], true, false, true), [
+      ['', ''], ['', ROUTINE], ['', ROUTINE], ['', ''],
+    ]);
+  }
+  assert.deepEqual(renderRead(state, '{}', [31_000], false, false, true), [['', 'Refreshing…'], ['', '']]);
+  assert.equal(state.said, '{}|Reading sessions from Junos…');
+});
+
+test('a read for new device filters is announced once per filter set', () => {
+  const state = { said: '{}|Reading sessions from Junos…' };
+  const k1 = '{"dport":"443"}';
+  const k2 = '{"dport":"22"}';
+  assert.deepEqual(renderRead(state, k1, [0, 1_500], true, true, true), [['', PREVIOUS], [PREVIOUS, ''], ['', '']]);
+  // A retry for the same filters (the read failed): not live.
+  assert.deepEqual(renderRead(state, k1, [1_500], true, true, true), [['', PREVIOUS], ['', '']]);
+  // Other filters: live again; then back to the first filters: live again.
+  assert.deepEqual(renderRead(state, k2, [1_000], true, true, true), [[PREVIOUS, ''], ['', '']]);
+  assert.deepEqual(renderRead(state, k1, [1_000], true, true, true), [[PREVIOUS, ''], ['', '']]);
+  // A quick read for new filters says nothing and does not use up the announcement: when it failed,
+  // its slow retry is announced.
+  const k3 = '{"proto":"udp"}';
+  assert.deepEqual(renderRead(state, k3, [0], true, true, true), [['', PREVIOUS], ['', '']]);
+  assert.deepEqual(renderRead(state, k3, [0, 1_000], true, true, true), [['', PREVIOUS], [PREVIOUS, ''], ['', '']]);
+});
+
+test('a read superseded by a refresh of the same filters keeps the announcement it already made', () => {
+  const state = { said: null };
+  const first = { key: '{}', announced: false };
+  let say = readProgressAnnouncement(sessionReadProgress(3_000, false, true, false), first.key, first.announced, state.said);
+  assert.equal(say.status, FIRST);
+  state.said = say.said;
+  // The operator presses Refresh: a new read of the same filters, not announced again.
+  say = readProgressAnnouncement(sessionReadProgress(1_000, false, true, false), '{}', false, state.said);
+  assert.deepEqual(say, { status: '', quiet: FIRST, announced: false, said: '{}|Reading sessions from Junos…' });
+});
+
+test('the read-progress line keeps its height and never wraps (no layout shift on refresh)', () => {
+  const css = readFileSync(new URL('../../src/jwicket/static/css/sessions.css', import.meta.url), 'utf8');
+  const rule = (sel) => {
+    const m = css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.[\]]/g, '\\$&')} \\{([^}]*)\\}`));
+    assert.ok(m, `${sel} has a rule`);
+    return Object.fromEntries(m[1].split(';').map((d) => d.split(':').map((s) => s.trim())).filter((d) => d[0]));
+  };
+  const line = rule('.sx-read-progress');
+  assert.equal(line['min-height'], line['line-height'], 'an empty line is as tall as one with text');
+  assert.equal(line['white-space'], 'nowrap');
+  assert.equal(line['flex-wrap'], undefined);
+  assert.equal(rule('.sx-rp-label')['text-overflow'], 'ellipsis');
+  // The line is emptied, never hidden: a hidden line would give its height back on every read.
+  assert.ok(!/\.sx-read-progress\[hidden\]/.test(css));
+  const js = readFileSync(new URL('../../src/jwicket/static/js/views/sessions.js', import.meta.url), 'utf8');
+  assert.ok(!/readProgress\.hidden\b/.test(js));
 });
