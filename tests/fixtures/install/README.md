@@ -40,7 +40,7 @@ File names in a fixture directory (`tests/install_support.py` reads them):
 | `commit-information.xml` | `get-commit-information` |
 | `file-list-var-db*.xml` | `file-list detail` of `/var/db/scripts/jet`, `/var/db/scripts/op`, `/var/db`, `/var/db/jwicket` |
 | `sha256-<name>.xml` | `get-sha256-checksum-information` of a J-Wicket file, `jwicket.ini` or `tls.crt` (`6a...`; never `tls.key`) |
-| `rollback-delta-<n>.txt` | the committed delta of history entry `n` in patch form, `+` meaning added by entry `n`: `get-rollback-information` with `rollback` n+1 (the base) and `compare` n (Juniper's NETCONF guide, "Compare Two Previous (Rollback) Configurations", **verified**); the reply shape is Q-INST-01's |
+| `rollback-delta-<n>.txt` | forward committed delta of history entry `n` in patch form; `+` means added by that entry. On vSRX 24.4R2.21, NETCONF `get-rollback-information` returns it with `rollback=n`, `compare=n+1` |
 | `workstation-receipt.json`, `device-receipt.json` | receipts, schema 3 (installs with `--access tls` on `192.0.2.10:9443`, certificate SHA-256 `5b...`, its `tls.crt` file SHA-256 `6a...`, notAfter `2099-01-01T00:00:00Z` so that no test depends on today's date) |
 | `device-receipt-show.xml` | `file-show` of the device receipt |
 | `veriexec.txt` | the output of `sysctl security.mac.veriexec.state` |

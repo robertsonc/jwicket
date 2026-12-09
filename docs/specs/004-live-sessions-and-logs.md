@@ -168,13 +168,17 @@ signed-in operator, Spec 001's included, answers a request without a live web se
   absolute limit, and is lost when the daemon restarts. A sign-in that replaces the browser's own
   session, and a shutdown, leave none.
 - `GET /api/session` while signed out adds `ended: {reason, at}` when such a record exists.
-- Idle time counts from the last foreground request. A GET carrying `X-JWicket-Background: 1` is
-  answered as usual but does not reset the idle clock; any other value, and any POST, is
-  foreground. The header can only shorten a session, and only the sender's own
-  (`BackgroundRequestTests` in `test_http_server.py`; `test_auth.py`). The browser sends it on every
-  GET made without operator input since its last foreground request, so timed polls alone never
-  keep a session alive; when the operator was active but no foreground request went out within
-  60 s, it sends one `GET /api/session` to say so, at most once a minute
+- Idle time counts from the last foreground request that carries the session's CSRF token. A GET
+  carrying `X-JWicket-Background: 1` is answered as usual but does not reset the idle clock; any
+  other value, and any POST, is foreground. A request without the token never resets it
+  ([architecture, gap 8](../architecture.md#15-known-gaps-in-the-current-code)). The header can
+  only shorten a session, and only the sender's own (`BackgroundRequestTests` in
+  `test_http_server.py`; `test_auth.py`). The browser sends it on every GET made without operator
+  input since its last foreground request, so timed polls alone never keep a session alive; when
+  the operator was active but no foreground request went out within 60 s, it sends one
+  `GET /api/session` with the token to say so, at most once a minute. When the answer names
+  another token (another tab of the browser signed in since, so the server did not count it), the
+  browser takes it and sends the keep-alive once more
   ([`static/js/api.js`](../../src/jwicket/static/js/api.js)).
 
 ### 5.2 Sessions

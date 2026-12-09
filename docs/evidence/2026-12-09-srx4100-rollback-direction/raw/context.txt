@@ -1,0 +1,6 @@
+$ date -u (desk)  and  show system uptime | match "Current time" (device)
+desk 2026-12-09T16:38:38Z
+Current time: 2026-12-09 11:12:14 CST
+$ show version | match "Junos:|Model"
+Model: srx4100
+Junos: 25.2R1-S1.4
