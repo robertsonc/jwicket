@@ -384,8 +384,9 @@ The ledger's `qualified` status needs "a qualified platform". **Proposed** defin
   for example "vSRX, 24.4". The evidence names the exact model and build (for example
   24.4R2-S3.5).
 - A cell is **qualified** when the lab owner has certified passing results on it for Q-RT-01,
-  Q-RT-02, Q-RT-03, Q-NET-03, Q-AUTH-01, Q-AUTH-03, Q-TLS-01 and Q-LOAD-01, plus Q-HW-01 for the
-  SRX300 class, and recorded replies (Q-REL-01) exist on it for every RPC in `ALLOWED_RPCS`.
+  Q-RT-02, Q-RT-03, Q-AUTH-01, Q-AUTH-03, Q-TLS-01 and Q-LOAD-01, plus Q-HW-01 for the
+  SRX300 class, and recorded replies (Q-REL-01) exist on it for every RPC in `ALLOWED_RPCS`. The
+  withdrawn SSH local forwarding test (D27) is a historical record, not a cell prerequisite.
 - A ledger row is **`qualified` on a cell** when its spec's acceptance tests pass against that
   cell's recorded replies, and its UI requirements were checked on a device of that cell.
 - No cell is qualified today.
@@ -469,7 +470,7 @@ refuses the tunnel (the lab SRX4100 runs of 2026-11-24 and 25 used it, with the 
 evidence record lists); since D27 (2026-12-08) only the TLS variant is used. It is not a hardware procedure, and it never binds a revenue interface or changes a
 security zone. So every run on
 hardware (any platform other than vSRX in a test's Platforms line: for example the "one hardware
-platform" runs of Q-RT-03, Q-AUTH-01 and Q-NET-03, Q-HW-01, and the hardware pairs of Q-HA-01) and
+platform" runs of Q-RT-03 and Q-AUTH-01, Q-HW-01, and the hardware pairs of Q-HA-01) and
 all of Q-NET-01, which binds to fxp0 and a revenue zone, need a hardware variant of the procedure. That
 variant is not written. The lab owner writes it and the security reviewer approves it (D12). Until
 then a hardware run happens only at the owner's direction, as the SRX4100 runs did, following
@@ -1805,7 +1806,7 @@ Three deliverables, in order. Each is read-only. None asks anyone to change a pr
 | # | Deliverable | Done when | Needs | Moves |
 | --- | --- | --- | --- | --- |
 | 1 | **UI v2 views** for Specs 001 and 004: Policies, Objects, Sessions and Logs | AC-001-21 and AC-004-20 met: the UI requirements checked in a browser against the development server with the `branch` and `cluster-lsys` fixtures, as `admin` and `auditor`, with no console errors or CSP violations; `make test` green, including the static-asset safety tests | Views built and committed, exercised by hand on the development server; AC-001-21 and AC-004-20 not signed off | The 38 Spec 001 and 004 rows held at `specified` move to `implemented` ([ledger summary, gap 4](parity/jweb-24.4.md#owner-decisions)) |
-| 2 | **Finish the first lab qualification cells**: the rest of the SRX4100 run and a disposable vSRX 24.4, through [deploy-lab.md](deploy-lab.md) | On the SRX4100 (25.2R1-S1.4, run on 24 and 25 November 2026, [evidence](evidence/2026-11-24-srx4100-lab/README.md)): Q-AUTH-01's daemon-account SSH-key case, and where Q-RT-02's standard error goes (needs a root shell; the idle reading was taken with dev6 on 7 December, [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md)). On the vSRX 24.4: evidence filed under `docs/evidence/` for Q-RT-01, Q-RT-02, Q-RT-03, Q-NET-03 and Q-AUTH-01, its recorded replies in `tests/fixtures/recorded-vsrx-<build>/` (Q-REL-01 asks for three releases and two platforms), and early Q-AUTH-03 observations | The lab owner's SRX4100 again; a lab vSRX (D2); `set system services netconf ssh` on each lab box | First certified G1 results; ADR 0002 tested on a second platform and release |
+| 2 | **Finish the first lab qualification cells**: the rest of the SRX4100 run and a disposable vSRX 24.4, through [deploy-lab.md](deploy-lab.md) | On the SRX4100 (25.2R1-S1.4, run on 24 and 25 November 2026, [evidence](evidence/2026-11-24-srx4100-lab/README.md)): Q-AUTH-01's daemon-account SSH-key case, and where Q-RT-02's standard error goes (needs a root shell; the idle reading was taken with dev6 on 7 December, [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md)). On the vSRX 24.4: evidence filed under `docs/evidence/` for Q-RT-01, Q-RT-02, Q-RT-03 and Q-AUTH-01, its recorded replies in `tests/fixtures/recorded-vsrx-<build>/` (Q-REL-01 asks for three releases and two platforms), and early Q-AUTH-03 observations | The lab owner's SRX4100 again; a lab vSRX (D2); `set system services netconf ssh` on each lab box | First certified G1 results; ADR 0002 tested on a second platform and release |
 | 3 | **TLS and the G1 security work** | A TLS and certificate-provisioning spec accepted; Q-TLS-01 run on the lab vSRX; the [known code gaps](architecture.md#15-known-gaps-in-the-current-code) fixed or accepted, so that Q-SEC-01 reviews a stable target | A named security reviewer (D1); Q-RT-01 showing `ssl` | Q-TLS-01 and Q-SEC-01 can start |
 
 Not in the next three: any write path, building Spec 003, and non-loopback listeners on hardware. Spec 003's
