@@ -208,6 +208,48 @@ test('a literal "*" in a clicked value is quoted, so the filter matches that val
   assert.deepEqual(hits(L.termText(null, 'a*b', true)), [0, 1], 'a*b is a wildcard');
 });
 
+test('termText reads back as the same value for every short string over the characters the grammar treats specially', () => {
+  // Every string of one to three characters from this alphabet, as a free term and after a key.
+  const A = ['a', 'R', '0', '.', '_', '-', '/', '*', '@', ':', '"', "'", '\\', ' ', '\t', '!', '|', '(', ')', '&', '=', '<', '>', '~', '#'];
+  const values = [];
+  for (const a of A) {
+    values.push(a);
+    for (const b of A) {
+      values.push(a + b);
+      for (const c of A) values.push(a + b + c);
+    }
+  }
+  let checked = 0;
+  for (const key of [null, 'policy']) {
+    for (const v of values) {
+      if (!v.trim()) continue;
+      const { text, value } = readBack(key, v);
+      if (value.text !== v || value.kind === 'regex' || (value.kind === 'word' && v.includes('*'))) {
+        assert.fail(`${JSON.stringify(v)} as ${text} reads back as ${value.kind} ${JSON.stringify(value.text)}`);
+      }
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 30000, String(checked));
+});
+
+test('a clicked value starting with ":" or "/" filters on itself: IPv6 ::1, paths', () => {
+  assert.equal(L.termText('src', '::1'), 'src:"::1"');
+  assert.equal(L.termText('src', '::ffff:192.0.2.1'), 'src:"::ffff:192.0.2.1"');
+  assert.equal(L.termText('src', '2001:db8::1'), 'src:2001:db8::1', 'no leading ":": bare as before');
+  assert.equal(L.termText(null, '/var/log/messages'), '"/var/log/messages"');
+  assert.equal(L.termText('policy', '/a/'), 'policy:"/a/"');
+  const rows = [
+    '<14>1 2026-11-24T07:40:00.000Z fw RT_FLOW - RT_FLOW_SESSION_CLOSE [junos@2636.1.1.1.2.129 reason="TCP FIN" source-address="::1" destination-address="::1" session-id="1"]',
+    '<14>1 2026-11-24T07:40:01.000Z fw RT_FLOW - RT_FLOW_SESSION_CLOSE [junos@2636.1.1.1.2.129 reason="TCP FIN" source-address="2001:db8::1" destination-address="::1" session-id="2"]',
+  ].map((line) => lp.parse(line));
+  const r = q.parse(L.termText('src', '::1'), { view: 'logs' });
+  assert.equal(r.error, null);
+  assert.equal(r.ast.key, 'src');
+  const f = q.compile(r.ast, q.FIELDS.logs, {});
+  assert.deepEqual(rows.map((row) => f(row)), [true, false]);
+});
+
 // ---- line fields --------------------------------------------------------------------------------------
 
 test('hostOnly drops the prefix length and the placeholders', () => {
