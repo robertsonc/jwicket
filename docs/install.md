@@ -1542,7 +1542,7 @@ Its `SHA256:` value must equal the one `ssh` showed. On the lab SRX4100, Junos 2
 2026-12-09, `file show` printed the public keys, and the ED25519 line's fingerprint was the one the
 installer had printed as verified for that device in earlier runs (**verified on SRX4100**,
 owner-verified, not certified; the reads ran over SSH from the owner's workstation;
-[record](https://github.com/robertsonc/jwicket/blob/main/docs/evidence/2026-12-09-srx4100-reads/README.md)).
+[record](evidence/2026-12-09-srx4100-reads/README.md)).
 That such a read is an independent check only from the console or from a session whose key you
 verified another way is **inferred**. If `ssh` names another key type, read the matching file, such
 as `ssh_host_ecdsa_key.pub` (**inferred**). On Windows, the OpenSSH client includes `ssh-keygen`
@@ -1629,22 +1629,28 @@ the browser goes to port 443, where J-Web answers if it is enabled (**inferred**
 
 #### unexpected Host header (HTTP 421)
 
-The browser shows only `{"error":"unexpected Host header"}`. J-Wicket answers only requests whose
-`Host` header is in its `allowed_hosts` (`web/server.py`; a foreign `Host` got 421 on the SRX4100,
-**verified on SRX4100**), and the installers set that to exactly `<listen address>:<port>`
-(`tools/jwicket_install/plan.py`, `render_settings`). So a DNS name, another address of the device,
-or a port forward or proxy that changes the address or port gets 421. Open the URL the installer
-printed; `jwicket-install open --host <device> --user <user>` prints it again. Do not add names to
-`allowed_hosts` by hand: the check is one of J-Wicket's controls, the certificate names only the
-listen address, and the installer writes `jwicket.ini` again on its next run.
+The browser shows only
+`{"error":"Open J-Wicket at the address the installer printed (unexpected Host header)."}`.
+J-Wicket answers only requests whose `Host` header is in its `allowed_hosts` (`web/server.py`; a
+foreign `Host` got 421 on the SRX4100, **verified on SRX4100**), and the installers set that to
+exactly `<listen address>:<port>` (`tools/jwicket_install/plan.py`, `render_settings`). So a DNS
+name, another address of the device, or a port forward or proxy that changes the address or port
+gets 421. Open the URL the installer printed; `jwicket-install open --host <device> --user <user>`
+prints it again. Do not add names to `allowed_hosts` by hand: the check is one of J-Wicket's
+controls, the certificate names only the listen address, and the installer writes `jwicket.ini`
+again on its next run.
+
+#### The root account cannot sign in to J-Wicket. Sign in with your own named Junos account.
+
+The web sign-in refuses the account `root`, in any letter case, whatever the password, by design,
+before asking Junos (`auth/backends.py`). Sign in with a named account
+([Sign-in accounts](#sign-in-accounts)).
 
 #### Sign-in failed. Check the user name and password.
 
 J-Wicket says this both when Junos refused the sign-in and when J-Wicket refused it before asking
 Junos (`junos/errors.py`, `auth/backends.py`). On a first sign-in, check in this order:
 
-- **`root`.** The web sign-in refuses the account `root` whatever the password, by design. Sign in
-  with a named account ([Sign-in accounts](#sign-in-accounts)).
 - **An account that has only an SSH key.** J-Wicket signs you in with a NETCONF session to the
   device's own loopback address and asks PyEZ to offer only the password you typed: no key file,
   `look_for_keys=False` and `ssh_config=/dev/null` (`junos/session.py`). Whether the on-box PyEZ
@@ -1667,12 +1673,13 @@ says "Too many failed sign-in attempts. Wait and try again." and the button coun
 
 #### J-Wicket could not reach the device's management service.
 
-The sign-in page adds "J-Wicket cannot tell when the device's management service will answer; try
-again in a minute." J-Wicket signs every operator in through the device's own NETCONF service, on
-its loopback address and port 830 (the defaults, which the installers keep: `settings.py`); on the
-lab SRX4100 each sign-in arrived that way (**verified on SRX4100**, owner-verified,
-[sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md)). This message means that
-service did not answer. In operational mode:
+The sign-in page adds "If this persists, an administrator can check that NETCONF is enabled: show
+configuration system services netconf." It gives that advice only for this message, whose 503 the
+server marks `unavailable` (`api.py`, `static/js/main.js`). J-Wicket signs every operator in through
+the device's own NETCONF service, on its loopback address and port 830 (the defaults, which the
+installers keep: `settings.py`); on the lab SRX4100 each sign-in arrived that way (**verified on
+SRX4100**, owner-verified, [sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md)).
+This message means that service did not answer. In operational mode:
 
 ```
 show configuration system services netconf
@@ -1683,6 +1690,11 @@ on, so someone removed it since. Add it back as the [Uninstall](#uninstall) sect
 shows, with a `commit confirmed`. A `port` statement inside the `ssh` block moves NETCONF off port
 830, where J-Wicket looks (**inferred**). If NETCONF is on, try again in a minute; J-Wicket's log
 names the error in a line with `sign-in from <address> refused: unavailable:` (`api.py`).
+
+A sign-in that fails on the device in another way, after the management service answered, gets a
+503 without that mark, and the sign-in page adds "If this persists, an administrator can find the
+reason in the J-Wicket diagnostic log." to its message instead, naming no cause: the log line then
+starts `sign-in from <address> refused:` with another kind.
 
 #### All 4 J-Wicket sessions on this device are in use.
 
@@ -1697,9 +1709,13 @@ session (`auth/sessions.py`).
 #### J-Wicket did not answer
 
 The page loaded, but a later request got no answer at all (`static/js/api.js`). The rest of the
-message mentions an SSH tunnel: that text predates the tunnel's withdrawal (governance D27), and
-there is no tunnel now. When even the first page does not load, the browser shows its own error
-instead, and the same checks apply, in this order:
+message names the checks below: "Check that this computer reaches `<management address>:<port>`
+over HTTPS (the address of this page) and that the management source filter admits it on TCP 9443,
+or the port J-Wicket was installed on. An administrator can run
+`jwicket-install status --host <device> --user <user>` to see whether J-Wicket is running."
+J-Wicket is reached only over HTTPS on the management address (governance D27), so there is no SSH
+tunnel to check. When even the first page does not load, the browser shows its own error instead,
+and the same checks apply, in this order:
 
 1. **The TCP 9443 source filter.** If the management path admits port 9443 only from designated
    jump hosts or operator prefixes ([rule 2](#what-every-installer-does)), check that the address

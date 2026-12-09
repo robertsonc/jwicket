@@ -27,9 +27,10 @@ from typing import Dict, List
 import install_support as s
 
 from jwicket import settings as jwicket_settings
-from jwicket.auth.backends import validate_username
+from jwicket.auth.backends import ROOT_REFUSED, validate_username
 from jwicket.junos.errors import LoginRejected, LoginUnavailable
 from jwicket.web.http import Response
+from jwicket.web.server import HOST_REFUSED
 from jwicket_install import cli as install_cli
 from jwicket_install import workstation as install_workstation
 
@@ -115,6 +116,27 @@ def source(relative: str) -> str:
     return (SRC / relative).read_text(encoding="utf-8")
 
 
+def sign_in_503_advice() -> Dict[str, str]:
+    """main.js's two endings for a sign-in 503 other than the session cap, read from the source:
+    ``unavailable`` (the server marked the 503 so) and ``other``."""
+    main = source("static/js/main.js")
+    start = main.index("function signInUnavailableText(")
+    body = main[start : main.index("\n}\n", start)]
+    gate = body.index("if (d.reason === 'unavailable') {")
+    endings = re.findall(r"return `\$\{base\} ([^`]+)`;", body[gate:])
+    if len(endings) != 2:
+        raise AssertionError(f"expected two sign-in 503 endings after the unavailable gate, found {endings!r}")
+    return {"unavailable": endings[0], "other": endings[1]}
+
+
+def reach_advice() -> str:
+    """api.js's REACH_ADVICE, the checks every no-answer message ends with, read from the source."""
+    match = re.search(r"^const REACH_ADVICE =\s*'([^'\\]+)';$", source("static/js/api.js"), re.MULTILINE)
+    if match is None:
+        raise AssertionError("static/js/api.js has no single-quoted REACH_ADVICE")
+    return match.group(1)
+
+
 class BrowserAndSignInTests(unittest.TestCase):
     """Troubleshooting's "The browser and sign-in": a heading for each message, the message still current."""
 
@@ -139,22 +161,25 @@ class BrowserAndSignInTests(unittest.TestCase):
         self.assertEqual(rejected, "Sign-in failed. Check the user name and password.")
         self.assert_heading(rejected)
         self.assert_heading(unavailable)
-        self.assertIn(
-            "J-Wicket cannot tell when the device's management service will answer; try again in a minute.",
-            source("static/js/main.js"),
-        )
-        self.assertIn(
-            flat("J-Wicket cannot tell when the device's management service will answer; try again in a minute."),
-            flat(self.part),
-        )
+        # The NETCONF advice is quoted under the unavailable heading, the neutral one beside it.
+        advice = sign_in_503_advice()
+        self.assertIn("check that NETCONF is enabled", advice["unavailable"])
+        self.assertNotIn("NETCONF", advice["other"])
+        body = flat(section(self.part, unavailable))
+        self.assertIn(f'adds "{flat(advice["unavailable"])}"', body)
+        self.assertIn(f'adds "{flat(advice["other"])}"', body)
+        self.assertNotIn("cannot tell when", body)
 
-    def test_root_is_refused_with_the_same_message(self) -> None:
+    def test_root_is_refused_with_its_own_message(self) -> None:
         for name in ("root", "ROOT"):
             with self.assertRaises(LoginRejected) as caught:
                 validate_username(name)
-            self.assertEqual(caught.exception.public, LoginRejected("x").public)
+            self.assertEqual(caught.exception.public, ROOT_REFUSED)
+        self.assertNotEqual(ROOT_REFUSED, LoginRejected("x").public)
+        self.assert_heading(ROOT_REFUSED)
+        self.assertIn("refuses the account `root`", flat(section(self.part, ROOT_REFUSED)))
         body = flat(section(self.part, LoginRejected("x").public))
-        self.assertIn("refuses the account `root`", body)
+        self.assertNotIn("`root`", body)
         self.assertIn("`look_for_keys=False`", body)
         self.assertIn("look_for_keys=False", source("junos/session.py"))
 
@@ -175,8 +200,9 @@ class BrowserAndSignInTests(unittest.TestCase):
         self.assertNotIn("Give the account a password", body)
 
     def test_the_421_body_is_what_the_server_sends(self) -> None:
-        self.assertIn('Response.error(421, "unexpected Host header")', source("web/server.py"))
-        body = Response.error(421, "unexpected Host header").body.decode("ascii").strip()
+        self.assertIn("Response.error(421, HOST_REFUSED)", source("web/server.py"))
+        body = Response.error(421, HOST_REFUSED).body.decode("ascii").strip()
+        self.assertIn("(unexpected Host header)", HOST_REFUSED)
         self.assert_heading("unexpected Host header (HTTP 421)")
         self.assertIn(f"`{body}`", self.part)
 
@@ -190,12 +216,17 @@ class BrowserAndSignInTests(unittest.TestCase):
         cap = jwicket_settings.AuthSettings().max_sessions
         self.assert_heading(f"All {cap} J-Wicket sessions on this device are in use.")
 
-    def test_no_answer_message_and_the_tunnel_note(self) -> None:
+    def test_no_answer_message_quotes_the_reach_advice(self) -> None:
         api = source("static/js/api.js")
-        self.assertIn("'J-Wicket did not answer. Check that it is running", api)
-        self.assertIn("'J-Wicket did not answer twice in a row.", api)
+        self.assertIn("const NETWORK_ERROR = `J-Wicket did not answer. ${REACH_ADVICE}`;", api)
+        self.assertIn("const NETWORK_ERROR_TWICE = `J-Wicket did not answer twice in a row.", api)
+        advice = reach_advice()
+        self.assertNotIn("tunnel", advice.lower())
         self.assert_heading("J-Wicket did not answer")
         body = flat(section(self.part, "J-Wicket did not answer"))
+        # Quoted word for word; the guide sets the placeholders and the command as code.
+        self.assertIn(f'"{flat(advice)}"', body.replace("`", ""))
+        self.assertNotIn("predates", body)
         self.assertIn("governance D27", body)
         self.assertIn("`jwicket-install status --host <device> --user <user>`", body)
         self.assertIn("TCP 9443 source filter", body)
