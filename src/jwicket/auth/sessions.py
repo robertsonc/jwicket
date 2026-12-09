@@ -17,12 +17,25 @@
 * Why a session ended is kept as a small tombstone (the reason and the time, keyed by the token's
   digest), so a later request with the same cookie can be told why. Tombstones are bounded
   (``max(64, 4 * max_sessions)`` entries, pruned after ``absolute_s``), hold no user name, source,
-  CSRF token, token or device data, and never authenticate anything.
+  CSRF token, token or device data, and never authenticate anything. Beside each, the store keeps a
+  keyed digest of the signing-in peer (below), under a random key made with the store, to compare
+  a later request's peer with; the address cannot be read back from it.
+* A session is bound to the peer it signed in from (owner decision, 2026-12-09; architecture section
+  15, gap 8): the TCP peer's IPv4 address, or its IPv6 /64, as ``peer.peer_key`` canonicalises them,
+  never a request header. ``get``, ``remove`` and ``ended`` take the presenting request's ``client``.
+  From another peer the token is treated as unknown: ``get`` and ``remove`` return None and leave the
+  session as it is (a replayer can neither use it, refresh it nor end it), and ``ended`` returns None
+  (a replayer is not told why or when the session ended). Each such presentation is reported to
+  ``on_other_address`` with the presenting client. ``client=None`` skips the check; it is for
+  callers that hold no request (tests of the store), and ``tests/test_session_binding.py`` checks
+  that every call in the daemon passes the request's client. An operator whose address changes
+  mid-session signs in again.
 """
 
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import math
 import secrets
@@ -33,6 +46,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from jwicket.junos.session import DeviceSession
+from jwicket.peer import peer_key
 
 LOG = logging.getLogger("jwicket.sessions")
 
@@ -117,6 +131,7 @@ class SessionStore:
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], float] = time.time,
         on_end: Optional[Callable[[WebSession, str], None]] = None,
+        on_other_address: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._idle = idle_s
         self._absolute = absolute_s
@@ -126,10 +141,15 @@ class SessionStore:
         self._wall = wall_clock
         # Called after a session's device session is closed, outside the store lock, for every end.
         self.on_end = on_end
+        # Called with the presenting client, outside the store lock, when a known token (a live
+        # session's, or a tombstone's) is presented from another peer than it signed in from.
+        self.on_other_address = on_other_address
         self._lock = threading.Lock()
         self._sessions: Dict[str, WebSession] = {}
-        self._ended: OrderedDict[str, Ended] = OrderedDict()
+        # token digest -> (tombstone, keyed digest of the peer the session signed in from)
+        self._ended: OrderedDict[str, Tuple[Ended, str]] = OrderedDict()
         self._ended_cap = max(MIN_TOMBSTONES, 4 * max_sessions)
+        self._mark_key = secrets.token_bytes(32)
 
     @property
     def idle_s(self) -> int:
@@ -158,30 +178,56 @@ class SessionStore:
             return "absolute"
         return None
 
+    # --- the peer a session is bound to ---
+
+    @staticmethod
+    def _elsewhere(source: str, client: Optional[str]) -> bool:
+        """True when ``client`` is given and is another peer than ``source``: another IPv4 address or
+        another IPv6 /64. An IPv4-mapped IPv6 address is the IPv4 address it maps."""
+        return client is not None and peer_key(client) != peer_key(source)
+
+    def _peer_mark(self, source: str) -> str:
+        """A keyed digest of the peer, kept beside a tombstone in place of the address."""
+        return hmac.new(self._mark_key, peer_key(source).encode("utf-8", "replace"), hashlib.sha256).hexdigest()
+
+    def _other_address(self, client: Optional[str]) -> None:
+        """Report a known token presented from another peer (call without self._lock held)."""
+        if self.on_other_address is None or client is None:
+            return
+        try:
+            self.on_other_address(client)
+        except Exception as exc:  # noqa: BLE001 - a failing hook (the audit trail) must not break the store
+            LOG.warning("other-address hook failed: %r", exc)
+
     # --- tombstones (call with self._lock held) ---
 
-    def _bury(self, key: str, reason: str) -> None:
+    def _bury(self, sess: WebSession, reason: str) -> None:
         if reason in _NO_TOMBSTONE:
             return
         now = self._wall()
-        self._ended.pop(key, None)
-        self._ended[key] = Ended(reason=reason, at_wall=now)
+        self._ended.pop(sess.key, None)
+        self._ended[sess.key] = (Ended(reason=reason, at_wall=now), self._peer_mark(sess.source))
         while self._ended:
-            oldest_key, oldest = next(iter(self._ended.items()))
+            oldest_key, (oldest, _mark) = next(iter(self._ended.items()))
             if len(self._ended) > self._ended_cap or now - oldest.at_wall > self._absolute:
                 del self._ended[oldest_key]
             else:
                 break
 
-    def ended(self, token: Optional[str]) -> Optional[Ended]:
-        """Why the session behind ``token`` ended, if this store remembers. Never authenticates."""
+    def ended(self, token: Optional[str], *, client: Optional[str] = None) -> Optional[Ended]:
+        """Why the session behind ``token`` ended, if this store remembers. Never authenticates. None
+        also when ``client`` is another peer than the session signed in from."""
         if not token:
             return None
         with self._lock:
             found = self._ended.get(_digest(token))
-        if found is None or self._wall() - found.at_wall > self._absolute:
+        if found is None or self._wall() - found[0].at_wall > self._absolute:
             return None
-        return found
+        tombstone, mark = found
+        if client is not None and not hmac.compare_digest(self._peer_mark(client), mark):
+            self._other_address(client)
+            return None
+        return tombstone
 
     def tombstones(self) -> int:
         with self._lock:
@@ -239,7 +285,7 @@ class SessionStore:
                 while len(mine) >= self._per_user:
                     old = mine.pop(0)
                     del self._sessions[old.key]
-                    self._bury(old.key, "replaced")
+                    self._bury(old, "replaced")
                     evicted.append(old)
             if len(self._sessions) >= self._max:
                 refusal = self._limit(now)
@@ -253,9 +299,11 @@ class SessionStore:
             raise refusal
         return token, sess
 
-    def get(self, token: Optional[str], *, touch: bool = True) -> Optional[WebSession]:
+    def get(self, token: Optional[str], *, client: Optional[str] = None, touch: bool = True) -> Optional[WebSession]:
         """The live session for ``token``, or None. An expired session is ended here whatever ``touch``
-        says; ``touch=False`` (a background request) leaves the idle clock where it was."""
+        says; ``touch=False`` (a background request) leaves the idle clock where it was. From another
+        peer than the session signed in from (``client``), None, and the session is left as it is:
+        not refreshed, and not ended even when it has expired (the reaper ends it)."""
         if not token:
             return None
         key = _digest(token)
@@ -266,27 +314,40 @@ class SessionStore:
             sess = self._sessions.get(key)
             if sess is None:
                 return None
-            why = self._expired(sess, now)
-            if why is not None:
-                stale = self._sessions.pop(key)
-                self._bury(key, why)
-            elif touch:
-                sess.last_seen = now
+            elsewhere = self._elsewhere(sess.source, client)
+            if not elsewhere:
+                why = self._expired(sess, now)
+                if why is not None:
+                    stale = self._sessions.pop(key)
+                    self._bury(stale, why)
+                elif touch:
+                    sess.last_seen = now
+        if elsewhere:
+            self._other_address(client)
+            return None
         if stale is not None:
             self._end(stale, why or "idle", "expired")
             return None
         return sess
 
-    def remove(self, token: Optional[str], *, reason: str = "signed-out") -> Optional[WebSession]:
+    def remove(
+        self, token: Optional[str], *, client: Optional[str] = None, reason: str = "signed-out"
+    ) -> Optional[WebSession]:
         """End the session for ``token``: "signed-out" (the default, a tombstone is kept) or
-        "new-sign-in" (the browser signs in again and gets a new cookie; no tombstone)."""
+        "new-sign-in" (the browser signs in again and gets a new cookie; no tombstone). From another
+        peer than the session signed in from (``client``), None, and the session stays live."""
         if not token:
             return None
         key = _digest(token)
         with self._lock:
-            sess = self._sessions.pop(key, None)
-            if sess is not None:
-                self._bury(key, reason)
+            sess = self._sessions.get(key)
+            elsewhere = sess is not None and self._elsewhere(sess.source, client)
+            if sess is not None and not elsewhere:
+                del self._sessions[key]
+                self._bury(sess, reason)
+        if elsewhere:
+            self._other_address(client)
+            return None
         if sess is not None:
             self._end(sess, reason, "signed out" if reason == "signed-out" else reason)
         return sess
@@ -297,7 +358,7 @@ class SessionStore:
         with self._lock:
             removed = self._sessions.pop(sess.key, None)
             if removed is not None:
-                self._bury(sess.key, "session-lost")
+                self._bury(removed, "session-lost")
         if removed is not None:
             self._end(removed, "session-lost", reason)
 
@@ -309,7 +370,7 @@ class SessionStore:
                 why = self._expired(sess, now)
                 if why is not None:
                     del self._sessions[sess.key]
-                    self._bury(sess.key, why)
+                    self._bury(sess, why)
                     ended.append((sess, why))
         for sess, why in ended:
             self._end(sess, why, "expired")
