@@ -20,7 +20,7 @@ function pollFixture(response) {
     prevIds: new Set(['fixture-session']), prevComplete: true, history: [],
     known: new Map(), ended: new Map(), colKey: 'fixture',
     strip: { classList: { add() {}, remove() {} } },
-    renderAll() {}, renderLive() {}, renderAge() {},
+    renderReadProgress() {}, renderAll() {}, renderLive() {}, renderAge() {},
     renderNotices() {}, renderGridState() {}, markBackups() {}, recompute() {}, tryOpenWanted() {},
     schedule: (wait) => scheduled.push(wait),
   });
@@ -47,6 +47,19 @@ test('incomplete HTTP 200 responses keep the last successful rows and timestamp 
     assert.match(view.failure.message, /could not read the session table/);
     assert.deepEqual(scheduled, [15_000]);
   }
+});
+
+test('an unreadable first reply is a read error, not an empty table', async () => {
+  const { view, scheduled } = pollFixture({ ok: true, status: 200, data: {} });
+  view.payload = null;
+  view.current = [];
+  view.readAt = 0;
+  view.lastOkAt = 0;
+  await view.poll();
+  assert.equal(view.payload, null);
+  assert.equal(view.lastOkAt, 0);
+  assert.equal(view.failure.status, 'failed');
+  assert.deepEqual(scheduled, [15_000]);
 });
 
 test('an explicit empty list is a valid successful read and replaces stale state', async () => {
