@@ -20,7 +20,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 from unittest import mock
 
 import fakes_onbox as f
@@ -47,6 +47,23 @@ PROTOTYPE = ctypes.CFUNCTYPE(
 # the daemon bundle).
 PROCESS_MODULES = frozenset({"subprocess", "_posixsubprocess", "pty", "multiprocessing", "asyncio", "concurrent"})
 PROCESS_OS_PREFIXES = ("system", "popen", "exec", "spawn", "fork", "posix_spawn")
+# Everything op_template may take from ctypes: CDLL, the types of the prototype, the buffer helpers, errno and
+# the error ctypes raises for a bad argument (as CTYPES_ATTRIBUTES in tests/test_shipped_code_bans.py does for
+# pressure.py). cdll, LoadLibrary, PyDLL and the other loaders are not in it.
+OP_CTYPES_ATTRIBUTES = frozenset(
+    {
+        "ArgumentError",
+        "CDLL",
+        "POINTER",
+        "byref",
+        "c_char_p",
+        "c_int",
+        "c_size_t",
+        "c_void_p",
+        "create_string_buffer",
+        "get_errno",
+    }
+)
 
 
 class FakeSysctl:
@@ -348,7 +365,13 @@ class NoProcessTests(unittest.TestCase):
                 self.assertEqual(_process_uses(ast.parse(module.source)), [])
 
     def test_ctypes_is_only_the_veriexec_read_and_loads_no_library_by_path(self) -> None:
+        """ctypes is imported, under its own name, only inside the two reader functions of op_template, and
+        used only as ``ctypes.<name>`` with a name in OP_CTYPES_ATTRIBUTES. The one library loaded is
+        ``CDLL(None, use_errno=True)``, the C library already in this process, and only ``sysctlbyname`` is
+        taken from it, called with the fixed name ``VERIEXEC_SYSCTL`` (as tests/test_shipped_code_bans.py
+        checks pressure.py's ctypes use)."""
         for name, tree in _embedded():
+            template = name == "op_template.py"
             with self.subTest(module=name):
                 importing = sorted(
                     {
@@ -359,16 +382,47 @@ class NoProcessTests(unittest.TestCase):
                         if isinstance(inner, ast.Import) and any(a.name.split(".")[0] == "ctypes" for a in inner.names)
                     }
                 )
-                expected = ["libc_sysctlbyname", "read_veriexec_with"] if name == "op_template.py" else []
+                expected = ["libc_sysctlbyname", "read_veriexec_with"] if template else []
                 self.assertEqual(importing, expected)
                 module_level = [a.name for node in tree.body if isinstance(node, ast.Import) for a in node.names]
                 self.assertNotIn("ctypes", module_level)
+                parents: Dict[ast.AST, ast.AST] = {
+                    child: parent for parent in ast.walk(tree) for child in ast.iter_child_nodes(parent)
+                }
+                used: Set[str] = set()
+                cdll: List[ast.Call] = []
+                sysctl: List[ast.Call] = []
                 for node in ast.walk(tree):
                     if isinstance(node, ast.ImportFrom):
                         self.assertNotEqual((node.module or "").split(".")[0], "ctypes")
+                    if isinstance(node, ast.Import):
+                        for alias in node.names:
+                            if alias.name.split(".")[0] == "ctypes":
+                                self.assertEqual((alias.name, alias.asname), ("ctypes", None), "no alias, no submodule")
+                    if isinstance(node, ast.Name) and node.id == "ctypes":
+                        parent = parents.get(node)
+                        self.assertIsInstance(parent, ast.Attribute, "ctypes is used only as ctypes.<name>")
+                        assert isinstance(parent, ast.Attribute)
+                        self.assertIs(parent.value, node)
+                        used.add(parent.attr)
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "CDLL":
-                        first = node.args[0] if node.args else None
-                        self.assertIsNone(_literal(first), "CDLL(None): the C library already loaded")
+                        cdll.append(node)
+                    if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "sysctlbyname":
+                        sysctl.append(node)
+                allowed = OP_CTYPES_ATTRIBUTES if template else frozenset()
+                self.assertLessEqual(used, allowed, sorted(used - allowed))
+                self.assertEqual(len(cdll), 1 if template else 0, "one library load, in op_template only")
+                for call in cdll:
+                    self.assertEqual(len(call.args), 1)
+                    self.assertIsNone(_literal(call.args[0]), "CDLL(None): the C library already loaded")
+                    self.assertEqual([k.arg for k in call.keywords], ["use_errno"])
+                    self.assertIs(_literal(call.keywords[0].value), True)
+                    taken = parents.get(call)
+                    self.assertIsInstance(taken, ast.Attribute, "only an attribute is taken from the library")
+                    assert isinstance(taken, ast.Attribute)
+                    self.assertEqual(taken.attr, "sysctlbyname")
+                fixed = [getattr(call.args[0], "id", None) if call.args else None for call in sysctl]
+                self.assertEqual(fixed, ["VERIEXEC_SYSCTL"] if template else [], "one call, with the fixed name")
 
     def test_the_build_refuses_an_import_of_a_process_module(self) -> None:
         self.assertLessEqual(PROCESS_MODULES, build_op.NO_PROCESS)
