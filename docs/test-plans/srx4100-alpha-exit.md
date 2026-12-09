@@ -123,9 +123,12 @@ A separate run, before the Alpha Exit run, with its own go.
   confirmed`. 0b, `Alpha Exit step 0: remove J-Wicket residue`, then `Alpha Exit step 0: remove
   J-Wicket residue confirmed`.
 - **Rollback:** each commit is `commit confirmed 5`, so Junos rolls back any commit left unconfirmed.
-  After 0b is confirmed, `rollback 2` (the configuration before 0b's two commits) and a new `commit
-  confirmed 5` restore the lines it deleted. After 0a is confirmed, J-Wicket's files are gone, and the
-  way back to dev6 is a new install, which this plan does not make.
+  0a's commit stops dev6 before its confirm, as in
+  [step 6](#step-6-uninstall-and-compare-with-the-baseline): left unconfirmed, the stanzas come back,
+  but whether dev6 runs again is **unverified**. After 0b is confirmed, `rollback 2` (the configuration
+  before 0b's two commits) and a new `commit confirmed 5` restore the lines it deleted. After 0a is
+  confirmed, J-Wicket's files are gone, and the way back to dev6 is a new install, which this plan does
+  not make.
 
 **0a. Uninstall dev6 by M3, with the receipt that installed it.** On the lab server: check the image
 with `docker image inspect jwicket-install:0.1.0.dev6` (`sha256:a2b7a92c19eb…` in the dev6 record),
@@ -432,8 +435,13 @@ and build.
   host name and `lab only`.
 - **Commit comments:** the installer's own: `jwicket uninstall lab-install`, then `jwicket uninstall
   confirmed`.
-- **Rollback:** the stage is a `commit confirmed 5`: left unconfirmed, Junos rolls it back and J-Wicket
-  keeps running. Once it is confirmed and the files are deleted, the way back is step 3.
+- **Rollback:** the stage is a `commit confirmed 5`, but its commit stops J-Wicket before the confirm:
+  on this device Junos sent J-Wicket SIGTERM 2 s after the uninstall commit
+  ([2026-12-06 uninstall](../evidence/2026-11-30-srx4100-dev4-status-replies/raw/2026-12-06-uninstall/device-messages-excerpt.txt)).
+  Left unconfirmed, Junos rolls the commit back and restores the stanzas; whether Junos then starts
+  J-Wicket again is **unverified** ([Spec 006, 9.5](../specs/006-installation.md#95-uninstall), Q-INST-03).
+  Then check `show extension-service status jwicket.py` and `jwicket-install status` (C8), and stop if
+  J-Wicket is not running. Once the stage is confirmed and the files are deleted, the way back is step 3.
 
 ```sh
 jwicket-install uninstall --host <mgmt> --user jwicket --identity-file <key> --lab-hardware --ack-managed --evidence-dir <dir>
