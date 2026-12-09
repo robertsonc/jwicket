@@ -5,7 +5,12 @@
 //   `reason` is the body's machine-readable reason (429 "rate"/"busy", 401 "idle"/"replaced", ...) or
 //   null; `waited` is the time spent in retry429 waits; `internal` marks a J-Wicket fault (5xx other
 //   than 503), whose missing or generic text is replaced by messages.INTERNAL_ERROR.
-// * POST adds Content-Type: application/json and X-CSRF-Token.
+// * Every request carries X-CSRF-Token once the token is known (setCsrf), GETs included: the server
+//   refuses a signed-in route without it (403, reason "csrf"), and only a request with it refreshes
+//   the session's idle clock. POST also adds Content-Type: application/json.
+// * A GET answered 403 "csrf" holds the token of the browser's previous session (another tab signed in
+//   since): the call reads /api/session once, takes the token it gives and sends the GET once more.
+//   Concurrent calls share that one read. A POST is left to its caller (signOut does the same itself).
 // * 401 is reported to the shell (back to sign-in with the server's reason) and still resolves.
 // * 429 honours Retry-After: the call resolves with retryAfter seconds, and later calls for the same
 //   endpoint wait until then instead of hammering the device. With opts.retry429 the call waits and
@@ -47,6 +52,8 @@ const NET_QUICK_FAIL_MS = 5000;
 const RETRY429_DEFAULTS = { attempts: 4, maxWaitMs: 20000 };
 
 let csrf = '';
+// The /api/session read that a 403 "csrf" started, shared by every call that got one meanwhile.
+let csrfRefresh = null;
 let unauthorizedHandler = null;
 let responseHook = null;
 const notBefore = new Map();
@@ -311,10 +318,10 @@ async function sendOnce(method, path, url, key, body, opts, background, gen) {
 
   const headers = { Accept: 'application/json' };
   if (background) headers['X-JWicket-Background'] = '1';
+  if (csrf) headers['X-CSRF-Token'] = csrf;
   const init = { method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error' };
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
-    if (csrf) headers['X-CSRF-Token'] = csrf;
     init.body = JSON.stringify(body || {});
   }
 
@@ -397,6 +404,25 @@ async function sendOnce(method, path, url, key, body, opts, background, gen) {
   return { ok: res.ok, status: res.status, data, retryAfter, internal };
 }
 
+/** One read of /api/session for the current token, shared by the calls a 403 "csrf" holds up. */
+function refreshCsrf(gen) {
+  if (csrfRefresh && csrfRefresh.gen === gen) return csrfRefresh.promise;
+  const path = '/api/session';
+  const entry = { gen, promise: null };
+  csrfRefresh = entry;
+  entry.promise = sendOnce('GET', path, path, path, null, { evenIfHidden: true }, true, gen).then((res) => {
+    if (csrfRefresh === entry) csrfRefresh = null;
+    const d = res.data && typeof res.data === 'object' ? res.data : {};
+    if (res.ok && gen === generation && d.authenticated === true && typeof d.csrf === 'string') setCsrf(d.csrf);
+    return res;
+  });
+  return entry.promise;
+}
+
+function csrfRefused(method, path, res) {
+  return method === 'GET' && path !== '/api/session' && res.status === 403 && Boolean(res.data) && res.data.reason === 'csrf';
+}
+
 async function request(method, path, params, body, opts = {}) {
   const o = opts || {};
   const url = buildUrl(path, params);
@@ -410,8 +436,17 @@ async function request(method, path, params, body, opts = {}) {
   const retry = retryPolicy(o.retry429);
   const gen = generation;
   let waited = 0;
+  let tokenRead = false;
   for (let attempt = 1; ; attempt += 1) {
-    const res = await sendOnce(method, path, url, key, body, o, background, gen);
+    let res = await sendOnce(method, path, url, key, body, o, background, gen);
+    if (!tokenRead && csrfRefused(method, path, res)) {
+      // Once per call: a second 403 "csrf" is returned as it is.
+      tokenRead = true;
+      const fresh = await refreshCsrf(gen);
+      if ((o.signal && o.signal.aborted) || gen !== generation) return finish(ABORTED(), waited);
+      // Sent again whatever the read said: with no session left, the server's 401 gives the reason.
+      if (fresh.ok) res = await sendOnce(method, path, url, key, body, o, background, gen);
+    }
     if (res.status !== 429 || !retry || res.aborted) return finish(res, waited);
     if (attempt >= retry.attempts || waited + res.retryAfter * 1000 > retry.maxWaitMs) return finish(res, waited);
     if (typeof o.onWait === 'function') {
@@ -448,6 +483,7 @@ export function post(path, body, opts) {
 export function reset() {
   generation += 1;
   csrf = '';
+  csrfRefresh = null;
   notBefore.clear();
   lastSent.clear();
   clearTimeout(keepTimer);
