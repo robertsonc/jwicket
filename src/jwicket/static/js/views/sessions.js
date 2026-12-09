@@ -87,15 +87,15 @@ export const view = {
 
 // ---- helpers -------------------------------------------------------------------------------------
 
-/** Client elapsed time only: the session endpoint does not stream progress. */
+/** Client wait, including request pacing; the session endpoint does not stream progress. */
 export function sessionReadProgress(elapsedMs, hasResults, previousFilters) {
   const seconds = Math.max(0, Math.floor(elapsedMs / 1000));
   // Don't flash a status line for quick background refreshes.
   if (hasResults && !previousFilters && seconds === 0) return null;
   const elapsed = seconds > 0 ? `${seconds}s elapsed` : '';
-  const text = !hasResults ? 'Reading sessions from Junos…'
-    : previousFilters ? 'Refreshing… using the last read from the previous device filters.'
-      : 'Refreshing… showing the last successful read.';
+  const text = !hasResults ? 'Waiting for Sessions…'
+    : previousFilters ? 'Waiting for Sessions… using the last read from the previous device filters.'
+      : 'Waiting for Sessions… showing the last successful read.';
   return { text, elapsed };
 }
 
@@ -793,7 +793,7 @@ class SessionsView {
     this.el.classList.add('view-fill', 'sx-view');
 
     // head: title, read-as line, live controls
-    this.sub = h('p', { class: 'view-sub' }, 'Reading the session table…');
+    this.sub = h('p', { class: 'view-sub' }, 'Waiting for Sessions…');
     this.readProgressLabel = h('span', { role: 'status' });
     // Announce the status once, not every elapsed second.
     this.readProgressTime = h('span', { class: 'num', role: 'timer', 'aria-live': 'off' });
@@ -1886,7 +1886,7 @@ class SessionsView {
       live: this.slowS
         ? `Live: the session table is read every ${s} s while the filtered count is not known (the table-wide count it depends on is read at most every ${SLOW_S} s). Pause (space).`
         : `Live: the session table is read every ${s} s. Pause (space).`,
-      reading: 'Reading the session table for the first time. Pause (space).',
+      reading: 'Waiting for the first Sessions response. Pause (space).',
       retry: countFail
         ? `The session count could not be read, so sessions were not listed; J-Wicket tries again every ${Math.max(RETRY_S, s)} s. Pause (space).`
         : `The last read failed; J-Wicket tries again every ${Math.max(RETRY_S, s)} s. Pause (space).`,
