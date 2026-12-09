@@ -68,7 +68,9 @@ uses `<tag>` on the setup above only.
 ## Evidence
 
 Device record: `docs/evidence/<date>-<platform>-alpha-exit/README.md`. Release notes:
-`https://github.com/<owner>/<repo>/releases/tag/<tag>`, which link this record.
+`https://github.com/<owner>/<repo>/releases/tag/<tag>`, which link this record and the device record
+and carry the known limitations below. If the notes cannot carry them, no Alpha Exit decision is
+recorded here.
 
 | Plan step | Result | Owner-verified on | Raw file |
 | --- | --- | --- | --- |
