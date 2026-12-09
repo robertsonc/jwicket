@@ -15,8 +15,9 @@
 //   takes that token and goes out once more.
 // * 401 is reported to the shell (back to sign-in with the server's reason) and still resolves.
 // * 429 honours Retry-After: the call resolves with retryAfter seconds, and later calls for the same
-//   endpoint wait until then instead of hammering the device. With opts.retry429 the call waits and
-//   sends again itself, within a budget (attempts, maxWaitMs), telling opts.onWait at each wait.
+//   endpoint (and log source, or rows mode of /api/sessions: bucket below) wait until then instead of
+//   hammering the device. With opts.retry429 the call waits and sends again itself, within a budget
+//   (attempts, maxWaitMs), telling opts.onWait at each wait.
 // * While the tab is hidden, GETs wait for it to be visible again, so live polling stops and resumes
 //   on its own (Junos logs every read; nobody is watching a hidden tab).
 // * Idle pause: after setIdleLimit(ms) with no keyboard, pointer or touch input, GETs wait for the
@@ -238,12 +239,22 @@ export function buildUrl(path, params) {
   return qs ? `${path}?${qs}` : path;
 }
 
-// The server rate-limits per endpoint (and per log source); back-off is tracked the same way.
+// The server rate-limits per endpoint, per log source, and for /api/sessions per rows mode: the
+// table-wide summary (rows=none) has a read bucket of its own, apart from the list (rows=list, the
+// default; live.py, "sessions-summary"). Back-off and pacing are tracked the same way, so a 429 on a
+// list read never holds back the Overview gauge, nor the reverse (Spec 004 5.8.3, AC-004-39).
 function bucket(path, params) {
   let source = '';
-  if (params instanceof URLSearchParams) source = params.get('source') || '';
-  else if (params && params.source) source = String(params.source);
-  return source ? `${path}|${source}` : path;
+  let rows = '';
+  if (params instanceof URLSearchParams) {
+    source = params.get('source') || '';
+    rows = params.get('rows') || '';
+  } else if (params) {
+    if (params.source) source = String(params.source);
+    if (params.rows) rows = String(params.rows);
+  }
+  const key = source ? `${path}|${source}` : path;
+  return path === '/api/sessions' && rows === 'none' ? `${key}|rows=none` : key;
 }
 
 function sleep(ms, signal) {
