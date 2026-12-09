@@ -2139,7 +2139,9 @@ class SessionsView {
     if (pending) pending.announced = say.announced;
     this.readSaid = say.said;
     const time = progress ? progress.elapsed : '';
-    // The line stays in the layout; empty spans leave it blank at its reserved height.
+    // The line stays in the layout; empty spans leave it blank at its reserved height. Where nothing
+    // else on the view can be read, the line shows only while a read has progress (sessions.css).
+    this.readProgress.classList.toggle('sx-rp-busy', Boolean(progress));
     if (this.readProgressSay.textContent !== say.status) this.readProgressSay.textContent = say.status;
     if (this.readProgressQuiet.textContent !== say.quiet) this.readProgressQuiet.textContent = say.quiet;
     if (this.readProgressTime.textContent !== time) this.readProgressTime.textContent = time;

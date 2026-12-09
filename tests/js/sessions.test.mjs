@@ -117,3 +117,18 @@ test('the read-progress line keeps its height and never wraps (no layout shift o
   const js = readFileSync(new URL('../../src/jwicket/static/js/views/sessions.js', import.meta.url), 'utf8');
   assert.ok(!/readProgress\.hidden\b/.test(js));
 });
+
+test('where nothing else can be read, the line shows only while a read has progress', () => {
+  const css = readFileSync(new URL('../../src/jwicket/static/css/sessions.css', import.meta.url), 'utf8');
+  // Outside the root system no read runs: the line is never shown.
+  assert.match(css, /\n\.sx-offscope \.sx-read-progress,\n[^{]*\{\s*display: none;\s*\}/);
+  // Denied or unsupported with no device filters: no blank line is kept, but a read the operator
+  // starts with Refresh shows its progress (the live pill says "Refresh (r) reads once more").
+  assert.match(css, /\n\.sx-solo-hard \.sx-read-progress:not\(\.sx-rp-busy\) \{\s*display: none;\s*\}/);
+  assert.doesNotMatch(css, /\.sx-solo-hard \.sx-read-progress(?!:not\(\.sx-rp-busy\))/);
+  const js = readFileSync(new URL('../../src/jwicket/static/js/views/sessions.js', import.meta.url), 'utf8');
+  assert.match(js, /this\.readProgress\.classList\.toggle\('sx-rp-busy', Boolean\(progress\)\);/);
+  // That manual read, after a denied answer: no line while it is quick, then "Refreshing…".
+  assert.equal(sessionReadProgress(400, false, false, true), null);
+  assert.deepEqual(sessionReadProgress(1_000, false, false, true), { text: 'Refreshing…', elapsed: '1s elapsed', announce: false });
+});

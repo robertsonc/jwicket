@@ -1538,8 +1538,8 @@
 }
 
 /* Nothing on this view can be read (denied, unsupported, outside the root system): only the
- * explanation and its way out remain. No read runs on its own, so no line is kept for its progress. */
-.sx-solo-hard .sx-read-progress,
+ * explanation and its way out remain. Outside the root system no read runs, so no line is kept for
+ * its progress. */
 .sx-offscope .sx-read-progress,
 .sx-solo-hard .sx-strip,
 .sx-solo-hard .sx-qb,
@@ -1556,6 +1556,13 @@
 
 .sx-offscope .sx-body.facets-open {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* Denied or unsupported with no device filters, or the query engine did not load: no blank line is
+ * kept, but a read still runs (Refresh, and the polls that go on when the query engine did not
+ * load), so its progress shows while it has some. There is no table for the line to move. */
+.sx-solo-hard .sx-read-progress:not(.sx-rp-busy) {
+  display: none;
 }
 
 /* query chips: a zone term that cannot be evaluated, and the last good plan while the bar has an error */
