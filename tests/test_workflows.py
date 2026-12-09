@@ -71,7 +71,7 @@ RELEASE_NEEDS: Dict[str, Tuple[str, ...]] = {
     "publish": ("verify", "build", "rebuild", "attest"),
 }
 CI_EXISTING_JOBS = ("lint", "test", "js", "bundle")
-CI_NEW_JOBS = ("install-test", "install-autospec", "ansible", "actionlint", "container", "reproduce")
+CI_NEW_JOBS = ("install-test", "install-autospec", "ansible", "actionlint", "container", "reproduce", "coverage")
 # (Python, runner) of release.yml's test and rebuild jobs. 3.7 is the SRX's Python (Junos 25.2R1-S1.4,
 # verified on a lab SRX4100); setup-python has no 3.7 for ubuntu-24.04, so it runs on ubuntu-22.04.
 RELEASE_PYTHONS = {("3.7", "ubuntu-22.04"), ("3.9", "ubuntu-24.04"), ("3.13", "ubuntu-24.04")}
