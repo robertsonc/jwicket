@@ -1,18 +1,18 @@
 """release.yml builds only after the tagged commit passes ci.yml's checks again (Spec 006 section 11.3).
 
 release.yml's ``build`` needs ``test`` and four gate jobs that run the commands of ci.yml's jobs of the
-same names: ``lint`` (ruff, mypy), ``js`` (the browser-module tests, then regexvm with modifier groups
-on), ``install-test`` (the YAML contract tests) and ``install-autospec`` (the installer's tests against
-the real PyEZ, paramiko and scp signatures). These checks keep each gate equal to its ci.yml job, step
-by step; keep anything that would let ``build`` run after a failed check (``continue-on-error``, or an
-``if:`` on ``build``, on a job it needs or on one of their steps) out of release.yml; keep every other
-ci.yml job either matched by a release job or named in Spec 006 section 11.3 with the reason it runs
-only in ci.yml; keep ``make test-js`` running the js job's commands; and
+same names: ``lint`` (ruff, mypy), ``js`` (the browser-module tests, then regexvm and query with
+modifier groups on), ``install-test`` (the YAML contract tests) and ``install-autospec`` (the
+installer's tests against the real PyEZ, paramiko and scp signatures). These checks keep each gate
+equal to its ci.yml job, step by step; keep anything that would let ``build`` run after a failed check
+(``continue-on-error``, or an ``if:`` on ``build``, on a job it needs or on one of their steps) out of
+release.yml; keep every other ci.yml job either matched by a release job or named in Spec 006 section
+11.3 with the reason it runs only in ci.yml; keep ``make test-js`` running the js job's commands; and
 keep the run with ``--js-regexp-modifiers`` failing, not skipping, where the engine has no modifier
 groups. As ``lint`` runs ruff and mypy installed without hashes in the same run as ``build``, they also
 keep ``attest`` and ``publish`` checking every file ``build`` uploads against ``build``'s outputs,
-``RELEASE-NOTES.md`` included. The structural checks parse the YAML with PyYAML, as tests/test_workflows.py's do, and skip
-or fail the same way without it.
+``RELEASE-NOTES.md`` included. The structural checks parse the YAML with PyYAML, as
+tests/test_workflows.py's do, and skip or fail the same way without it.
 """
 
 from __future__ import annotations
@@ -151,7 +151,7 @@ class GateTests(unittest.TestCase):
         # failure()), and a step with if: false makes its job pass without the check. publish then
         # sees only needs.build.result. So build and the jobs it needs have no if: at all, at job or
         # step level, and no job or step anywhere sets continue-on-error.
-        for name in ("build",) + needs_of(self.release["build"]):
+        for name in ("build", *needs_of(self.release["build"])):
             job = self.release[name]
             with self.subTest(job=name):
                 self.assertNotIn("if", job)
