@@ -54,9 +54,9 @@ def xml_with_comments(text: str) -> Any:
 class _CommentKeepingBuilder(ElementTree.TreeBuilder):
     """Python 3.7: a TreeBuilder that adds Comment nodes, like ``TreeBuilder(insert_comments=True)``."""
 
-    def comment(self, data: str) -> Any:
-        self.start(ElementTree.Comment, {})  # type: ignore[arg-type]
-        self.data(data)
+    def comment(self, data: Optional[str]) -> Any:
+        self.start(ElementTree.Comment, {})
+        self.data(data or "")
         return self.end(ElementTree.Comment)  # type: ignore[arg-type]
 
 

@@ -302,7 +302,7 @@ test('network errors: a quick GET failure is retried once after 1.5 s; twice giv
   assert.equal(res.status, 0);
   assert.equal(res.ok, false);
   assert.equal(res.data.error, api.messages.NETWORK_ERROR_TWICE);
-  assert.equal(res.data.error, 'J-Wicket did not answer twice in a row. It may be busy (too many open connections) or not running; through an SSH tunnel, check the tunnel.');
+  assert.match(res.data.error, /^J-Wicket did not answer twice in a row\. It may be busy \(too many open connections\) or not running\. Check that this computer reaches /);
   assert.equal(calls.length, 4);
 
   plan = ['refuse'];
