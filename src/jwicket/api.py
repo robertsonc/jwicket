@@ -566,9 +566,9 @@ DENIED_CLOCK = {
 # cluster reply), "not-enabled" (the standalone error), "denied", "unsupported", "failed", or
 # "unrecognised" (an answer that is neither). ``mnha``, the Multinode HA peer settings in the committed
 # configuration: "configured" (an active peer is visible), "deactivated", "not-visible" (read, with no
-# active peer in it: not configured, incomplete, or hidden from the login class), "denied" or "failed"
-# (the narrow MNHA read), "not-read" (the configuration read did not succeed), or "skipped" (a
-# recognised cluster reply is authoritative).
+# active peer in it: not configured, incomplete, or hidden from the login class), "denied",
+# "unsupported" or "failed" (the narrow MNHA read; the HA status is then the same word), "not-read"
+# (the configuration read did not succeed), or "skipped" (a recognised cluster reply is authoritative).
 _CLUSTER_MODE_CHECK = {"chassis-cluster": "cluster", "standalone": "not-enabled"}
 _CLUSTER_TEXT = {
     "not-enabled": "Chassis cluster is not enabled.",
@@ -582,6 +582,7 @@ _MNHA_TEXT = {
     "not-visible": ("No active Multinode HA peer is visible in the configuration J-Wicket read: it may not be "
                     "configured, or your login class may not view it."),
     "denied": "Multinode HA settings were not read: your login class may not view [edit chassis high-availability].",
+    "unsupported": "Multinode HA settings were not read: the device reported the request as unsupported.",
     "failed": "Multinode HA settings could not be read.",
 }
 MNHA_NOT_READ_DENIED = "Multinode HA settings were not read: your login class may not view the configuration."
@@ -630,8 +631,10 @@ def _read_ha(device: DeviceSession, config: Optional[Element], minimal: bool, co
             raise
         except JunosError as err:
             # The cluster evidence is kept, but the mode stays unknown: never standalone without both.
-            mnha_check = "denied" if isinstance(err, RpcDenied) else "failed"
-            return {**_panel_error(err, "Multinode HA configuration"), "mode": "unknown",
+            # The status is the check itself, so the panel state, the check and the reason agree.
+            mnha_check = ("denied" if isinstance(err, RpcDenied) else
+                          "unsupported" if isinstance(err, RpcUnsupported) else "failed")
+            return {**_panel_error(err, "Multinode HA configuration"), "status": mnha_check, "mode": "unknown",
                     "message": _ha_reason(cluster_check, mnha_check, config_status),
                     "checks": {"cluster": cluster_check, "mnha": mnha_check}}
 

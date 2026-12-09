@@ -99,7 +99,8 @@ INVENTORY_FILTER = (
 )
 # Where logs are: syslog files and the security log settings (Spec 004).
 LOGS_FILTER = "<configuration><system><syslog/></system><security><log/></security></configuration>"
-# Used when a device rejects the full filter (for example a release without tenants).
+# Used when a device rejects the full filter (for example a release without tenants), or Junos refuses
+# it to the login class (fallback "denied", for example a class that may not view chassis).
 INVENTORY_FILTER_MINIMAL = f"<configuration>{_SCOPE_SECURITY}<applications/></configuration>"
 
 
@@ -260,10 +261,10 @@ FALLBACK_UNSUPPORTED = (
     "central-management connections and the time zone are not shown."
 )
 FALLBACK_DENIED = (
-    "Junos refused J-Wicket's full configuration read, so J-Wicket read the root system's security policies, "
-    "zones, address books and applications only: your login class may not view [edit system] or "
-    "[edit chassis]. Logical systems, tenant systems, central-management connections and the time zone are "
-    "not shown."
+    "Junos refused J-Wicket's full configuration read, so J-Wicket read only the security policies, zones, "
+    "address books and applications at the top of the configuration: your login class may not view "
+    "[edit system] or [edit chassis]. Logical systems, tenant systems, central-management connections and "
+    "the time zone are not shown."
 )
 
 
@@ -277,7 +278,9 @@ def open_config(
     "minimal", and after a retry ``report["fallback"]`` says why: "unsupported" (the device rejected
     the filter, for example a release without tenants) or "denied" (Junos refused it to the login
     class, for example a class that may not view ``chassis``). A refused retry is raised as it is, so
-    the configuration panel stays denied; the cost is one extra read, and only after a refusal.
+    the configuration panel stays denied. The retry is one extra read here, made only after a
+    rejection or a refusal; after a retry that succeeds, ``api._read_ha`` may make one more, narrow
+    read for the MNHA peer fields, which the minimal filter leaves out.
     """
     try:
         found = session.get_configuration(INVENTORY_FILTER)

@@ -1,8 +1,10 @@
 """Restricted-operator read honesty: why HA is what it is, the refused-filter fallback, root_confirmed.
 
-Each snapshot test pins the RPCs J-Wicket sends, in order, because a fallback may cost at most one
-extra configuration read, and only after a refusal. Device text never reaches the payload: it goes
-to the diagnostic log only.
+Each snapshot test pins the RPCs J-Wicket sends, in order, because Junos logs every read. A fallback
+is made only after the full filter is rejected or refused. One that succeeds costs up to two extra
+configuration reads: the minimal retry, then the narrow MNHA read unless a cluster reply was
+recognised. A refused retry costs one. Device text never reaches the payload: it goes to the
+diagnostic log only.
 """
 
 from __future__ import annotations
@@ -39,7 +41,7 @@ from jwicket.junos.xmlutil import local
 REC = Path(__file__).resolve().parent / "fixtures" / "recorded-srx4100-25.2R1-S1.4"
 
 CLUSTER_CHECKS = {"cluster", "not-enabled", "denied", "unsupported", "failed", "unrecognised"}
-MNHA_CHECKS = {"configured", "deactivated", "not-visible", "denied", "failed", "not-read", "skipped"}
+MNHA_CHECKS = {"configured", "deactivated", "not-visible", "denied", "unsupported", "failed", "not-read", "skipped"}
 
 SW = xml("<software-information><host-name>fw1</host-name><product-model>srx4100</product-model>"
          "<junos-version>25.2R1-S1.4</junos-version></software-information>")
@@ -120,7 +122,15 @@ class Base(unittest.TestCase):
         self.assertIn(ha["checks"]["mnha"], MNHA_CHECKS)
         if ha["mode"] != "chassis-cluster":
             self.assertTrue(ha["message"])
+        if ha["checks"]["mnha"] in ("denied", "unsupported", "failed"):
+            self.assertEqual(ha["status"], ha["checks"]["mnha"])  # the narrow MNHA read's state, one word
         self.assertIsInstance(payload["meta"]["root_confirmed"], bool)
+        if not payload["meta"]["root_confirmed"]:
+            # Only the warning that doubts it may name the root system's configuration.
+            for warning in payload["warnings"]:
+                if "root system" in warning:
+                    self.assertTrue(warning.startswith("J-Wicket cannot confirm that this is the root system's"),
+                                    warning)
         text = json.dumps(payload)
         self.assertNotIn(MARKER, text)
         self.assertNotIn("192.0.2.2", text)
@@ -295,13 +305,34 @@ class RefusedFilterFallbackTests(Base):
         self.assertIs(payload["meta"]["root_confirmed"], False)
 
     def test_fallback_mnha_failure_kinds(self) -> None:
-        for mnha, status, check in ((RpcTimeout("late"), "failed", "failed"),
-                                    (xml("<rpc-reply><ok/></rpc-reply>"), "failed", "failed"),
-                                    (xml("<configuration/>"), "ok", "not-visible")):
+        cases = (
+            (RpcTimeout("late"), "failed", "failed", "Multinode HA settings could not be read."),
+            (xml("<rpc-reply><ok/></rpc-reply>"), "failed", "failed", "Multinode HA settings could not be read."),
+            (RpcUnsupported(f"syntax error {MARKER}"), "unsupported", "unsupported",
+             "Multinode HA settings were not read: the device reported the request as unsupported."),
+            (xml("<configuration/>"), "ok", "not-visible", "No active Multinode HA peer is visible"),
+        )
+        for mnha, status, check, reason in cases:
             with self.subTest(mnha=mnha):
                 payload, _dev = self.trial1(mnha)
                 self.assertEqual((payload["ha"]["status"], payload["ha"]["mode"]), (status, "unknown"))
                 self.assertEqual(payload["ha"]["checks"], {"cluster": "not-enabled", "mnha": check})
+                self.assertTrue(payload["ha"]["message"].startswith("Chassis cluster is not enabled. " + reason))
+
+    def test_fallback_warnings_never_say_the_reply_is_the_root(self) -> None:
+        """Gap 6: the fallback asks for nothing only the root system has, so no warning may say it is."""
+        for fallback in (FALLBACK_DENIED, FALLBACK_UNSUPPORTED):
+            with self.subTest(fallback=fallback):
+                self.assertNotIn("root", fallback)
+        unsupported = ScriptedDevice(
+            {"get-software-information": SW, "get-chassis-cluster-status": CLUSTER_OFF},
+            {INVENTORY_FILTER: RpcUnsupported("syntax error: tenants"), INVENTORY_FILTER_MINIMAL: SECURITY_ONLY,
+             MNHA_FILTER: xml("<configuration/>")},
+        )
+        payload = self.read(unsupported, logs=True)
+        self.assertEqual(payload["config"], {"status": "ok", "filter": "minimal", "fallback": "unsupported"})
+        self.assertIn(FALLBACK_UNSUPPORTED, payload["warnings"])
+        self.assertIs(payload["meta"]["root_confirmed"], False)  # check_shape holds every warning to it
 
 
 class ClusterParserTests(unittest.TestCase):
