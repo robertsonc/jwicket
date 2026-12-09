@@ -9,7 +9,10 @@ the on-box ``ssl`` module does.
 
 from __future__ import annotations
 
+import ast
+import contextlib
 import hashlib
+import inspect
 import os
 import re
 import shutil
@@ -21,7 +24,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, List, Optional, Set, Tuple, cast
 from unittest import mock
 
 import fakes_junos as f
@@ -93,6 +96,16 @@ def table_rows(body: str) -> List[List[str]]:
     return rows
 
 
+def methods_by_class(path: Path) -> Dict[str, Set[str]]:
+    """Each top-level class in ``path`` and the methods defined in its own body (not inherited)."""
+    tree = ast.parse(text(path), filename=str(path))
+    return {
+        node.name: {item.name for item in node.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        for node in tree.body
+        if isinstance(node, ast.ClassDef)
+    }
+
+
 def q_tls_01_pass_criteria() -> List[str]:
     """Q-TLS-01's pass criteria in governance.md, split at '; ' as the entry writes them."""
     entry = section(text(GOVERNANCE), "#### Q-TLS-01 On-box TLS")
@@ -155,12 +168,13 @@ class SpecDocumentTests(unittest.TestCase):
             if not AC_ID.fullmatch(row[0]):
                 continue
             for file_name, names in re.findall(r"`(test_[a-z0-9_]+\.py)`: ([^;|]+)", row[2]):
-                source = text(TESTS / file_name)
+                classes = methods_by_class(TESTS / file_name)
                 for cls, method in re.findall(r"`([A-Z][A-Za-z0-9]+)(?:\.([a-z_0-9]+))?`", names):
                     named += 1
-                    self.assertRegex(source, rf"(?m)^class {cls}\b", f"{row[0]}: {file_name} has no class {cls}")
+                    self.assertIn(cls, classes, f"{row[0]}: {file_name} has no class {cls}")
                     if method:
-                        self.assertRegex(source, rf"(?m)^    def {method}\(", f"{row[0]}: no {cls}.{method}")
+                        # The method must be defined in the named class itself, not anywhere in the file.
+                        self.assertIn(method, classes[cls], f"{row[0]}: {file_name} has no {cls}.{method}")
         self.assertGreater(named, 20)
 
     def test_each_q_tls_01_pass_criterion_is_mapped(self) -> None:
@@ -190,9 +204,37 @@ class CodeFactTests(unittest.TestCase):
     """What Spec 008 says the code does today, checked without a certificate."""
 
     def test_no_setting_changes_the_protocol_policy(self) -> None:
+        # A quick check by name; the next test checks the guarantee itself.
         words = ("tls", "ssl", "cipher", "renegot", "compress", "protocol")
         keys = {key for keys in S.KNOWN_KEYS.values() for key in keys if any(w in key for w in words)}
         self.assertEqual(keys, {"tls_cert", "tls_key"})
+
+    def test_the_tls_context_takes_only_the_two_file_paths(self) -> None:
+        # The daemon builds its one TLS context in make_tls_context, which takes the two paths and nothing
+        # else, and app.serve hands the listener that context unchanged. A new setting of any name (a
+        # min_version, a seclevel) could reach the policy only by changing one of these.
+        self.assertEqual(list(inspect.signature(make_tls_context).parameters), ["cert", "key"])
+        made = [
+            (path.relative_to(ROOT / "src").as_posix(), number)
+            for path in sorted((ROOT / "src" / "jwicket").rglob("*.py"))
+            for number, line in enumerate(text(path).splitlines(), 1)
+            if re.search(r"\bSSLContext\(", line)
+        ]
+        self.assertEqual([name for name, _ in made], ["jwicket/web/server.py"], made)
+        cert, key = Path("/var/db/jwicket/tls.crt"), Path("/var/db/jwicket/tls.key")
+        server = ServerSettings(bind="192.0.2.10", port=9443, tls_cert=cert, tls_key=key)
+        settings = Settings(server=server, auth=AuthSettings(), log=LogSettings())
+        app = cast(Any, SimpleNamespace(max_account_reads=4))
+        context = object()
+        refuse = OSError("no socket is opened in this test")
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(app_mod, "check_tls_files"))
+            maker = stack.enter_context(mock.patch.object(app_mod, "make_tls_context", return_value=context))
+            listener = stack.enter_context(mock.patch.object(app_mod, "JWicketServer", side_effect=refuse))
+            with self.assertRaises(ConfigError):
+                app_mod.serve(settings, app)
+        maker.assert_called_once_with(str(cert), str(key))
+        self.assertIs(listener.call_args[1]["tls"], context)
 
     def test_the_installer_constants_are_the_profile(self) -> None:
         self.assertEqual(plan.TLS_KEY_BITS, 2048)
@@ -319,7 +361,8 @@ authorityKeyIdentifier = keyid
 
 def handshake(server: ssl.SSLContext, client: ssl.SSLContext, server_hostname: Optional[str]) -> bytes:
     """One TLS handshake over a socket pair (no port is opened); the certificate the client was shown, in DER.
-    Raises the client's ssl.SSLError when the handshake fails."""
+    Raises the client's ssl.SSLError when the handshake fails, and AssertionError when the client succeeded
+    but the server side failed."""
     near, far = socket.socketpair()
     near.settimeout(10)
     far.settimeout(10)
@@ -343,6 +386,8 @@ def handshake(server: ssl.SSLContext, client: ssl.SSLContext, server_hostname: O
         near.close()
         worker.join(10)
         far.close()
+    if errors:
+        raise AssertionError(f"the client finished the handshake but the server failed: {errors[0]!r}")
     if der is None:
         raise AssertionError("no peer certificate")
     return der
@@ -429,9 +474,12 @@ class ServerContextTests(unittest.TestCase):
         (d / "chain.crt").write_text(leaf + (d / "int.crt").read_text(encoding="ascii"), encoding="ascii")
         client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
         client.load_verify_locations(cafile=str(d / "root.crt"))
-        # Without the intermediate, a client that trusts only the root cannot build the chain.
-        with self.assertRaises(ssl.SSLError):
+        # Without the intermediate, a client that trusts only the root cannot build the chain: the failure is
+        # a certificate verification error for a missing issuer, not some other handshake failure.
+        with self.assertRaises(ssl.SSLCertVerificationError) as ctx:
             handshake(make_tls_context(str(d / "leaf.crt"), str(d / "leaf.key")), client, "127.0.0.1")
+        # X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT (2) or X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY (20).
+        self.assertIn(ctx.exception.verify_code, (2, 20), ctx.exception.verify_message)
         der = handshake(make_tls_context(str(d / "chain.crt"), str(d / "leaf.key")), client, "127.0.0.1")
         self.assertEqual(der, ssl.PEM_cert_to_DER_cert(leaf))
 
