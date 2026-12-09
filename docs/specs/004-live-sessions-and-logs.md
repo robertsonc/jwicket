@@ -714,10 +714,13 @@ not in the table: they are browser-side downloads of what the tab already holds
   request for a while, which is what 429 says. The browser already honours `Retry-After` on a 429
   and holds that request back until then ([`api.js`](../../src/jwicket/static/js/api.js), `notBefore`),
   so the back-off needs no new client timing. A 503 would read as J-Wicket being down.
-- **One client change is needed.** The browser keys its 429 hold-off by path and log source
-  ([`api.js`](../../src/jwicket/static/js/api.js), `bucket`), so a pressure 429 on
-  `/api/sessions?rows=list` would also hold back `rows=none` and silence the count and gauge for
-  P13. The key gains `rows` for `/api/sessions`. AC-004-39.
+- **One client change was needed.** The browser keyed its 429 hold-off by path and log source
+  only, so a pressure 429 on `/api/sessions?rows=list` would also have held back `rows=none` and
+  silenced the count and gauge for P13. The hold-off key now includes `rows=none` for
+  `/api/sessions` ([`api.js`](../../src/jwicket/static/js/api.js), `bucket`; tested in
+  [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs)). The pacing gap stays per path and
+  log source, so the Overview still sends its list read 1.6 s after its summary read. AC-004-39: the
+  key is built; the `high` line and the dimmed rows are not.
 - A pressure 429 is not a failure in the view's sense: the last rows stay, dimmed, with their age,
   and the red line of 5.8.4 shows. A rate 429 inside a raised floor is unchanged: `reason: "rate"`,
   `interval_s` set to the floor in force, plus `pressure_level`.
