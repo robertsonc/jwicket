@@ -17,6 +17,16 @@ The proposed [release lanes](../governance.md#34-labdev-read-only-alpha-and-prod
 distinguish a local lab/dev artifact from a read-only alpha candidate. Nothing in that
 proposal promotes an existing tag or changes the verification rules below.
 
+An **Alpha Exit record** is a different file: what one candidate tag did on one lab setup, for the
+owner's [Alpha Exit](../governance.md#alpha-exit) decision. It is copied from
+[`alpha-exit-template.md`](alpha-exit-template.md) after a run of a written plan, such as the
+[SRX4100 Alpha Exit plan](../test-plans/srx4100-alpha-exit.md), and named `<tag>.alpha-exit.md`. It
+passes no gate and marks no matrix cell, and the candidate stays lab only and unsupported. No record
+from the template exists yet. The owner's first Alpha Exit decision, for `v0.1.0.dev6` on a
+standalone disposable vSRX, was recorded without it
+([decision](https://github.com/robertsonc/jwicket/blob/main/docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md));
+it authorizes no hardware SRX.
+
 ## Format
 
 - **Name:** the tag followed by `.sha256sums`, for example `v0.1.0.dev1.sha256sums`. A tag is

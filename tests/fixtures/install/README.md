@@ -20,6 +20,42 @@ directory (revision R4).
 Secrets are obvious placeholders (`$9$FIXTURE-PLACEHOLDER-NOT-A-SECRET`, `$6$FIXTURE-PLACEHOLDER-HASH`,
 `fixture-user:fixture-pass`); the tests require that none of them survives parsing or reaches any output.
 
+## Recorded replies (none yet)
+
+No recorded set exists yet. The first will live in `recorded-srx4100-25.2R1-S1.4/` (the lab SRX4100 and
+its release), and any later one in its own `recorded-<model>-<release>/`, beside `base/` and
+`scenarios/`, as `tests/fixtures/README.md` describes for the daemon's recorded sets. Each is written by
+the lab tool [`tools/lab/record_install_replies.py`](../../../tools/lab/record_install_replies.py), which
+sends only the installer's read requests (the preflight's, plus the extension-service status read of the
+steps after it, such as the health checks) and one extra read. The preflight's are the facts reads, the
+select-only `<get-configuration>` raw and inherited, `get-commit-information`, `file-list detail` of
+`plan.READ_DIRS` and `plan.S1_SCRIPT_DIRS`, the checksums the preflight reads (never `tls.key`), and
+`get-rollback-information` with `rollback` n and `compare` n+1 for one history entry n (the installer's
+order, the one the `rollback-delta-<n>.txt` row below describes). The later steps' is the
+extension-service status of `jwicket.py`. The extra read is the same rollback in the other order,
+`rollback` n+1 and `compare` n, which the installer never sends; it is kept for the direction check.
+Side by side, the two replies show which order gives entry n's own change over NETCONF on the recorded
+release; the SRX4100's answer through the CLI is in
+[`docs/evidence/2026-12-09-srx4100-rollback-direction/`](../../../docs/evidence/2026-12-09-srx4100-rollback-direction/README.md).
+The tool never sends `file-show`, a `<get-configuration>` without the installer's filter, or a write. A
+set holds:
+
+- one file per reply, named as in the table below (`rollback-<a>-compare-<b>.xml` for the two rollback
+  reads, `jet-application-status.xml` and `jet-status-command.xml` for the status), each the whole
+  `<rpc-reply>` with the secret forms the tool knows replaced by `REDACTED`: the text of elements named
+  in `state.SECRET_LEAVES`; in configuration text, the value of a statement named there (an SNMP
+  community name, for example) and every value on a line Junos marks `## SECRET-DATA`; Junos `$8$` and
+  `$9$` secrets and crypt-style hashes; and the user part of URLs;
+- `SOURCE.md`, which the tool writes: one row per request (file, request, arguments, account class,
+  Junos release, date), which rollback read is the installer's order, and the exact request XML.
+
+The tool keeps identifiers (host name, serial numbers, addresses, account names) as the device sent them.
+The two rollback deltas are the one reply no select-only filter bounds: they hold whatever the chosen
+history entry changed, so the owner reads them line by line for secrets in a form the tool does not know.
+The owner reviews a set, and redacts what should not be published, before it is committed here. Running
+the tool against the lab device is a device read the owner approves first; until a set is committed,
+every reply in this directory is synthetic.
+
 ## Layout
 
 | Path | What it holds |

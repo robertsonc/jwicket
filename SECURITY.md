@@ -40,6 +40,7 @@ not here. If a J-Wicket finding depends on a Junos behaviour, say so in the repo
 | --- | --- |
 | Default branch | **No.** Foundation stage: development and lab qualification only |
 | Published lab pre-releases `vX.Y.Z.devN` ([GitHub Releases](https://github.com/robertsonc/jwicket/releases)) | **No.** Lab only and unsupported: for qualification runs on a disposable lab vSRX, or lab hardware attested with `--lab-hardware` and a typed `lab only`, never a production firewall. A fix lands in a later pre-release, not in a published one, which is immutable |
+| An alpha candidate: a published pre-release with an Alpha Exit record ([plan](docs/test-plans/srx4100-alpha-exit.md), [record template](docs/releases/alpha-exit-template.md)) | **No.** Unsupported and lab only, like every pre-release: for the testers its record names, on the one lab setup it names, never a production firewall. Alpha Exit passes no gate and qualifies no platform. The one decision so far, the owner's for `v0.1.0.dev6` on a standalone disposable vSRX with the owner as the only tester ([decision](https://github.com/robertsonc/jwicket/blob/main/docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md)), authorizes no hardware SRX; no record from the template exists yet |
 
 No production release has been made. Fixes land on the default branch. Support and
 signed-package positions are decided at gates G4 and G5 ([governance.md](docs/governance.md)).
