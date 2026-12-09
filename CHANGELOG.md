@@ -130,7 +130,7 @@ Written from the commits between the tags (`git log v0.1.0.dev3..v0.1.0.dev4`); 
 ### Known limitations
 
 - Found later: Junos 25.2R1-S1.4 rejects the native JET status RPC these installers use (verified, `docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md`). As the `v0.1.0.dev5` notes record, that left the published installer's runtime stage unconfirmed, and Junos rolled it back. The M1 runs of dev4 on 6 and 7 December used installers with the fix that `v0.1.0.dev5` first shipped.
-- No installer had run on a device when it was published. J-Wicket had run, installed by hand, on the lab SRX4100: on 24 November (`docs/evidence/2026-11-24-srx4100-lab/README.md`) and, as the released `v0.1.0.dev3`, on 26 November (`docs/evidence/2026-11-26-srx4100-dev3/README.md`). On 26 November a temporary build derived from `v0.1.0.dev3` also ran on two standalone lab vSRXs (`docs/evidence/2026-11-26-vsrx-vlab/README.md`).
+- No installer had run on a device when it was published. J-Wicket had run, installed by hand, on the lab SRX4100: in its first lab run, on 24 and 25 November (`docs/evidence/2026-11-24-srx4100-lab/README.md`), and, as the released `v0.1.0.dev3`, on 26 November (`docs/evidence/2026-11-26-srx4100-dev3/README.md`). On 26 November a temporary build derived from `v0.1.0.dev3` also ran on two standalone lab vSRXs (`docs/evidence/2026-11-26-vsrx-vlab/README.md`).
 - J-Wicket lists up to 5,000 matching sessions. Found later on the lab SRX4100: lists of about 1,000 rows took 21 to 31 s (governance D24).
 - `--access tunnel` was refused on the lab SRX4100 (`docs/evidence/2026-11-24-srx4100-lab/README.md`), as its warning says; it was later withdrawn (governance D27).
 
@@ -166,6 +166,6 @@ The first published pre-release; `v0.1.0.dev1` stayed a draft. Its notes had no 
 
 - There is no release record for this tag in `docs/releases/` (the first is `v0.1.0.dev3`'s), so provenance source P-C is not available for it.
 - The installers' code is `v0.1.0.dev4`'s apart from the version, so they use the native JET status RPC that Junos 25.2R1-S1.4 rejects (inferred from `git diff`).
-- No installer had run on a device when it was published; J-Wicket itself had run once, installed by hand, on the lab SRX4100 (`docs/evidence/2026-11-24-srx4100-lab/README.md`).
+- No installer had run on a device when it was published; J-Wicket itself had run only installed by hand, on the lab SRX4100, in its first lab run (`docs/evidence/2026-11-24-srx4100-lab/README.md`).
 - J-Wicket lists up to 5,000 matching sessions (see `v0.1.0.dev4`).
 - `--access tunnel` was refused on the lab SRX4100; it was later withdrawn (governance D27).
