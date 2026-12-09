@@ -28,7 +28,7 @@ import json
 import ssl
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 from xml.sax.saxutils import escape
 
 import fakes_junos
@@ -289,7 +289,7 @@ class FakeBox:
         self.pending: Optional[PendingCommit] = None
         self.lock_owner: Optional[int] = None
         self.sessions = 0
-        self.dead_sessions: set = set()
+        self.dead_sessions: Set[int] = set()
         self.files: Dict[str, FakeFile] = {
             "/var/db": FakeFile(owner="root", mode=0o755, is_dir=True),
             "/var/db/scripts": FakeFile(owner="root", mode=0o775, is_dir=True),

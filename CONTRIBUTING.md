@@ -109,7 +109,10 @@ the Node tests; and a bundle job that builds twice, fails if the builds differ, 
 bundle with its SHA-256. `make test-js` runs the Node tests as the `js` job does: all of them, then
 `regexvm.test.mjs` and `query.test.mjs` again with `--js-regexp-modifiers` (Node 22 reads `(?i:...)`
 only with the flag) and `JWICKET_REQUIRE_REGEXP_MODIFIERS=1`, which fails the run instead of skipping
-their modifier-group cases.
+their modifier-group cases. mypy also checks `tests/fakes_junos.py`, `tests/fakes_onbox.py`,
+`tests/install_support.py` and `tests/helpers.py`, so each installer fake keeps the interface it
+stands in for; [`tests/test_fake_interfaces.py`](tests/test_fake_interfaces.py) checks their method
+names and parameters on every Python the tests run on.
 
 ### Installer, Ansible, container and workflow checks
 

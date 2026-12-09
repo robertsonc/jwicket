@@ -35,8 +35,15 @@ python_version = "3.8"
 mypy_path = "src"
 strict = true
 warn_unreachable = true
-# deploy/container/entrypoint.py is the M3 image's entry point (Spec 006 section 6.4).
-files = ["src/jwicket", "tools", "deploy/container/entrypoint.py"]
+# deploy/container/entrypoint.py is the M3 image's entry point (Spec 006 section 6.4). The test fakes
+# (tests/fakes_*.py) and the shared test support (install_support.py, helpers.py) are checked as strictly
+# as the rest: Harness (tests/fakes_junos.py) passes FakeClock, and FakeConnector with its FakeNetconf and
+# FakeSsh, where transport.Clock, Connector, Netconf and Ssh are expected, so mypy checks each fake
+# against the interface it stands in for. The test modules themselves are not type-checked.
+files = [
+  "src/jwicket", "tools", "deploy/container/entrypoint.py",
+  "tests/fakes_junos.py", "tests/fakes_onbox.py", "tests/install_support.py", "tests/helpers.py",
+]
 
 [[tool.mypy.overrides]]
 # Libraries without type information, imported lazily: PyEZ and lxml (on the device and in the
