@@ -170,7 +170,7 @@ flowchart TB
 | Boundary | What crosses it | Enforced by the device (Junos) | Enforced by J-Wicket | Proven? |
 | --- | --- | --- | --- | --- |
 | **B1** Workstation to listener | HTTP requests and responses: the password once at sign-in, the session cookie, the CSRF token, device data | TLS on the management address is the only access path (governance D27, 2026-12-08). A bind on a revenue interface would also need the zone's host-inbound services (spike: `webapi-ssl` admitted TCP 8443) or fxp0 reachability, and firewall filters. | Default bind `127.0.0.1`. Any other bind address needs a certificate and key; there is no plaintext switch ([ADR 0003](adr/0003-tls-off-loopback.md)). TLS 1.2 minimum, compression off, HSTS when TLS is on. Optional Host allowlist (HTTP 421 otherwise). | Tunnel: not used (D27); it was refused on the lab SRX4100 (Q-NET-03). TLS on the device: served on that SRX4100's fxp0, TLS 1.0 and 1.1 refused (Q-TLS-01, met except a provisioning path). Host-inbound by port: one observation on one release (spike T4). |
-| **B2** Other origins in the same browser | Nothing should: cross-site requests, framing, injected script | Nothing | Content-Security-Policy `default-src 'none'`, scripts and styles from `'self'` only, Trusted Types required, `frame-ancestors 'none'`. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` under TLS, named with a random suffix chosen at each start; cookies are not isolated by port, so other services on the same host can receive it ([gap 8](#15-known-gaps-in-the-current-code)). `Origin` must equal the page origin on both POST routes; sign-out also needs the `X-CSRF-Token` header. No CORS headers. `nosniff`, `no-referrer`, `Cache-Control: no-store`. | Implemented |
+| **B2** Other origins in the same browser | Nothing should: cross-site requests, framing, injected script | Nothing | Content-Security-Policy `default-src 'none'`, scripts and styles from `'self'` only, Trusted Types required, `frame-ancestors 'none'`. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` under TLS, named with a random suffix chosen at each start; cookies are not isolated by port, so other services on the same host can receive it ([gap 8](#15-known-gaps-in-the-current-code)). Every `/api/` route refuses a request whose `Sec-Fetch-Site` is present and not `same-origin` or `none`. `Origin` must equal the page origin on both POST routes; every signed-in route, GETs included, and sign-out also need the `X-CSRF-Token` header. No CORS headers. `nosniff`, `no-referrer`, `Cache-Control: no-store`. | Implemented |
 | **B3** Unauthenticated to signed-in | Request line and headers (at most 16 KiB together), query (at most 20 fields), body (at most 8 KiB, `Content-Length` required) | Nothing | Without a session a client can fetch only `/`, `/static/*`, `/healthz` and `GET /api/session`, and can call `POST /api/login` and `POST /api/logout`. Every other route refuses to read without a session (401, with a `reason` that says why when J-Wicket knows; [section 3.4](#34-session-end)). One checks a parameter first: `GET /api/export?format=xml` without a session is 400, not 401, with no device read either way. Connection cap (8); the TLS handshake and the whole request must arrive within the socket timeout (10 s); one request per connection; route and method allowlist; scope pattern, filter and log-parameter validation; read-rate floors; sign-in limits. | Implemented |
 | **B4** J-Wicket to mgd, as the operator | User name and password once per sign-in. Allowlisted RPCs with validated parameters. Replies: the configuration subtrees J-Wicket parses (for the inventory, `[edit security]` `policies`, `zones` and `address-book`, plus `applications`, per scope; never all of `[edit security]`, which holds IKE pre-shared keys) and operational data. | Authentication (local password, RADIUS, TACACS+, in the configured authentication order). The operator's login class on every RPC and configuration hierarchy, including logical-system and tenant confinement. NETCONF `connection-limit` and `rate-limit`. Login retry options. Each RPC logged as `UI_NETCONF_CMD`. | NETCONF host must be a loopback address and the port below 1024 (settings refuse anything else). Password only: PyEZ is told not to offer the daemon account's SSH keys and not to read its `~/.ssh/config`. RPC allowlist; RPC names are constants, or come from a fixed list (`REPORT_TYPES`) selected by a checked parameter, and every name is checked against the allowlist; configuration filters are constants. Committed database only. One RPC in flight per operator. At most 4 signed-in operators (`max_sessions`), two sessions per Junos user by default. RPC timeout 30 s. No password stored by J-Wicket. | Q-AUTH-01 met except the SSH-key case on one lab SRX4100; Q-AUTH-02 not run; Q-AUTH-03 partial ([dev3 evidence](evidence/2026-11-26-srx4100-dev3/README.md)) |
 | **B5** J-Wicket to mgd, as the daemon account (`lab-token` only) | Allowlisted RPCs and replies | Only the extension-service `username` account's login class. There is no per-operator identity. | Allowed only with a loopback bind. Token of at least 32 ASCII characters, from a mode-0600 file, compared in constant time. Every screen names the backend and the account. In the audit trail the `start` and `login` records name the backend; every record of a signed-in action names the account (`user`). | The PyEZ local path is verified by the spike (T5, as `jcluser`, class `j-super-user`). J-Wicket's use of it has not run on a device. |
@@ -230,7 +230,7 @@ sequenceDiagram
   participant J as sshd and mgd on loopback
   participant A as RADIUS or TACACS+
   B->>W: POST /api/login with user name and password (JSON)
-  W->>W: Origin must equal the page origin, else 403
+  W->>W: Sec-Fetch-Site, if sent, must be same-origin or none, and Origin must equal the page origin, else 403
   W->>W: JSON body check, else 400
   W->>W: user name and secret format checks, else 401 (no throttle cost)
   W->>W: failed sign-ins for this name from this source (5 a minute) and from this source (20), else 429
@@ -321,7 +321,9 @@ sequenceDiagram
   participant W as J-Wicket
   participant M as mgd on the operator's own session
   B->>W: GET /api/inventory for one scope
-  W->>W: find the session by the cookie digest, check the scope pattern
+  W->>W: Sec-Fetch-Site, if sent, must be same-origin or none, else 403
+  W->>W: find the session by the cookie digest, else 401; X-CSRF-Token must be its token, else 403
+  W->>W: check the scope pattern
   W->>W: this session read the same scope under 2 s ago, so answer with that read (meta.reused), no RPC and no audit line
   W->>W: that same read is still running, so wait for it (one request at most, 5 s at most), else 429 busy
   W->>W: at most one read per 2 s per operator for this endpoint, else 429 rate
@@ -368,7 +370,7 @@ promises a fresh one, and `/api/health` keeps none: a second tab within its 5 s 
 stateDiagram-v2
   [*] --> SignedOut
   SignedOut --> Active: Junos accepts the sign-in
-  Active --> Active: a foreground request resets the idle timer, X-JWicket-Background requests do not
+  Active --> Active: a foreground request with the CSRF token resets the idle timer, X-JWicket-Background requests do not
   Active --> Closed: sign-out with Origin and CSRF token
   Active --> Closed: idle 15 min or absolute 8 h
   Active --> Closed: the NETCONF session is lost
@@ -385,8 +387,11 @@ audited as `session_ended`; the others have their own events ([section 3.2](#32-
 
 **Idle time counts the operator's activity, not polls.** A GET that carries
 `X-JWicket-Background: 1` is answered as usual but leaves the session's idle clock where it was.
-Every other request does reset it: a GET without the header or with any other value, and every
-POST, whatever its headers ([`api.is_background`](../src/jwicket/api.py)). The browser sends the
+Every other request that carries the session's CSRF token does reset it: a GET without the header
+or with any other value, and every POST, whatever its headers
+([`api.is_background`](../src/jwicket/api.py)). A request without the token never does; only
+`GET /api/session` and a sign-out refused for the token get that far without it
+([gap 8](#15-known-gaps-in-the-current-code)). The browser sends the
 header on every GET unless the operator used the keyboard, pointer, wheel or touch screen, or
 brought the tab back into view, since its last foreground request. When such input has waited 60 s
 without a foreground request to report it, the browser sends a keep-alive (`GET /api/session`), at
@@ -986,7 +991,7 @@ hand-written web server in the same position on the routing engine, without a PS
 | Cross-site scripting | CVE-2024-21620 | CSP with no inline script or style and Trusted Types required. The UI builds DOM with `createElement` and `textContent`; a test bans `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `DOMParser` and inline handlers. API responses are ASCII JSON with `nosniff`; errors are JSON too. | [`web/http.py`](../src/jwicket/web/http.py), [`static/`](../src/jwicket/static/) | `test_csp_is_strict`, `test_response_json_is_ascii` ([`test_api_units.py`](../tests/test_api_units.py)); `test_headers_on_every_response_including_errors` ([`test_http_server.py`](../tests/test_http_server.py)); `test_no_html_or_code_injection_apis`, `test_scripts_are_external_with_no_inline_body`, `test_no_inline_style_or_event_handlers` ([`test_static.py`](../tests/test_static.py)) |
 | Missing authentication for a critical function; configuration left in temporary files | CVE-2023-36846, -36847, -36851; CVE-2024-21619 | Every API route except session status, sign-in and sign-out needs a session. Only modelled fields leave the read adapters; raw XML never does; outbound-SSH `secret` and `device-id` are never copied. No device data on disk: exports are built in memory; `Cache-Control: no-store` on every response. | [`api.py`](../src/jwicket/api.py), [`live.py`](../src/jwicket/live.py), [`junos/inventory.py`](../src/jwicket/junos/inventory.py) | `test_api_requires_a_session_cookie`, `test_planted_cookie_is_never_adopted`, `test_no_secret_in_any_response`, `test_audit_trail_never_holds_credentials` ([`test_http_server.py`](../tests/test_http_server.py)); `test_requires_sign_in` ([`test_live.py`](../tests/test_live.py)); `test_no_secret_or_device_id_in_serialised_inventory` ([`test_inventory.py`](../tests/test_inventory.py)); `test_inventory_filter_is_narrow` ([`test_session.py`](../tests/test_session.py)) |
 | XPath or command injection, with an administrator's session reused after logout | CVE-2024-39565 | RPC names are constants, except the report reads, whose `<type>` suffix comes from a fixed list (`REPORT_TYPES`) after the request's value is checked against it; every name is checked against an allowlist of read-only calls. Configuration filters are constants, sent by a separate method. Session filters are validated (prefix, port, protocol, application and interface patterns). Log files must be configured syslog files. A report expression is limited in characters and length and sent as an RPC parameter value, never CLI text. Every operator has their own device session; sign-out, timeout and session loss close it on the server. | [`junos/session.py`](../src/jwicket/junos/session.py), [`junos/sessions.py`](../src/jwicket/junos/sessions.py), [`junos/logs.py`](../src/jwicket/junos/logs.py), [`auth/sessions.py`](../src/jwicket/auth/sessions.py) | `test_allowlist_is_read_only`, `test_disallowed_rpc_never_reaches_the_device`, `test_disallowed_rpc_refused_before_pyez_is_touched` ([`test_session.py`](../tests/test_session.py)); `test_bad_values_are_refused`, `test_log_file_allowlist_and_validation`, `test_expression_validation` ([`test_live.py`](../tests/test_live.py)); `test_malformed_scope_is_400`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_remove_drop_close_all_close_devices`, `test_idle_expiry_closes_device` ([`test_auth.py`](../tests/test_auth.py)) |
-| Cross-site request forgery | None found: no 2023-2025 J-Web CVE is classed as CSRF in NVD ([nvd-jweb]) | Cookie `SameSite=Strict` and `HttpOnly`. `Origin` must equal the page origin on sign-in (which also stops login CSRF) and sign-out; sign-out also needs the CSRF token header. Every GET is read-only. | [`web/http.py`](../src/jwicket/web/http.py), [`api.py`](../src/jwicket/api.py) | `test_login_requires_same_origin`, `test_login_sets_a_strict_session_cookie`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_same_origin` ([`test_api_units.py`](../tests/test_api_units.py)) |
+| Cross-site request forgery | None found: no 2023-2025 J-Web CVE is classed as CSRF in NVD ([nvd-jweb]) | Cookie `SameSite=Strict` and `HttpOnly`. Every `/api/` request whose `Sec-Fetch-Site` is present and not `same-origin` or `none` gets 403 before its session is looked up, which also refuses a page on another port of the same host, which `SameSite` counts as the same site ([gap 8](#15-known-gaps-in-the-current-code)). Every signed-in route needs the CSRF token header, GETs included, and only a request with it refreshes the idle clock. `Origin` must equal the page origin on sign-in (which also stops login CSRF) and sign-out; sign-out also needs the token. Every GET is read-only. | [`web/http.py`](../src/jwicket/web/http.py), [`api.py`](../src/jwicket/api.py), [`static/js/api.js`](../src/jwicket/static/js/api.js) | `FetchSiteTests`, `CsrfTokenTests`, `SessionEndpointTests`, `OverHttpTests` ([`test_fetch_site.py`](../tests/test_fetch_site.py)); [`csrf.test.mjs`](../tests/js/csrf.test.mjs); `test_login_requires_same_origin`, `test_login_sets_a_strict_session_cookie`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_same_origin` ([`test_api_units.py`](../tests/test_api_units.py)) |
 
 ### Other classes in the same record
 
@@ -1038,7 +1043,9 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
   (`backups` + 1), about 4 MB at the defaults. It is not tamper-evident and not forwarded off the
   device, and its retention is unmeasured ([SECURITY.md, known gap 9](../SECURITY.md#known-gaps)).
   Junos's own `UI_NETCONF_CMD` records are the device-side trail.
-- The session cookie is not isolated by port ([gap 8](#15-known-gaps-in-the-current-code)).
+- The session cookie is not isolated by port, so a service on another port of the same host that
+  receives it can read the CSRF token from `GET /api/session` and read through the operator's
+  session ([gap 8](#15-known-gaps-in-the-current-code)).
 - A named account can be locked out on purpose by failing its sign-in, and 20 failed sign-ins a
   minute from one source address delay every operator's sign-in from it ([section 7](#7-junos-aaa)).
 - `language python3` lets unsigned Python run on the routing engine, which is a posture change in
@@ -1049,7 +1056,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 Each is an observation from reading the code on 2026-11-24, for the owners of those files and the
 Q-SEC-01 review, checked again against the code on 2026-11-25 after the UI follow-up. Gaps 1 and 2
 were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were closed on
-2026-12-08. They keep their numbers, with what changed, so that links to them still lead here.
+2026-12-08, and gap 8 was narrowed on 2026-12-09. They keep their numbers, with what changed, so
+that links to them still lead here.
 
 1. **Closed: the session-list guard failed open.** It used to pull the rows with no 5,000-session
    check when the summary read failed or a filtered summary had no match count. Now
@@ -1098,13 +1106,29 @@ were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were 
    wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
 7. **Partial omission is invisible.** A configuration part hidden by a deny rule cannot be told from
    one that is not configured ([section 7](#omit-or-refuse)).
-8. **The session cookie is not isolated by port.** Cookies do not separate services by port
-   ([RFC 6265, section 8.5][rfc6265-85]): any other web service the operator's browser reaches on the
-   same host name receives the J-Wicket cookie. Under TLS, where the cookie is `Secure`, that is any
-   HTTPS service on the same host name, such as J-Web on the same management address. On the
+8. **Narrowed: the session cookie is not isolated by port.** Cookies do not separate services by
+   port ([RFC 6265, section 8.5][rfc6265-85]): any other web service the operator's browser reaches
+   on the same host name receives the J-Wicket cookie. Under TLS, where the cookie is `Secure`, that
+   is any HTTPS service on the same host name, such as J-Web on the same management address. On the
    development server it is any service on `127.0.0.1`. The random per-start suffix in the cookie
    name ([`web/http.py`](../src/jwicket/web/http.py)) only stops two J-Wicket daemons from
-   overwriting each other's cookie; it hides nothing.
+   overwriting each other's cookie; it hides nothing. `SameSite=Strict` does not help either:
+   another port of the same host is the same site. Since 2026-12-09 a page that such a service
+   serves can no longer read through the operator's session or keep it alive from the operator's
+   browser. Every `/api/` route, public ones included, refuses a request whose `Sec-Fetch-Site`
+   header is present and is not `same-origin` or `none` (403, `reason: fetch-site`) before its
+   session is looked up ([`api.fetch_site_refused`](../src/jwicket/api.py)); that browsers send the
+   header, and that a page cannot set it, is **inferred** from the Fetch Metadata specification and
+   was not checked in a browser. Every signed-in route needs the session's CSRF token, GETs
+   included (403, `reason: csrf`), and only a request that carries it refreshes the idle clock, so
+   `GET /api/session` from such a page answers but keeps nothing alive. The page cannot read the
+   token from that answer: it is another origin, and J-Wicket sends no CORS headers. A request
+   without `Sec-Fetch-Site` (curl, the installers, the lab tools, a browser too old to send it) is
+   let through to the token check, so such a browser is held back by the token alone.
+   [`test_fetch_site.py`](../tests/test_fetch_site.py) walks the router the daemon serves. What
+   remains: a service that receives the cookie on its own server side can send it to
+   `GET /api/session`, read the token there and read through the operator's session, and the
+   cookie still reaches every such service.
 
 ## 16. Where the product departs from the spike
 
