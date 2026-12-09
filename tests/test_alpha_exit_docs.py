@@ -6,14 +6,20 @@ these files. This module checks what is particular to them:
 * every Alpha Exit bullet in docs/governance.md has its row, in order, in the plan's closing table, and
   each row links at least one step and states what passes and what stops;
 * the plan's steps run from 0 to 7, each has a Pass and a Stop list, and each device write or
-  device-state change names who types passwords, its commit comment and its rollback;
-* the restart step names the reviewed restart command and needs the owner's go;
+  device-state change names who types passwords, its commit comment and its rollback; the pre-flight
+  and the baseline only read;
+* the run is the owner's choice, an upgrade of dev6 by M3 with the state directory that holds its
+  receipt, and the removal uses the same method; the restart step names the reviewed restart command
+  and needs the owner's go;
 * every installer command in the plan and the template, typed directly or through the container image,
   uses options the built CLI accepts, and every fenced one parses;
-* every ``Provenance ...`` line the plan quotes is one the installer prints, and steps 2 and 3 expect
-  the lines their commands print (the installer stops at the first source that passes);
+* every ``Provenance ...`` line the plan quotes is one the installer prints, and step 3 expects the lines
+  the image's installer prints (it has no gh, so P-A is skipped and P-C passes);
 * the template has every field an Alpha Exit record needs, says that it passes no gate or matrix cell,
   and neither file calls a result certified;
+* a record copied from the template, its placeholders filled, passes ``tools/release_record.py``'s
+  checks of its known limitations, and its links there resolve; step 7 runs ``alpha-exit`` with
+  arguments it accepts;
 * docs/releases/README.md links both files, and SECURITY.md's supported-versions table says that an
   alpha candidate is unsupported and lab only.
 """
@@ -22,15 +28,18 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
 import re
+import sys
 import unittest
 from pathlib import Path
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, ClassVar, Dict, List, Sequence, Tuple
 
 import fakes_junos
-from test_docs import command_words, fenced_lines, inline_code, inline_targets, installer_module, sections
+from test_docs import anchors, command_words, fenced_lines, inline_code, inline_targets, installer_module, sections
 
 ROOT = Path(__file__).resolve().parent.parent
+TOOLS = ROOT / "tools"
 PLAN = ROOT / "docs" / "test-plans" / "srx4100-alpha-exit.md"
 TEMPLATE = ROOT / "docs" / "releases" / "alpha-exit-template.md"
 RELEASES_README = ROOT / "docs" / "releases" / "README.md"
@@ -45,6 +54,10 @@ RESTART = "request extension-service restart-daemonize-app jwicket.py"
 CERTIFIED = re.compile(r"\b(?:certified|certify|certifies|certification)\b", re.IGNORECASE)
 NEGATION = re.compile(r"\b(?:not|never|no|nothing)\b", re.IGNORECASE)
 WORD = re.compile(r"[a-z0-9]+")
+# Links that the release page resolves: the record's known limitations may only use these.
+BLOB = "https://github.com/robertsonc/jwicket/blob/main/"
+# A placeholder of the template; one may hold another, and may run over a line break.
+PLACEHOLDER = re.compile(r"<[^<>]*>")
 
 
 def text(path: Path) -> str:
@@ -114,15 +127,24 @@ def labelled(body: str, label: str) -> str:
     return ""
 
 
+def release_record() -> Any:
+    """``tools/release_record.py`` as a module (stdlib only)."""
+    if str(TOOLS) not in sys.path:
+        sys.path.insert(0, str(TOOLS))
+    return importlib.import_module("release_record")
+
+
 def installer_commands(source: str) -> List[Tuple[List[str], bool]]:
-    """Each installer command's arguments after ``jwicket-install`` (or after the container image's name),
-    with whether it came from a fenced block (fenced commands are complete; inline ones may be parts)."""
+    """Each installer command's arguments after ``jwicket-install``, or after the container image's name in
+    a ``docker run`` or at the start of an inline span, with whether it came from a fenced block (fenced
+    commands are complete; inline ones may be parts)."""
     found: List[Tuple[List[str], bool]] = []
     for fenced, lines in ((True, fenced_lines(source)), (False, inline_code(source))):
         for command in lines:
             argv = command_words(command)
             for index, word in enumerate(argv):
-                if word == "jwicket-install" or word.startswith("jwicket-install:"):
+                image = word.startswith("jwicket-install:") and (index == 0 or argv[:2] == ["docker", "run"])
+                if word == "jwicket-install" or image:
                     rest = argv[index + 1 :]
                     if rest and not rest[0].startswith("-"):
                         found.append((rest, fenced))
@@ -182,12 +204,12 @@ class AlphaExitStepTests(unittest.TestCase):
                 self.assertTrue(comment, "the step names its commit comment, or says there is none")
                 self.assertTrue(labelled(body, "Rollback"), "the step names its rollback")
                 self.assertIn("owner's go", labelled(body, "Kind"))
-        # The uninstall of dev6 and its residue, the install, the restart and the removal change the device.
-        self.assertLessEqual({"0", "3", "4", "6"}, device_steps)
+        # The upgrade, the restart, the removal and the residue's clean-up change the device.
+        self.assertLessEqual({"3", "4", "6", "6b"}, device_steps)
 
     def test_read_only_steps_are_marked_so(self) -> None:
         steps = plan_steps()
-        for number in ("1", "5"):
+        for number in ("0", "1", "5"):
             self.assertTrue(labelled(steps[number], "Kind").startswith("read-only"), number)
 
     def test_restart_step_names_the_reviewed_command(self) -> None:
@@ -197,13 +219,25 @@ class AlphaExitStepTests(unittest.TestCase):
         self.assertIn("one new start line", body)
         self.assertIn("C8", body)
 
-    def test_step_zero_uses_the_receipt_and_leaves_the_labs_alone(self) -> None:
-        body = plan_steps()["0"]
-        self.assertIn("jwicket-install:0.1.0.dev6 uninstall", body)
-        self.assertIn("QA sweep state directory", body)
-        self.assertIn("commit confirmed 5", body)
+    def test_the_run_is_an_upgrade_by_m3_with_the_receipt(self) -> None:
+        # The owner's choice on 2026-12-09: "Upgrade", not a fresh install after removing dev6.
+        self.assertIn("as an **upgrade** of the running dev6", sections(text(PLAN), 2)["Preconditions"])
+        steps = plan_steps()
+        self.assertIn("jwicket-install:0.1.0.dev6 status", steps["0"])
+        self.assertIn("jwicket-install:<version> install --release <tag>", steps["3"])
+        self.assertIn("jwicket-install:<version> uninstall", steps["6"])
+        for number in ("0", "3", "6"):
+            self.assertIn("QA sweep state directory", steps[number], number)
+        self.assertIn("commit confirmed 5", steps["6b"])
         rules = sections(text(PLAN), 2)["Rules for every step"]
         self.assertIn("no `containerlab`", rules)
+
+    def test_the_plan_is_not_covered_by_the_dev6_decision(self) -> None:
+        decision = "docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md"
+        for path in (PLAN, TEMPLATE):
+            flat = " ".join(text(path).split())
+            self.assertIn(BLOB + decision, flat, path.name)
+            self.assertIn("authorizes no hardware SRX", flat, path.name)
 
 
 class AlphaExitCommandTests(unittest.TestCase):
@@ -236,14 +270,15 @@ class AlphaExitCommandTests(unittest.TestCase):
                         self.parser.parse_args(argv)
                     except SystemExit:
                         wrong.append(f"{path.name}: refused by argparse: {' '.join(argv)}")
-        self.assertGreaterEqual(checked, 6, "the plan's install, uninstall, status and fetch commands")
+        self.assertGreaterEqual(checked, 6, "the plan's status, install and uninstall commands")
         self.assertEqual(wrong, [])
 
-    def test_the_container_command_is_checked_too(self) -> None:
-        # Step 0's uninstall runs through the dev6 image, so the test above must see past "docker run".
-        lines = [line for line in fenced_lines(text(PLAN)) if "jwicket-install:0.1.0.dev6 uninstall" in line]
-        self.assertEqual(len(lines), 1)
-        self.assertEqual(installer_commands("```\n" + lines[0] + "\n```")[0][0][0], "uninstall")
+    def test_the_container_commands_are_checked_too(self) -> None:
+        # Every device command runs through an image, so the test above must see past "docker run": the
+        # pre-flight's status, the upgrade's dry run and apply, and the uninstall's.
+        lines = [line.strip() for line in fenced_lines(text(PLAN)) if line.strip().startswith("docker run")]
+        found = [installer_commands("```\n" + line + "\n```")[0][0][0] for line in lines]
+        self.assertEqual(found, ["status", "install", "install", "uninstall", "uninstall"])
 
 
 class AlphaExitProvenanceTests(unittest.TestCase):
@@ -261,7 +296,7 @@ class AlphaExitProvenanceTests(unittest.TestCase):
         cls.data = fakes_junos.make_bundle()
         cls.identity = fakes_junos.bundle_identity(cls.data)
 
-    def printed(self, use_gh: bool) -> List[str]:
+    def printed(self, use_gh: bool, gh_installed: bool = True) -> List[str]:
         provenance = self.provenance
         record = f"{hashlib.sha256(self.data).hexdigest()}  {provenance.BUNDLE_NAME}\n".encode("ascii")
         record_url = provenance.record_url(provenance.DEFAULT_REPO, self.TAG)
@@ -281,6 +316,9 @@ class AlphaExitProvenanceTests(unittest.TestCase):
                 return 0, f"gh version {floor} (2026-01-01)\n"
             return (0, "") if list(argv[1:3]) == ["release", "verify-asset"] else (1, "")
 
+        def which(name: str) -> Any:
+            return None if name == "gh" and not gh_installed else f"/usr/bin/{name}"
+
         sources = provenance.Sources(repo=provenance.DEFAULT_REPO, tag=self.TAG, use_gh=use_gh)
         _, attempts = provenance.establish(
             self.data,
@@ -289,7 +327,7 @@ class AlphaExitProvenanceTests(unittest.TestCase):
             sources,
             runner=runner,
             fetcher=Record(),
-            which=lambda name: f"/usr/bin/{name}",
+            which=which,
         )
         return [
             f"Provenance {a.source}: {a.outcome} ({a.detail})".replace(self.TAG, "<tag>") for a in attempts
@@ -317,13 +355,13 @@ class AlphaExitProvenanceTests(unittest.TestCase):
         self.assertTrue(quoted)
         self.assertEqual([span for span in quoted if span not in printable], [])
 
-    def test_steps_two_and_three_expect_what_their_commands_print(self) -> None:
-        steps = plan_steps()
-        two = inline_code(steps["2"])
-        for line in self.printed(use_gh=True) + self.printed(use_gh=False):
-            self.assertIn(line, two)
-        three = [span for span in inline_code(steps["3"]) if span.startswith("Provenance ")]
-        self.assertEqual(three, self.printed(use_gh=True))
+    def test_without_gh_installed_the_same_lines_are_printed(self) -> None:
+        # The M3 image has no gh: the installer finds none on PATH and prints what --no-gh prints.
+        self.assertEqual(self.printed(use_gh=True, gh_installed=False), self.printed(use_gh=False))
+
+    def test_step_three_expects_what_the_image_prints(self) -> None:
+        three = [span for span in inline_code(plan_steps()["3"]) if span.startswith("Provenance ")]
+        self.assertEqual(three, self.printed(use_gh=True, gh_installed=False))
 
 
 class AlphaExitTemplateTests(unittest.TestCase):
@@ -389,6 +427,82 @@ class AlphaExitTemplateTests(unittest.TestCase):
                 start = max(flat.rfind(". ", 0, match.start()), flat.rfind("| ", 0, match.start()), 0)
                 with self.subTest(path=path.name, at=match.start()):
                     self.assertRegex(flat[start : match.start()], NEGATION, "only 'not' or 'never' certified")
+
+
+class AlphaExitRecordTests(unittest.TestCase):
+    """A record copied from the template passes what ``tools/release_record.py alpha-exit`` checks before
+    it copies the record's known limitations, unchanged, into the release notes (Spec 006 section 11.6)."""
+
+    TAG = "v0.1.0.dev7"
+    COMMIT = "89abcdef" * 5
+    RECORD = f"docs/releases/{TAG}.alpha-exit.md"
+    DEVICE_RECORD = "docs/evidence/2026-12-10-srx4100-alpha-exit/README.md"
+    VALUES: ClassVar[Dict[str, str]] = {
+        "<tag>": TAG, "<version>": TAG[1:], "<platform>": "srx4100", "<date>": "2026-12-10"
+    }
+
+    def filled(self) -> str:
+        """The template as a copy would be: its note deleted, every placeholder replaced."""
+        record = "\n".join(line for line in text(TEMPLATE).splitlines() if not line.startswith(">")) + "\n"
+        for placeholder, value in self.VALUES.items():
+            record = record.replace(placeholder, value)
+        count = 1
+        while count:  # a placeholder may hold another: the inner one goes first
+            record, count = PLACEHOLDER.subn("filled", record)
+        return record
+
+    def test_every_placeholder_is_filled(self) -> None:
+        self.assertNotIn("<", self.filled())
+
+    def test_a_filled_copy_passes_record_limitations(self) -> None:
+        module = release_record()
+        limitations = module.record_limitations(self.filled(), self.TAG, self.RECORD)
+        self.assertIn(BLOB + self.DEVICE_RECORD, limitations, "the limitations link the device record")
+        self.assertIn("J-Web", limitations)
+        notes = "\n".join([module.NOTES_TITLE.format(tag=self.TAG), "", module.ALPHA_EXIT_SLOT, ""])
+        updated = module.alpha_exit_notes(
+            notes, tag=self.TAG, repo="robertsonc/jwicket", commit=self.COMMIT, path=self.RECORD,
+            limitations=limitations,
+        )
+        self.assertNotIn(module.ALPHA_EXIT_SLOT, updated)
+        self.assertIn(limitations, updated)
+
+    def test_the_unfilled_section_is_one_item_per_line_with_absolute_links(self) -> None:
+        module = release_record()
+        body = sections(text(TEMPLATE), 2)["Known limitations"]
+        module.check_no_relative_links(body, "the template's known limitations")
+        module.check_unwrapped(body, "the template's known limitations")
+
+    def test_the_known_limitations_links_resolve_here(self) -> None:
+        checked = 0
+        for line in sections(text(TEMPLATE), 2)["Known limitations"].splitlines():
+            for target in inline_targets(line):
+                self.assertTrue(target.startswith(BLOB), target)
+                path, _, anchor = target[len(BLOB) :].partition("#")
+                if "<" in path:  # the device record, named once the run has a date
+                    continue
+                checked += 1
+                with self.subTest(target=target):
+                    self.assertTrue((ROOT / path).is_file())
+                    if anchor:
+                        self.assertIn(anchor, anchors(ROOT / path))
+        self.assertGreaterEqual(checked, 6)
+
+    def test_the_known_limitations_name_the_cookie_gap(self) -> None:
+        body = " ".join(sections(text(TEMPLATE), 2)["Known limitations"].split())
+        self.assertIn("architecture, gap 8", body)
+        self.assertIn("J-Web on the same management address", body)
+
+    def test_step_seven_runs_alpha_exit_with_arguments_it_accepts(self) -> None:
+        body = plan_steps()["7"]
+        commands = [command_words(line) for line in fenced_lines(body)]
+        runs = [words[2:] for words in commands if words[:2] == ["python3", "tools/release_record.py"]]
+        self.assertEqual(len(runs), 1, "step 7 runs release_record.py once")
+        args = release_record().parse_args(runs[0])
+        self.assertEqual(args.command, "alpha-exit")
+        self.assertEqual(args.record, "docs/releases/<tag>.alpha-exit.md")
+        # Spec 006 section 11.6: that an immutable release's notes stay editable is inferred.
+        self.assertIn("can still be edited is **inferred**", " ".join(body.split()))
 
 
 class AlphaExitLinkTests(unittest.TestCase):
