@@ -1526,10 +1526,14 @@ file show /etc/ssh/ssh_host_ed25519_key.pub
 Save the one line it prints (it starts with `ssh-ed25519`) to a file on the workstation, then run
 `ssh-keygen -lf <that file>`, or pipe the line in: `printf '%s\n' '<the line>' | ssh-keygen -lf -`.
 Its `SHA256:` value must equal the one `ssh` showed. On the lab SRX4100, Junos 25.2R1-S1.4, on
-2026-12-09, it did (**verified on SRX4100**, by hand, owner-verified;
+2026-12-09, `file show` printed the public keys, and the ED25519 line's fingerprint was the one the
+installer had printed as verified for that device in earlier runs (**verified on SRX4100**,
+owner-verified, not certified; the reads ran over SSH from the owner's workstation;
 [record](https://github.com/robertsonc/jwicket/blob/main/docs/evidence/2026-12-09-srx4100-reads/README.md)).
-If `ssh` names another key type, read the matching file, such as `ssh_host_ecdsa_key.pub`
-(**inferred**). On Windows, the OpenSSH client includes `ssh-keygen` (**inferred**).
+That such a read is an independent check only from the console or from a session whose key you
+verified another way is **inferred**. If `ssh` names another key type, read the matching file, such
+as `ssh_host_ecdsa_key.pub` (**inferred**). On Windows, the OpenSSH client includes `ssh-keygen`
+(**inferred**).
 
 Or pass `--accept-new-host-key` at a terminal: the installer prints the SHA-256 fingerprint (compare
 it the same way), asks you to type `yes`, records it in its own known-hosts file and in the

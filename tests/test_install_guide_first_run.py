@@ -35,8 +35,12 @@ SRC = ROOT / "src" / "jwicket"
 FENCE = re.compile(r"^\s*(```+|~~~+)")
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 
-# The evidence record of the host-key read (added by a parallel change; linked by its path).
+# The evidence record of the host-key read, added by a parallel change. Until it is in this tree the
+# guide links it on github.com, which test_docs does not check; once it is here, only the relative link
+# (which test_docs checks) may remain.
 HOST_KEY_RECORD = "docs/evidence/2026-12-09-srx4100-reads/README.md"
+HOST_KEY_RELATIVE = "](evidence/2026-12-09-srx4100-reads/README.md)"
+HOST_KEY_ABSOLUTE = "](https://github.com/robertsonc/jwicket/blob/main/docs/evidence/2026-12-09-srx4100-reads/README.md)"
 
 
 def flat(text: str) -> str:
@@ -387,8 +391,20 @@ class StatusLineTests(unittest.TestCase):
         body = flat(section(self.guide, "Unknown host key"))
         self.assertIn("file show /etc/ssh/ssh_host_ed25519_key.pub", body)
         self.assertIn("`ssh-keygen -lf <that file>`", body)
-        self.assertIn(HOST_KEY_RECORD, body)
         self.assertNotIn("how to read it in the Junos CLI is **unknown**", body)
+        # The claim says what the record says: the reads ran over SSH, not by hand, and the fingerprint
+        # matched the one the installer had printed as verified, not one a first ssh connection showed.
+        self.assertNotIn("by hand", body)
+        self.assertIn("the one the installer had printed as verified for that device in earlier runs", body)
+        self.assertIn("**inferred**", body.split("in earlier runs", 1)[1].split(". If `ssh`", 1)[0])
+
+    def test_host_key_record_link_becomes_relative_once_the_record_lands(self) -> None:
+        body = flat(section(self.guide, "Unknown host key"))
+        if (ROOT / HOST_KEY_RECORD).is_file():
+            self.assertIn(HOST_KEY_RELATIVE, body, f"{HOST_KEY_RECORD} is in the tree: link it relatively")
+            self.assertNotIn(HOST_KEY_ABSOLUTE, body)
+        else:
+            self.assertIn(HOST_KEY_ABSOLUTE, body)
 
 
 if __name__ == "__main__":
