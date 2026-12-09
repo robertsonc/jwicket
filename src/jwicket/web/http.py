@@ -1,8 +1,9 @@
 """Request and response types, security headers, cookies and same-origin checks.
 
 Defaults are strict and not configurable: a strict Content-Security-Policy with no inline script or
-style (the spike needed 'unsafe-inline'; the product does not), no framing, no referrer, no caching
-of API responses, and same-origin enforcement on every state-changing request.
+style (the spike needed 'unsafe-inline'; the product does not), Trusted Types required with no policy
+allowed (the UI never hands a string to an HTML or script sink, so it needs none), no framing, no
+referrer, no caching of API responses, and same-origin enforcement on every state-changing request.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from urllib.parse import parse_qs
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
     "font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; "
-    "require-trusted-types-for 'script'"
+    "require-trusted-types-for 'script'; trusted-types 'none'"
 )
 
 BASE_HEADERS: Tuple[Tuple[str, str], ...] = (

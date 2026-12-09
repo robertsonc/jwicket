@@ -5,6 +5,7 @@
   four characters).
 * The audit trail cannot share the diagnostic log's file, which any client can rotate.
 * A JSON body nested too deeply for the parser is a 400, not a 500 with a traceback at ERROR.
+* The Content-Security-Policy forbids creating any Trusted Types policy.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from helpers import BRANCH, LiveServer, make_app, parse_raw_response, wait_until
 from jwicket import resources
 from jwicket.devserver import FixtureBackend
 from jwicket.logs import MAX_LOGGED_REQUEST, clip_request_text, escape_controls, escape_handlers
+from jwicket.resources import STATIC_DIR
 from jwicket.settings import (
     ConfigError,
     LogSettings,
@@ -30,7 +32,7 @@ from jwicket.settings import (
     check_log_paths,
     parse_settings,
 )
-from jwicket.web.http import Request, Response
+from jwicket.web.http import CSP, Request, Response
 from jwicket.web.server import JWicketServer, Router
 
 # The daemon's format (logs.setup_logging).
@@ -298,6 +300,32 @@ class NestedJsonTests(unittest.TestCase):
         errors = [r.getMessage() for r in log.records.records if r.levelno >= logging.ERROR]
         self.assertEqual(errors, [])
         self.assertEqual(app.sessions.count(), 0)
+
+
+class TrustedTypesPolicyTests(unittest.TestCase):
+    def test_csp_forbids_creating_a_policy(self) -> None:
+        directives = [d.strip() for d in CSP.split(";")]
+        self.assertIn("require-trusted-types-for 'script'", directives)
+        self.assertIn("trusted-types 'none'", directives)
+        self.assertEqual(len(directives), len({d.split()[0] for d in directives}), "a directive appears twice")
+
+    def test_served_header_carries_it(self) -> None:
+        resources.reset_cache()
+        srv = LiveServer(make_app(FixtureBackend(BRANCH)))
+        self.addCleanup(srv.stop)
+        reply = srv.get("/")
+        self.assertEqual(reply.status, 200)
+        self.assertIn("trusted-types 'none'", reply.headers.get("content-security-policy", ""))
+
+    def test_the_ui_creates_no_policy(self) -> None:
+        # With trusted-types 'none' a createPolicy call throws, so the UI must not need one.
+        scripts = sorted(STATIC_DIR.rglob("*.js"))
+        self.assertTrue(scripts)
+        for path in scripts:
+            text = path.read_text(encoding="utf-8")
+            for api in ("trustedTypes", "createPolicy"):
+                with self.subTest(file=path.name, api=api):
+                    self.assertNotIn(api, text)
 
 
 if __name__ == "__main__":
