@@ -18,7 +18,8 @@ The full threat model, trust boundaries and the reasoning behind each control ar
   have. Ask for a private place to send details before you send them.
 - Include, where you can:
   - the commit or pre-release tag, or the bundle's `payload_sha256` from
-    `python3 -I dist/jwicket.py --bundle-self-test`;
+    `python3 -I dist/jwicket.py --bundle-self-test` (the console's **About J-Wicket** panel shows
+    the version and the first 16 hex characters of it);
   - the file, route or setting involved;
   - steps to reproduce, preferably against the development server (`make dev`) and its synthetic
     fixtures;

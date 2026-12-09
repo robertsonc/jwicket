@@ -1,10 +1,12 @@
-"""First-failure texts: what a sign-in by root, a foreign Host header, an unreachable management
-service and a lost connection tell the operator.
+"""First-failure texts and the build label: what a sign-in by root, a foreign Host header, an
+unreachable management service and a lost connection tell the operator, and where the UI says which
+build it is and that it is an unsupported lab pre-release.
 
 The texts change; the controls do not: root is still refused by the format check (401, no throttle
 budget, audited as before), the Host allowlist still answers 421 and never names the allowed hosts,
 and the 503 of an unreachable management service carries nothing new for a client without a session.
-The browser's offline texts are also checked in tests/js/api-holdoff.test.mjs.
+The browser half (the offline texts, the 429 hold-off keyed by ``rows``, the About panel's rows) is
+in tests/js/api-holdoff.test.mjs and tests/js/about.test.mjs.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from jwicket.web.http import CSP
 from jwicket.web.server import HOST_REFUSED
 
 ROOT_NAMES = ("root", "Root", "ROOT")
+LABEL = "Lab pre-release: unsupported, not security-reviewed (gate G1 not passed)"
 
 
 class RootSignInTextTests(unittest.TestCase):
@@ -161,6 +164,36 @@ class FirstFailureStaticTests(unittest.TestCase):
                 self.assertIsNone(re.search(r"tunnel", text, re.IGNORECASE))
                 self.assertIn("jwicket-install status --host <device> --user <user>", text)
 
+
+class BuildLabelStaticTests(unittest.TestCase):
+    """The pre-release label on the sign-in card, and the About panel's two ways in."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.index = static_text("index.html")
+        cls.main = strip_js_comments(static_text("js/main.js"))
+        cls.about = static_text("js/about.js")
+        cls.css = static_text("css/app.css")
+
+    def test_sign_in_card_carries_the_label_as_static_markup(self) -> None:
+        card = self.index[self.index.index('<div class="signin-card">'):]
+        card = card[: card.index("</form>")]
+        self.assertIn(f'<p id="signin-prerelease" class="prerelease">{LABEL}</p>', card)
+        self.assertIn(f"export const PRERELEASE_LABEL = '{LABEL}';", self.about, "one wording in both files")
+        self.assertRegex(self.css, r"(?m)^\.prerelease \{", "styled by a class: no inline style (CSP style-src 'self')")
+        rule = self.css[self.css.index(".prerelease {"):]
+        rule = rule[: rule.index("}")]
+        self.assertNotIn("display: none", rule)
+
+    def test_about_opens_from_the_rail_and_the_palette(self) -> None:
+        self.assertIn("from './about.js'", self.main)
+        self.assertIn("btn('About J-Wicket', 'info', openAbout)", self.main, "the rail's foot")
+        self.assertRegex(self.main, r"id: 'action:about',[^\n]*run: openAbout", "the palette (the way on a phone)")
+        body = self.main[self.main.index("function openAbout()"):]
+        body = body[: body.index("\n}\n")]
+        self.assertIn("aboutFacts(", body)
+        self.assertNotIn("api.", body, "no request of its own: it shows what GET /api/session gave")
+        self.assertNotIn(".style", body)
 
 if __name__ == "__main__":
     unittest.main()
