@@ -376,7 +376,7 @@ export const STATE_HINTS = {
   failed: 'Refresh to try again. If it keeps failing, check the J-Wicket log on the device.',
   'session-lost': 'Sign in again. J-Wicket keeps no password, so it cannot reconnect for you.',
   // Governance D27: TLS on the management address is the only access path, so that is what to check.
-  offline: 'From this computer, check that <management address>:<port> is reachable over HTTPS and that the management source filter admits TCP 9443. An administrator can run jwicket-install status --host <device> --user <user>.',
+  offline: 'From this computer, check that <management address>:<port> is reachable over HTTPS and that the management source filter admits the J-Wicket port (TCP 9443 by default). An administrator can run jwicket-install status --host <device> --user <user>.',
   'count-unknown': 'J-Wicket lists sessions only when it knows the count is small enough; nothing failed on the device.',
   'filter-rejected': 'Remove the device filters, or filter in the browser instead.',
   waiting: 'Another read for your session is running (another tab or window of this session?). J-Wicket tries again by itself.',

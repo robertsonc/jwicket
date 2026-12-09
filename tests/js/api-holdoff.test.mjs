@@ -141,7 +141,7 @@ test('no answer: the texts name the TLS path, the source filter and jwicket-inst
   assert.equal(api.messages.NETWORK_ERROR_TWICE, `J-Wicket did not answer twice in a row. It may be busy (too many open connections) or not running. ${REACH}`);
   assert.equal(
     dom.STATE_HINTS.offline,
-    'From this computer, check that <management address>:<port> is reachable over HTTPS and that the management source filter admits TCP 9443. An administrator can run jwicket-install status --host <device> --user <user>.',
+    'From this computer, check that <management address>:<port> is reachable over HTTPS and that the management source filter admits the J-Wicket port (TCP 9443 by default). An administrator can run jwicket-install status --host <device> --user <user>.',
   );
   for (const text of [api.messages.NETWORK_ERROR, api.messages.NETWORK_ERROR_TWICE, dom.STATE_HINTS.offline]) {
     assert.doesNotMatch(text, /\btunnel\b|\bSSH\b/i);
