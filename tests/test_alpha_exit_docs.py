@@ -10,6 +10,8 @@ these files. This module checks what is particular to them:
 * the restart step names the reviewed restart command and needs the owner's go;
 * every installer command in the plan and the template, typed directly or through the container image,
   uses options the built CLI accepts, and every fenced one parses;
+* every ``Provenance ...`` line the plan quotes is one the installer prints, and steps 2 and 3 expect
+  the lines their commands print (the installer stops at the first source that passes);
 * the template has every field an Alpha Exit record needs, says that it passes no gate or matrix cell,
   and neither file calls a result certified;
 * docs/releases/README.md links both files, and SECURITY.md's supported-versions table says that an
@@ -19,11 +21,13 @@ these files. This module checks what is particular to them:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import unittest
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
+import fakes_junos
 from test_docs import command_words, fenced_lines, inline_code, inline_targets, installer_module, sections
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -240,6 +244,81 @@ class AlphaExitCommandTests(unittest.TestCase):
         lines = [line for line in fenced_lines(text(PLAN)) if "jwicket-install:0.1.0.dev6 uninstall" in line]
         self.assertEqual(len(lines), 1)
         self.assertEqual(installer_commands("```\n" + lines[0] + "\n```")[0][0][0], "uninstall")
+
+
+class AlphaExitProvenanceTests(unittest.TestCase):
+    """The ``Provenance ...`` lines the plan quotes are the ones the installer prints: each attempt that
+    ``provenance.establish`` makes, in the format ``cli.obtain_bundle`` prints, with the tag as ``<tag>``."""
+
+    TAG = "v0.1.0.dev7"
+    provenance: Any
+    data: bytes
+    identity: Any
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.provenance = installer_module("provenance")
+        cls.data = fakes_junos.make_bundle()
+        cls.identity = fakes_junos.bundle_identity(cls.data)
+
+    def printed(self, use_gh: bool) -> List[str]:
+        provenance = self.provenance
+        record = f"{hashlib.sha256(self.data).hexdigest()}  {provenance.BUNDLE_NAME}\n".encode("ascii")
+        record_url = provenance.record_url(provenance.DEFAULT_REPO, self.TAG)
+
+        class Record(provenance.Fetcher):  # serves only the release record on main
+            def get(self, url: str, limit: int = 0, *, extra_hosts: Any = frozenset()) -> bytes:
+                if url != record_url:
+                    raise provenance.ProvenanceError(f"not served here: {url}")
+                return record
+
+        def runner(argv: Sequence[str], **kwargs: Any) -> Tuple[int, str]:
+            # gh release verify-asset passes; nothing else is run when it does.
+            return (0, "") if list(argv[1:3]) == ["release", "verify-asset"] else (1, "")
+
+        sources = provenance.Sources(repo=provenance.DEFAULT_REPO, tag=self.TAG, use_gh=use_gh)
+        _, attempts = provenance.establish(
+            self.data,
+            self.identity,
+            Path("jwicket.py"),
+            sources,
+            runner=runner,
+            fetcher=Record(),
+            which=lambda name: f"/usr/bin/{name}",
+        )
+        return [
+            f"Provenance {a.source}: {a.outcome} ({a.detail})".replace(self.TAG, "<tag>") for a in attempts
+        ]
+
+    def test_the_cli_prints_each_attempt_in_this_format(self) -> None:
+        source = (ROOT / "tools" / "jwicket_install" / "cli.py").read_text(encoding="utf-8")
+        self.assertIn('f"Provenance {attempt.source}: {attempt.outcome} ({attempt.detail})"', source)
+
+    def test_with_gh_only_p_a_is_printed(self) -> None:
+        self.assertEqual(self.printed(use_gh=True), ["Provenance P-A: passed (gh release verify-asset <tag>)"])
+
+    def test_without_gh_p_a_is_skipped_and_p_c_passes(self) -> None:
+        self.assertEqual(
+            self.printed(use_gh=False),
+            [
+                "Provenance P-A: skipped (gh is not installed (or --no-gh))",
+                "Provenance P-C: passed (docs/releases/<tag>.sha256sums on main)",
+            ],
+        )
+
+    def test_every_quoted_provenance_line_is_one_the_installer_prints(self) -> None:
+        printable = set(self.printed(use_gh=True)) | set(self.printed(use_gh=False))
+        quoted = [span for span in inline_code(text(PLAN)) if span.startswith("Provenance ")]
+        self.assertTrue(quoted)
+        self.assertEqual([span for span in quoted if span not in printable], [])
+
+    def test_steps_two_and_three_expect_what_their_commands_print(self) -> None:
+        steps = plan_steps()
+        two = inline_code(steps["2"])
+        for line in self.printed(use_gh=True) + self.printed(use_gh=False):
+            self.assertIn(line, two)
+        three = [span for span in inline_code(steps["3"]) if span.startswith("Provenance ")]
+        self.assertEqual(three, self.printed(use_gh=True))
 
 
 class AlphaExitTemplateTests(unittest.TestCase):

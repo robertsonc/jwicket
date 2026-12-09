@@ -257,7 +257,12 @@ environment, and:
 
 ```sh
 jwicket-install fetch --release <tag> --out ./jwicket-<tag>
+jwicket-install fetch --no-gh --release <tag> --out ./jwicket-<tag>-no-gh
 ```
+
+The installer tries its sources in order and stops at the first that passes
+([install guide](../install.md#get-a-pre-release-and-check-where-it-came-from)), so with `gh` it never
+reaches P-C. The second `fetch` leaves `gh` out, so that the installer's own P-C line is recorded too.
 
 **Pass:**
 - `gh` is 2.93.0 or later ([install guide](../install.md#get-a-pre-release-and-check-where-it-came-from)).
@@ -266,11 +271,15 @@ jwicket-install fetch --release <tag> --out ./jwicket-<tag>
 - `sha256sum -c` reports `OK` for each of the four files.
 - The bundle header names `jwicket version: <version>`, a `source ref:` that is the tag's commit, and a
   `payload sha256:`. All three go in the record.
-- `fetch` prints `Provenance P-A: passed` and `Provenance P-C: passed`, and `Bundle <version>, SHA-256
-  <the jwicket.py line of SHA256SUMS>, payload <the header's payload sha256>.`
+- The first `fetch` prints one provenance line, `Provenance P-A: passed (gh release verify-asset <tag>)`.
+- The second prints `Provenance P-A: skipped (gh is not installed (or --no-gh))`, then `Provenance P-C:
+  passed (docs/releases/<tag>.sha256sums on main)`.
+- Both print the same `Bundle <version>, SHA-256 <the jwicket.py line of SHA256SUMS>, payload <the
+  header's payload sha256>.`
 
 **Stop:** a verification fails, `cmp` prints a difference, a digest differs, the header's version or
-commit is not the tag's, or `gh` is older than 2.93.0. Nothing is installed from these files.
+commit is not the tag's, `gh` is older than 2.93.0, either `fetch` prints other provenance lines than
+these, or the two `Bundle` lines differ. Nothing is installed from these files.
 
 ### Step 3: Install the candidate by M1
 
@@ -298,8 +307,8 @@ Record the certificate's SHA-256 fingerprint that the run prints, and the path o
 content.
 
 **Pass:**
-- The dry run prints `Provenance P-A: passed` and `Provenance P-C: passed`, and its `Bundle` line
-  equals step 2's.
+- The dry run's only provenance line is `Provenance P-A: passed (gh release verify-asset <tag>)`, as in
+  step 2's first `fetch`, and its `Bundle` line equals step 2's.
 - The dry run's only refusals are R-MODEL and R-MANAGED, each overridden. R-CLUSTER, R-MNHA and
   R-DUAL-RE do not appear.
 - The dry run plans a fresh install and nothing else: the diagnostics stage adds the probe and
@@ -318,7 +327,7 @@ content.
 
 **Stop:**
 - the dry run plans anything else, or needs another override;
-- provenance fails (exit 7), or the `Bundle` line differs from step 2's;
+- provenance fails (exit 7), the provenance line is another, or the `Bundle` line differs from step 2's;
 - a check fails (exit 5), or any other non-zero exit;
 - the compare shows anything beyond the install's statements.
 
@@ -528,7 +537,7 @@ Each row is one bullet of [Alpha Exit](../governance.md#alpha-exit), in order.
 
 | Alpha Exit bullet | Steps | Pass | Stop |
 | --- | --- | --- | --- |
-| 1. "Name the candidate tag and digest, one standalone SRX platform and exact Junos release, and the tested state, access and authentication setup. Verify the exact distributed artifact's signature or release attestation and digest before installation." | [Preconditions](#preconditions) 1 and 2; [step 1](#step-1-baseline-snapshot); [step 2](#step-2-check-the-artifacts-before-install); [step 3](#step-3-install-the-candidate-by-m1)'s dry run | The decision row names each item; step 1 shows a standalone SRX4100 on `25.2R1-S1.4` with veriexec enforcing; every attestation, record and digest check of step 2 passes; step 3's dry run shows the same provenance and digests | An item missing from the decision row; any **Stop** of steps 1 and 2; a step 3 `Bundle` line that differs from step 2's |
+| 1. "Name the candidate tag and digest, one standalone SRX platform and exact Junos release, and the tested state, access and authentication setup. Verify the exact distributed artifact's signature or release attestation and digest before installation." | [Preconditions](#preconditions) 1 and 2; [step 1](#step-1-baseline-snapshot); [step 2](#step-2-check-the-artifacts-before-install); [step 3](#step-3-install-the-candidate-by-m1)'s dry run | The decision row names each item; step 1 shows a standalone SRX4100 on `25.2R1-S1.4` with veriexec enforcing; every attestation, record and digest check of step 2 passes, with the installer's P-A and P-C lines; step 3's dry run shows P-A passed and the same `Bundle` line as step 2 | An item missing from the decision row; any **Stop** of steps 1 and 2; a step 3 `Bundle` line that differs from step 2's |
 | 2. "On that setup, install the candidate by its documented procedure, verify startup and recovery after a daemon restart, and verify the documented removal or rollback restores the baseline." | [Step 0](#step-0-return-the-device-to-its-state-before-j-wicket); [step 3](#step-3-install-the-candidate-by-m1); [step 4](#step-4-restart-recovery); [step 6](#step-6-uninstall-and-compare-with-the-baseline) | Step 3 exits 0 with C2 to C8, C10 and C11 passed; step 4 gives one new start line with the candidate's payload, then C8 200 with the same version and build; step 6's compare with the pre-install commit is empty | Any **Stop** of steps 0, 3, 4 and 6; a statement the uninstall keeps that the baseline lacked ([known risks](#known-risks) 1 and 2) |
 | 3. "Use a restricted Junos operator to verify sign-in, an allowed read, a denied read, and sign-out over private, verified access. Keep the release read-only. Keep existing installer refusals for HA and other unsupported devices. A different release, topology, or trust profile is outside the alpha claim unless it gets its own evidence and explicit approval." | [Step 5](#step-5-a-restricted-operator-over-verified-tls); [step 3](#step-3-install-the-candidate-by-m1)'s dry run; [Not covered](#not-covered) | Step 5's **Pass** list; only R-MODEL and R-MANAGED overridden in steps 0, 3 and 6; no J-Wicket configuration write in any step; the record's exclusions name the releases, topologies and trust profiles not covered | Any **Stop** of step 5; any other override; any HA refusal shown |
 | 4. "Link the device record and known limitations in the release notes. Record the owner's Alpha Exit decision separately; do not mark a gate or matrix cell passed based on this decision." | [Step 7](#step-7-the-record-and-the-release-notes) | The device record and the Alpha Exit record are filed; the release notes link the record and its known limitations; the owner's dated decision line is in the record; no gate or matrix cell is marked | Any **Stop** of step 7 |
