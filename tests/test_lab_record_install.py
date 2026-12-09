@@ -5,14 +5,16 @@
 * ``RefusalTests``: file-show, a get-configuration without that filter, every write RPC and any other
   request raise before anything is sent, both before a run and in the channel itself.
 * ``RecordTests``: what a run sends (only the fixed reads), what it writes (the layout, file modes,
-  SOURCE.md rows), and how a failed read or an unverifiable reply is recorded.
+  SOURCE.md rows), how an rpc-error reply (an answer: written, exit 0), a failed read and an
+  unverifiable reply are recorded, and that a failed write leaves no partial file.
 * ``RedactionTests``: secret material in a synthetic reply is masked, every other byte is kept, and a
   reply whose redaction cannot be verified is not written.
 * ``CredentialTests`` and ``HostKeyTests``: no password on the command line, a private env file, the
   host-key pin checked before NETCONF opens.
 * ``PyezEquivalenceTests``: the recorder's requests are the elements PyEZ builds for the installer's own
-  calls, and ncclient's raw reply is read where the tool reads it. They skip without the pinned PyEZ, and
-  fail instead with ``JWICKET_REQUIRE_PYEZ=1`` (CI's install-autospec job).
+  calls, ncclient's raw reply is read where the tool reads it, and with raise mode NONE ncclient returns
+  an rpc-error as a reply. They skip without the pinned PyEZ, and fail instead with
+  ``JWICKET_REQUIRE_PYEZ=1`` (CI's install-autospec job).
 
 The replies are synthetic (tests/fixtures/install/); a passing test proves nothing about a device.
 """
@@ -25,6 +27,7 @@ import errno
 import importlib.util
 import io
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -67,6 +70,13 @@ DELTA = (
     "[edit system]\n"
     "+   authentication-order [ radius password ];\n"
     "</configuration-output></configuration-information></rollback-information></rpc-reply>\n"
+)
+# A checksum of a file that is absent, answered as Junos answers a failed read (shape inferred: Q-INST-01).
+RPC_ERROR = (
+    '<rpc-reply xmlns:junos="http://xml.juniper.net/junos/24.4R2/junos"><rpc-error>'
+    "<error-type>protocol</error-type><error-tag>operation-failed</error-tag><error-severity>error</error-severity>"
+    "<error-message>/var/db/jwicket/tls.crt: No such file or directory</error-message>"
+    "</rpc-error></rpc-reply>"
 )
 DELTA_SECRETS = ("FixtureCommunity", "fixture two words", "$8$", "FIXTURE8", "$9$", "FIXTURE9", "fixture-plain")
 
@@ -512,6 +522,33 @@ class RecordTests(TempDir):
         self.assertIn("read them line by line", source)
         rollback_rows = [row for row in source_rows(source) if row[0].startswith("`rollback-")]
         self.assertEqual([row[6] for row in rollback_rows], ["6", "6"])
+
+    def test_an_rpc_error_reply_is_an_answer_and_is_recorded(self) -> None:
+        replies = fixture_replies()
+        absent = next(q for q in r.FIXED_REQUESTS if q.file == "sha256-tls.crt.xml")
+        replies[absent.xml()] = RPC_ERROR
+        rows = self.run_record(FakeConn(replies))
+        row = next(x for x in rows if x.request == absent)
+        self.assertTrue(row.written)
+        self.assertEqual((row.problem, row.redaction.total), ("", 0))
+        self.assertEqual((self.out / absent.file).read_text(encoding="utf-8"), RPC_ERROR)
+        self.assertTrue(all(x.written for x in rows))
+
+    def test_a_run_with_an_rpc_error_reply_exits_0(self) -> None:
+        replies = fixture_replies()
+        absent = next(q for q in r.FIXED_REQUESTS if q.file == "sha256-tls.crt.xml")
+        replies[absent.xml()] = RPC_ERROR
+        argv = ["--host", "192.0.2.10", "--user", "labadmin", "--host-key", hostkeys.fingerprint(KEY_A),
+                "--account-class", "super-user", "--rollback-sequence", "0", "--out", str(self.out)]  # fmt: skip
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = r.main(
+                argv, fetch=lambda *a: KEY_A, channel_factory=lambda h, p, login, c: channel(FakeConn(replies))
+            )
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertEqual((self.out / absent.file).read_text(encoding="utf-8"), RPC_ERROR)
+        row = next(x for x in source_rows((self.out / "SOURCE.md").read_text(encoding="utf-8")) if absent.file in x[0])
+        self.assertEqual((row[0], row[6]), (f"`{absent.file}`", "0"))
 
     def test_a_failed_read_is_a_row_and_no_file(self) -> None:
         missing = r.FIXED_REQUESTS[7]
@@ -968,6 +1005,54 @@ class PyezEquivalenceTests(unittest.TestCase):
         self.assertEqual(r._raw_reply(element), raw)
         self.assertEqual(r._raw_reply(RPCReply(raw)), raw)
         self.assertEqual(RaiseMode.NONE, 0)
+
+    def test_an_rpc_error_comes_back_as_a_reply_with_raise_mode_none(self) -> None:
+        """PyezChannel.open sets the raise mode of PyEZ's Device._conn to NONE, and send calls its rpc: with
+        ncclient's own Manager and the Junos device handler PyEZ uses, an rpc-error then comes back as a
+        reply instead of an RPCError. Only the transport is fake: the reply arrives as the request is sent."""
+        from ncclient.devices.junos import JunosDeviceHandler
+        from ncclient.manager import Manager
+        from ncclient.operations import RaiseMode, RPCError
+
+        error = (
+            "<rpc-error><error-type>protocol</error-type><error-tag>operation-failed</error-tag>"
+            "<error-severity>error</error-severity>"
+            "<error-message>/var/db/jwicket/tls.crt: No such file or directory</error-message></rpc-error>"
+        )
+
+        class Session:
+            id = None
+
+            def __init__(self) -> None:
+                self.listener: Any = None
+                self.sent: List[str] = []
+
+            def get_listener_instance(self, cls: Any) -> Any:
+                return self.listener
+
+            def add_listener(self, listener: Any) -> None:
+                self.listener = listener
+
+            def send(self, message: str) -> None:
+                self.sent.append(message)
+                found = re.search(r'message-id="([^"]+)"', message)
+                assert found is not None
+                raw = (
+                    f'<rpc-reply xmlns="urn:ietf:params:xml:ns:netconf:base:1.0" message-id="{found.group(1)}">'
+                    f"{error}</rpc-reply>"
+                )
+                self.listener._id2rpc[found.group(1)].deliver_reply(raw)
+
+        session = Session()
+        manager = Manager(session, JunosDeviceHandler({"name": "junos"}), timeout=1)
+        request = next(q for q in r.FIXED_REQUESTS if q.file == "sha256-tls.crt.xml")
+        with self.assertRaises(RPCError):
+            manager.rpc(request.xml())  # ncclient's default raise mode, ALL
+        manager.raise_mode = RaiseMode.NONE
+        raw = r._raw_reply(manager.rpc(request.xml()))
+        self.assertIn(error, raw)
+        self.assertEqual(r.redact(raw).text, raw)
+        self.assertIn(request.xml(), session.sent[-1])
 
     def test_pyez_takes_the_device_keywords(self) -> None:
         from jnpr.junos import Device
