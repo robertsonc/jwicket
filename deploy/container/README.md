@@ -7,10 +7,11 @@
 > the plan's diff and the posture warning first, every write a `commit confirmed` with a health check
 > before the confirm, nothing written until you type the lab device's host name, and `lab only` too
 > for hardware). J-Wicket has not passed gate G1 or a security review (Q-SEC-01). **This image has run
-> on one device: a fresh install of `v0.1.0.dev5` on a lab SRX4100, from Docker Engine 29.0.4 on
-> Linux, owner-verified and not certified ([QA sweep][qa-sweep], 2026-12-07). That run needed
-> `-e USER=app`, which the image now sets itself. Every device step stays uncertified until lab test
-> Q-INST-06.** What was checked is listed under [What is verified](#what-is-verified).
+> on one device, a lab SRX4100, from Docker Engine 29.0.4 on Linux, owner-verified and not
+> certified: a fresh install of `v0.1.0.dev5` ([QA sweep][qa-sweep], 2026-12-07), which needed
+> `-e USER=app`, and an upgrade to dev6 from the image built from the attested `v0.1.0.dev6` wheel,
+> which sets `USER` itself ([dev6 upgrade][dev6-upgrade]). Every device step stays uncertified until lab test Q-INST-06.**
+> What was checked is listed under [What is verified](#what-is-verified).
 
 Spec 006 section 6.4 is the design. This file is the operator's guide.
 
@@ -31,12 +32,12 @@ From the repository root:
 # From a published pre-release: downloads the installer wheel and requirements-install.txt for the
 # tag, checks SHA-256 and provenance (VERIFY=attestation, signature or record; see the Makefile),
 # and copies them with a SHA256SUMS of the two into deploy/container/build/.
-make container-context TAG=v0.1.0.dev1 REPO=<owner>/<repo>
+make container-context TAG=v0.1.0.dev6 REPO=<owner>/<repo>
 
 # Or from this checkout (what CI's container job does): a wheel built from tools/jwicket_install.
 make container-context LOCAL=1
 
-docker build --tag jwicket-install:0.1.0.dev1 deploy/container
+docker build --tag jwicket-install:0.1.0.dev6 deploy/container
 ```
 
 The context is `deploy/container` only, and `.dockerignore` lets in nothing but the five files
@@ -62,7 +63,7 @@ docker run --rm -it \
   -v "$HOME/.local/state/jwicket-install:/state" \
   -v "$HOME/.ssh/known_hosts:/home/app/.ssh/known_hosts:ro" \
   -v "$SSH_AUTH_SOCK:/ssh-agent" -e SSH_AUTH_SOCK=/ssh-agent \
-  jwicket-install:0.1.0.dev1 install --release v0.1.0.dev1 --host <device address> --user <account>
+  jwicket-install:0.1.0.dev6 install --release v0.1.0.dev6 --host <device address> --user <account>
 ```
 
 Add `--apply` to install. With `--host` a DNS name, add `--listen-address <device address>` (see
@@ -80,6 +81,19 @@ Add `--apply` to install. With `--host` a DNS name, add `--listen-address <devic
 
 Never add `--privileged` or a mount of your whole `~/.ssh` (it holds your private keys; the
 container needs only `known_hosts` and the agent socket).
+
+### Provenance in the container
+
+`--apply` needs one provenance source independent of the release page (Spec 006 section 8.9). The
+image has no `gh`, so P-A and P-B are skipped, and the source at hand is P-C: the release record on
+`main` ([docs/releases](../../docs/releases/README.md)), which the installer reads from
+`raw.githubusercontent.com`. So an M3 run of a tag waits until the pull request that adds that tag's
+release record is on `main`. Both device runs went that way: P-A skipped, P-C passed
+([dev6 upgrade][dev6-upgrade], finding 3). Before the record is on `main`, P-D (a local
+reproduction) needs a checkout mounted into the container and given with `--checkout` and
+`--reproduce`, which this guide does not describe; P-D also runs `git`, which the Dockerfile does not
+install, so whether it works in this image is **unknown** (not tried). P-E, a hash you supply with
+`--expect-sha256` and `--expect-source`, is the weakest source.
 
 ### The state directory
 
@@ -129,7 +143,7 @@ mkdir -m 700 /var/db/jwicket && chown <account> /var/db/jwicket
 The installer decides how J-Wicket is reached (Spec 006 section 7.5); the container changes nothing
 about it but where the installer's own connections start.
 
-- **`--access tls` (the default).** J-Wicket listens with TLS on `--listen-address` (it defaults to
+- **`--access tls` (the only mode).** J-Wicket listens with TLS on `--listen-address` (it defaults to
   `--host` when that is an IP address) on port 9443 (`--daemon-port`), in the `mgmt_junos` routing
   instance when the device has `system management-instance`. **This opens a new HTTPS listener on the
   management address, reachable by anything that reaches that address.** The installer makes a
@@ -142,7 +156,9 @@ about it but where the installer's own connections start.
   (**observed** once, [QA sweep][qa-sweep]); for a containerlab vSRX see
   [Reaching the device](#reaching-the-device). The listener settings ran
   on the lab SRX4100 by hand (**verified**, [lab evidence][srx4100]); the installer's certificate and
-  copy are **unverified**.
+  its copy served C8 from this image on that device (**observed** in both runs, owner-verified, not
+  certified: [QA sweep][qa-sweep], [dev6 upgrade][dev6-upgrade], where the pair was kept). On any
+  other device or release they are **unverified**.
 - **`--access tunnel` (withdrawn).** The loopback listener behind `ssh -L` was withdrawn by the owner
   on 2026-12-08 ([governance D27](../../docs/governance.md#25-decisions-pending)): SSH forwarding can
   be locked down, and on the lab SRX4100 SSH refused the forward (`administratively prohibited`,
@@ -216,12 +232,12 @@ Engine on Linux.
 | The base image digest is `python:3.12-slim` (= `3.12.16-slim-trixie`) on 2026-11-24 | **Verified** (registry) | The registry's index body hashed to its `Docker-Content-Digest`; the Docker Hub tags API gave the same digest for the three tags |
 | The build stage's script works and refuses tampering | **Verified outside Docker** | The `RUN` script, with paths moved to a scratch directory, ran under dash with CPython 3.12 against a wheel built by `tools/build_wheel.py` and a hash-pinned set of junos-eznc 2.8.3's dependency wheels (x86_64): it installed, and it stopped on a changed wheel, a second wheel, an extra `SHA256SUMS` line and a requirement without a hash |
 | Every dependency of junos-eznc 2.8.3 and scp 0.16.2 has a wheel for CPython 3.12 on manylinux x86_64, so `--only-binary=:all:` can work | **Verified** for x86_64 (pip download) | aarch64 not checked |
-| The image builds with `docker build` | **Verified**: CI's `container` job builds it, and it was built on a lab server from the attested `v0.1.0.dev5` wheel | `tests/test_container_contract.py` checks the Dockerfile's text; [QA sweep][qa-sweep] |
+| The image builds with `docker build` | **Verified**: CI's `container` job builds it, and it was built on a lab server from the attested `v0.1.0.dev5` and `v0.1.0.dev6` wheels | `tests/test_container_contract.py` checks the Dockerfile's text; [QA sweep][qa-sweep]; [dev6 upgrade][dev6-upgrade] |
 | The entry point's checks, the `open` refusal, and that the access and hardware options pass through unchanged | **Unit-tested** against fake `mountinfo` files and a fake `execve` | `tests/test_container_contract.py` |
-| `--user`, the hardening flags, the agent and read-only `known_hosts` mounts, the `/state` bind mount, C8 from the container | **Observed** once: a fresh install on a lab SRX4100 from Docker Engine 29.0.4 on Linux, owner-verified, not certified. It needed `-e USER=app`, which the image now sets | [QA sweep][qa-sweep] |
+| `--user`, the hardening flags, the agent and read-only `known_hosts` mounts, the `/state` bind mount, C8 from the container | **Observed** twice on a lab SRX4100 from Docker Engine 29.0.4 on Linux, owner-verified, not certified: a fresh install, which needed `-e USER=app`, and an upgrade from the image built from the dev6 wheel, which sets it | [QA sweep][qa-sweep]; [dev6 upgrade][dev6-upgrade] |
 | `--network clab` | **Not tested** | — |
 | `/var/db/jwicket` needs root once; the `tls` listener settings; SSH forwarding refused | **Verified** on a lab SRX4100 by hand, not through this image | [lab evidence][srx4100] |
-| Anything the installer does on a device | **Uncertified** (Q-INST-06). M1 ran on the lab SRX4100 several times, and M3 once | [QA sweep][qa-sweep] and the records it links |
+| Anything the installer does on a device | **Uncertified** (Q-INST-06). M1 ran on the lab SRX4100 several times, and M3 twice | [QA sweep][qa-sweep], [dev6 upgrade][dev6-upgrade] and the records they link |
 
 To move the base image pin, resolve the new digest (for example
 `docker buildx imagetools inspect python:3.12-slim`), check it against the Docker Hub tags API, and
@@ -241,3 +257,4 @@ change both `FROM` lines together; the contract test requires them to agree.
 [ssh-agent]: https://man.openbsd.org/ssh-agent.1
 [srx4100]: ../../docs/evidence/2026-11-24-srx4100-lab/README.md
 [qa-sweep]: ../../docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md
+[dev6-upgrade]: ../../docs/evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md

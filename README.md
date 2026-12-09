@@ -23,10 +23,10 @@ In J-Web for SRX 24.4, no Monitor page lists live flow sessions; the log grids h
 
 **Stage: foundation, not installable on a production SRX.**
 
-- Everything here is read-only. **Tested on one lab SRX4100** (Junos 25.2R1-S1.4, Python 3.7.10, 24 November 2026): the bundle ran under Junos, served TLS on fxp0, signed in an operator over NETCONF and read that device's policies, live sessions and syslog ([evidence](docs/evidence/2026-11-24-srx4100-lab/README.md)). Nothing has run on a customer platform. Most automated tests use synthetic fixtures; nine replies recorded on that SRX4100 are parsed too (Q-REL-01, partial).
+- Everything here is read-only. **Tested on one lab SRX4100** (Junos 25.2R1-S1.4, Python 3.7.10, 24 November 2026): the bundle ran under Junos, served TLS on fxp0, signed in an operator over NETCONF and read that device's policies, live sessions and syslog ([evidence](docs/evidence/2026-11-24-srx4100-lab/README.md)). Nothing has run on a customer platform. Most automated tests use synthetic fixtures; replies recorded on that SRX4100 for every allowlisted RPC and configuration filter are parsed too (Q-REL-01, partial; [G1 reads](docs/evidence/2026-12-07-srx4100-g1-reads/README.md)).
 - In the [dev3 follow-up on that SRX4100](docs/evidence/2026-11-26-srx4100-dev3/README.md), a restricted Junos user read policies and listed log sources; Junos still denied the contents of the listed log. That is one device observation, not a qualified login class.
 - It is a web server on the routing engine, so it has to earn trust: its security review and external penetration test have not happened yet ([governance](docs/governance.md#3-gates-g0-to-g5)).
-- Lab-only installers exist, built against fakes. The workstation installer has installed and uninstalled dev4 twice on one lab SRX4100 (2026-12-06, owner-verified, not certified, [record](docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md)); the other methods have not run on a device. Builds are available as [lab pre-releases](https://github.com/robertsonc/jwicket/releases) ([Install (lab only)](#install-lab-only)). The project does not ask anyone to enable a listener, disable J-Web or change a firewall.
+- Lab-only installers exist, built against fakes. On one lab SRX4100, owner-verified and not certified, the workstation installer (M1) has installed, re-run, reverted after an induced failure, upgraded and uninstalled J-Wicket ([installs](docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md), [re-run, revert, uninstall](docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md), [upgrade](docs/evidence/2026-12-07-srx4100-dev5-upgrade/README.md)), and its container (M3) installed dev5 and upgraded it to dev6 ([install](docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md), [upgrade](docs/evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)); the other methods have not run on a device. Builds are available as [lab pre-releases](https://github.com/robertsonc/jwicket/releases) ([Install (lab only)](#install-lab-only)). The project does not ask anyone to enable a listener, disable J-Web or change a firewall.
 - Watch or star the repository to follow the qualification gates; G1 is next.
 
 Try it on a workstation. You need Python 3.7 or later, `make` and `git`; no packages and no device. CI runs on Linux; other operating systems are not tested in CI.
@@ -75,8 +75,8 @@ It starts with these lines (the timestamp at the start of each line left out):
 ```text
 WARNING jwicket.devserver FIXTURE MODE: tests/fixtures/branch; users admin, auditor accept any non-empty password
 WARNING jwicket TLS is off; listening on loopback only (127.0.0.1), for a browser on this machine.
-INFO jwicket listening on 127.0.0.1:8080 tls=False backend=fixture routing_instance=default version=0.1.0.dev1 payload=none
-INFO jwicket.audit {"backend": "fixture", "event": "start", "payload_sha256": null, "source": "local", "ts": "2026-11-24T16:40:48Z", "user": null, "version": "0.1.0.dev1"}
+INFO jwicket listening on 127.0.0.1:8080 tls=False backend=fixture routing_instance=default version=0.1.0.dev6 payload=none
+INFO jwicket.audit {"backend": "fixture", "event": "start", "payload_sha256": null, "source": "local", "ts": "2026-12-09T18:31:02Z", "user": null, "version": "0.1.0.dev6"}
 ```
 
 Open <http://127.0.0.1:8080/> and sign in as `admin` with any non-empty password (fixture mode only). Then try:
@@ -106,7 +106,7 @@ make bundle                                # build dist/jwicket.py, then self-te
 
 ## Install (lab only)
 
-**Fresh standalone lab vSRX?** Start with the [dev4 quickstart](docs/quickstart-dev4-vsrx.md).
+**Not sure which method fits?** Start with [Which install path is mine?](docs/install.md#which-install-path-is-mine) in the install guide.
 
 > Only the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
 
@@ -117,7 +117,7 @@ Every installer prints that sentence first. J-Wicket is **not installable on a p
 - nothing written until you type the lab device's host name; nothing but a vSRX accepted, unless you pass `--lab-hardware` and type `lab only` for a physical SRX that carries only lab traffic;
 - every change a `commit confirmed`, confirmed only after J-Wicket's health checks pass on the device; Junos rolls back anything left unconfirmed;
 - `/var/db/jwicket` made once by root, never by an installer: the installer prints root's one-time step and checks it before any write (a super-user-class account could not create the directory on the lab SRX4100);
-- J-Wicket reached over HTTPS on the management address you name (`--access tls`, the default: a new listener on port 9443, in `mgmt_junos` when `system management-instance` is set, with a self-signed certificate made on your workstation (M1 to M3), its key uploaded with mode 0600 and never kept, and its SHA-256 fingerprint printed for you to compare in the browser). That is the only access mode: `--access tunnel` (`ssh -L` to a loopback listener, which the SRX4100's Junos 25.2 refused) was withdrawn ([governance D27](docs/governance.md#25-decisions-pending)).
+- J-Wicket reached over HTTPS on the management address you name (`--access tls`: a new listener on port 9443, in `mgmt_junos` when `system management-instance` is set, with a self-signed certificate made on your workstation (M1 to M3), its key uploaded with mode 0600 and never kept, and its SHA-256 fingerprint printed for you to compare in the browser). That is the only access mode: `--access tunnel` (`ssh -L` to a loopback listener, which the SRX4100's Junos 25.2 refused) was withdrawn ([governance D27](docs/governance.md#25-decisions-pending)).
 
 The lab-hardware attestation, root's directory step and the TLS default are the owner's decision of 2026-11-25 ([ADR 0011](docs/adr/0011-owner-decisions-lab-gated-install.md), decision 4).
 
@@ -129,12 +129,12 @@ The lab-hardware attestation, root's directory step and the TLS default are the 
 | M4, M4U | On the device: copy the op script, paste its bootstrap units, then `op jwicket-install-op.py`; M4U runs it with `op url` and the hash from `main` | Only the Junos CLI |
 | M5 | M1 with `--transfer file-copy` or `refresh-from` and a URL you provide | The device pulls the bundle itself |
 | M6 | `jwicket-install render --method cli --release <tag> --user <account> --listen-address <address>` (add `--host <device>` for units checked against the device) | Paste units to check and type by hand |
-| M7 | The [lab procedure](docs/deploy-lab.md) | The manual reference: its steps are the only ones that have run on a device, in the spike and by hand on the lab SRX4100 |
+| M7 | The [lab procedure](docs/deploy-lab.md) | The manual reference: its steps ran in the spike and by hand on the lab SRX4100, before M1 and M3 ran there |
 
 Download by tag, then check one source independent of the release page: `SHA256SUMS` on the same page guards against a corrupted download, not a replaced release.
 
 ```sh
-tag=v0.1.0.dev2   # example; choose an existing lab pre-release tag
+tag=v0.1.0.dev6   # example; choose an existing lab pre-release tag
 gh release download "$tag" --repo robertsonc/jwicket --dir . --pattern jwicket.py --pattern SHA256SUMS
 gh release verify-asset "$tag" jwicket.py --repo robertsonc/jwicket   # the immutable release's attestation
 gh release verify-asset "$tag" SHA256SUMS --repo robertsonc/jwicket
@@ -157,7 +157,7 @@ Every cell comes from the [parity ledger](docs/parity/jweb-24.4.csv), the [chart
 | Changes and recovery | Commit menu with "View configuration changes" and "Commit the changes with autorollback" (semantics undocumented); Configuration Management > History; six paths, History Rollback among them, commit at once with no review step | `commit confirmed`, `rollback` | **None: read-only.** Reviewed diffs and confirmed commits are `specified` (Spec 002); the preview-only builder is `specified` (Spec 003) |
 | Internet needed by the UI | Not assessed | n/a | None: every asset is served by J-Wicket under a CSP that allows only itself `built` |
 | Security record | Advisories every year from 2023 to 2026; five 2023 CVEs in CISA KEV | CVE-2023-44182 also covered the CLI and NETCONF | No security review (Q-SEC-01) or penetration test (Q-SEC-02) yet |
-| Production use | Ships with the SRX | Ships with the SRX | **Not installable on a production SRX.** Lab-only installers; only the workstation installer has run on a device (one lab SRX4100); lab pre-releases only |
+| Production use | Ships with the SRX | Ships with the SRX | **Not installable on a production SRX.** Lab-only installers; only the workstation installer (M1) and its container (M3) have run on a device (one lab SRX4100, owner-verified, not certified); lab pre-releases only |
 
 Central managers (Security Director, Security Director Cloud and Mist) run off the box and manage many devices; this project has not compared them row by row. J-Wicket treats them as co-owners of the configuration and shows a detected one as "managed from" ([ADR 0009](docs/adr/0009-central-management-coexistence.md)).
 
@@ -365,7 +365,7 @@ How each control maps to the classes of J-Web advisories is in [architecture, se
 
 ### On-box runtime and packaging
 
-Built and tested off the box; started by Junos as a daemonized JET app on one lab SRX4100 (Q-RT-01 pass, Q-RT-02 met except idle memory, Q-RT-03 works; [evidence](docs/evidence/2026-11-24-srx4100-lab/README.md)). One reproducible, self-testing file with only the standard library and the PyEZ that Junos ships.
+Built and tested off the box; started by Junos as a daemonized JET app on one lab SRX4100 (Q-RT-01 pass, Q-RT-02 met except where standard error goes, Q-RT-03 works; [evidence](docs/evidence/2026-11-24-srx4100-lab/README.md), idle memory in the [G1 reads](docs/evidence/2026-12-07-srx4100-g1-reads/README.md)). One reproducible, self-testing file with only the standard library and the PyEZ that Junos ships.
 
 <details>
 <summary>All 7 runtime and packaging features</summary>
@@ -382,7 +382,7 @@ Built and tested off the box; started by Junos as a daemonized JET app on one la
 
 ### Installation (lab only)
 
-Built and tested against fake device sessions. The workstation installer (M1) has run on one lab SRX4100: previews and refusals on 2026-11-28 ([record](docs/evidence/2026-11-28-srx4100-dev4-preflight/README.md)), then two uninstall and install cycles of dev4 with every health check passing on 2026-12-06 ([record](docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md)), and on 2026-12-07 a re-run, an uninstall, an induced failure with its revert, and a reinstall ([record](docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)), owner-verified and not certified; the other methods have not run on a device (Q-INST-06). Lab-gated until G1 ([ADR 0011](docs/adr/0011-owner-decisions-lab-gated-install.md)). The owner accepted three defaults on 2026-11-25: TLS on the management address, root's one-time directory step printed and checked, and lab hardware only with `--lab-hardware` and a typed `lab only`; every other design choice is a proposal ([ADR 0012](docs/adr/0012-installer-design.md)).
+Built and tested against fake device sessions. The workstation installer (M1) has run on one lab SRX4100: previews and refusals on 2026-11-28 ([record](docs/evidence/2026-11-28-srx4100-dev4-preflight/README.md)), then two uninstall and install cycles of dev4 with every health check passing on 2026-12-06 ([record](docs/evidence/2026-11-30-srx4100-dev4-status-replies/README.md)), and on 2026-12-07 a re-run, an uninstall, an induced failure with its revert, a reinstall ([record](docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)) and an upgrade to dev5 ([record](docs/evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). Its container (M3) installed dev5 afresh on the same device ([QA sweep](docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)) and upgraded it to dev6 ([record](docs/evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). All of it is owner-verified and not certified; the other methods have not run on a device (Q-INST-06). Lab-gated until G1 ([ADR 0011](docs/adr/0011-owner-decisions-lab-gated-install.md)). The owner accepted three defaults on 2026-11-25: TLS on the management address, root's one-time directory step printed and checked, and lab hardware only with `--lab-hardware` and a typed `lab only`; every other design choice is a proposal ([ADR 0012](docs/adr/0012-installer-design.md)).
 
 <details>
 <summary>All 7 installation features</summary>
@@ -392,8 +392,8 @@ Built and tested against fake device sessions. The workstation installer (M1) ha
 - `built` **Gated, confirmed writes:** the typed host name is compared with the one the device reports; every stage is a `commit confirmed` checked against the plan before it commits and before it is confirmed; no path sends `commit check`; a failed health check is never confirmed, and a revert stage removes what the run added.
 - `built` **One-time bootstrap:** when NETCONF is off, the installer prints paste units that end at an unconfirmed `commit confirmed 10`; it confirms that commit itself only after the gate, so a stopped run leaves Junos to roll it back.
 - `built` **Provenance:** `--apply` needs one source independent of the release page (an attestation, the release record on `main`, a reproduction or a hash you hold); downloads by tag only, with a size cap and https-only redirects.
-- `built` **More methods from the same plan:** Ansible playbooks (M2), a container image you build locally from a pinned Dockerfile (M3; never yet built with Docker; CI's container job builds it and never pushes it), an on-box op script (M4, M4U), device pulls (M5), CLI paste units (M6) and a containerlab topology for a disposable vSRX (M8).
-- `built` **Release workflow:** lab pre-releases from a `vX.Y.Z.devN` tag, built reproducibly, rebuilt on Python 3.7 (the SRX's), 3.9 and 3.13 and compared, published with `SHA256SUMS` and attestations, and deleted again if `gh release verify` fails; every action pinned by commit SHA. It has not run: no tag exists.
+- `built` **More methods from the same plan:** Ansible playbooks (M2), a container image you build locally from a pinned Dockerfile (M3; built with Docker on a lab server for its two device runs; CI's container job builds it and never pushes it), an on-box op script (M4, M4U), device pulls (M5), CLI paste units (M6) and a containerlab topology for a disposable vSRX (M8).
+- `built` **Release workflow:** lab pre-releases from a `vX.Y.Z.devN` tag, built reproducibly, rebuilt on Python 3.7 (the SRX's), 3.9 and 3.13 and compared, published with `SHA256SUMS` and attestations, and deleted again if `gh release verify` fails; every action pinned by commit SHA. `v0.1.0.dev2` to `v0.1.0.dev6` are published lab pre-releases; `v0.1.0.dev1` stayed a draft.
 
 </details>
 
@@ -488,7 +488,7 @@ Components, trust boundaries and known gaps: [architecture](docs/architecture.md
 ## What it is not
 
 - **Not a way to change a firewall.** There is no write path in the daemon (the lab installers write only what installs J-Wicket); adding one before gate G4 is not accepted ([CONTRIBUTING.md](CONTRIBUTING.md#what-is-welcome-now)).
-- **Not for production, and not proven on a device.** The installers are lab-only and built against fakes; only the workstation installer has run on a device, on one lab SRX4100, owner-verified and not certified ([docs/install.md](docs/install.md)); the reference way onto a device is still the [lab procedure](docs/deploy-lab.md): one lab device, TLS on fxp0 (the SSH tunnel was withdrawn, D27), every change made with `commit confirmed 5`. Even there, `set system scripts language python3` lets unsigned Python run on the routing engine, which is a security posture change in its own right.
+- **Not for production, and not proven on a device.** The installers are lab-only and built against fakes; only the workstation installer (M1) and its container (M3) have run on a device, on one lab SRX4100, owner-verified and not certified ([docs/install.md](docs/install.md)); the reference way onto a device is still the [lab procedure](docs/deploy-lab.md): one lab device, TLS on fxp0 (the SSH tunnel was withdrawn, D27), every change made with `commit confirmed 5`. Even there, `set system scripts language python3` lets unsigned Python run on the routing engine, which is a security posture change in its own right.
 - **Not a request.** The project does not ask anyone to enable a listener, disable J-Web or change a firewall.
 - **Not proven safer than J-Web.** It is new code in the same position on the routing engine, with no security review yet; its [known gaps](SECURITY.md#known-gaps) are listed openly.
 - **Not a multi-device manager.** It manages the device it runs on; Security Director, Security Director Cloud and Mist are treated as co-owners of the configuration.
@@ -508,7 +508,7 @@ See [GitHub Releases](https://github.com/robertsonc/jwicket/releases) for publis
 
 **Parity ledger, 2026-12-09:** 881 J-Web 24.4 pages and operations tracked; 0 `implemented`, 0 `qualified`, 71 `specified`, 738 `planned`, 32 `replace` and 23 `out-of-scope` (each pending owner approval), 17 `unassessed` ([summary](docs/parity/jweb-24.4.md)). No row is `implemented` until its browser acceptance check passes, so no J-Web task is claimed at parity yet.
 
-**Next, in order** ([governance, section 8](docs/governance.md#8-what-ships-next)): browser acceptance of the Specs 001 and 004 views (AC-001-21, AC-004-20); finish the lab runs on the SRX4100 (Q-AUTH-01's SSH-key case, Q-RT-02's idle memory) and add a vSRX 24.4 cell with its own recorded replies (Q-REL-01 asks for three releases and two platforms); then TLS provisioning and the G1 security review.
+**Next, in order** ([governance, section 8](docs/governance.md#8-what-ships-next)): browser acceptance of the Specs 001 and 004 views (AC-001-21, AC-004-20); finish the lab runs on the SRX4100 (Q-AUTH-01's SSH-key case, where Q-RT-02's standard error goes) and add a vSRX 24.4 cell with its own recorded replies (Q-REL-01 asks for three releases and two platforms); then TLS provisioning and the G1 security review.
 
 ## Start here
 
@@ -530,7 +530,7 @@ The documentation map: which document answers which question.
 | Why was each design decision made? | [Architecture decision records](docs/adr/README.md) |
 | How would it be tried on a lab vSRX? | [Lab deployment procedure](docs/deploy-lab.md) (lab only, never production) |
 | Where does the TLS certificate come from, and which TLS does J-Wicket offer? | [Spec 008: TLS and certificate provisioning](docs/specs/008-tls-and-certificates.md) (Proposed, not accepted) |
-| How do the lab installers work, and which one fits? | [Installation guide](docs/install.md) and [Spec 006: installation, upgrade and removal](docs/specs/006-installation.md) (lab-gated, unverified on a device) |
+| How do the lab installers work, and which one fits? | [Installation guide](docs/install.md) and [Spec 006: installation, upgrade and removal](docs/specs/006-installation.md) (lab-gated; M1 and M3 owner-verified on one lab SRX4100, not certified) |
 | Where is a pre-release recorded, and how do I check it? | [Release records](docs/releases/README.md) |
 | How do I propose or extend a feature? | [Contributor guide](CONTRIBUTING.md) and [spec template](docs/specs/000-template.md) |
 | How do I report a vulnerability, and what is the threat model? | [Security policy and threat summary](SECURITY.md) |
@@ -538,12 +538,12 @@ The documentation map: which document answers which question.
 
 | Path | What it is | State |
 | --- | --- | --- |
-| `src/jwicket/` | The daemon: bounded HTTP(S) server, Junos-delegated sign-in, read adapters (policy inventory, device facts, sessions, logs), JSON API | Built and tested on fixtures; run once on a lab SRX4100 |
+| `src/jwicket/` | The daemon: bounded HTTP(S) server, Junos-delegated sign-in, read adapters (policy inventory, device facts, sessions, logs), JSON API | Built and tested on fixtures; run on a lab SRX4100 and on a standalone lab vSRX ([dev6](docs/evidence/2026-12-08-vsrx-dev6-browser-polling/README.md)), not qualified |
 | `src/jwicket/static/` | The browser UI: vanilla JavaScript and CSS, no build step, no packages | Built; browser acceptance pending |
 | `tools/bundle.py` | Builds `dist/jwicket.py`, the single file Junos would run | Built and self-tested in CI |
-| `tools/jwicket_install/` | The lab installers' shared plan, the workstation installer and the on-box op-script generator; never shipped in the bundle | Built and tested against fakes; **not yet run on a device** |
-| `deploy/` | Ansible playbooks, the container image and a containerlab topology, all driving the workstation installer | Built; checked in CI, never run against a device |
-| `.github/workflows/release.yml`, `tools/release_*.py`, `tools/build_wheel.py` | Lab pre-releases from a tag: reproducible assets, `SHA256SUMS`, attestations | Built; never run (no tag yet) |
+| `tools/jwicket_install/` | The lab installers' shared plan, the workstation installer and the on-box op-script generator; never shipped in the bundle | Built and tested against fakes; of its methods only M1 (and M3, which runs it in a container) has run on a device: one lab SRX4100, owner-verified, not certified |
+| `deploy/` | Ansible playbooks, the container image and a containerlab topology, all driving the workstation installer | Built; checked in CI. The container image (M3) installed and upgraded J-Wicket on one lab SRX4100, owner-verified, not certified; no run of the playbooks or the topology is recorded |
+| `.github/workflows/release.yml`, `tools/release_*.py`, `tools/build_wheel.py` | Lab pre-releases from a tag: reproducible assets, `SHA256SUMS`, attestations | Built; `v0.1.0.dev2` to `v0.1.0.dev6` are published lab pre-releases (`v0.1.0.dev1` stayed a draft), with release records for dev3 to dev6 in `docs/releases/` |
 | `tests/` | Python and Node tests; synthetic fixtures and a corpus of Juniper documentation log lines | CI on Python 3.7, 3.9, 3.11, 3.13 and Node 22 |
 | `docs/` | Charter, parity ledger, catalog, architecture, specs, ADRs, governance, lab procedure | Living documents |
 | `docs/brand/` | The logo as SVG files, with its usage rules, colours and provenance | Adopted 2026-11-25 |

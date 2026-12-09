@@ -2,7 +2,7 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Draft.** Built in the same change as this spec (owner decision 4), against fake device sessions and synthetic replies. Only the workstation installer (M1) and its container (M3) have run on a device: dev4 installed and uninstalled twice on one lab SRX4100 on 2026-12-06, owner-verified, not certified ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)), and M3 one fresh install of dev5 on the same device on 2026-12-07 ([QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)). Nothing qualified. Every device step is **unverified** until the lab run Q-INST-06 records it, except steps marked "verified (spike)" or "verified on SRX4100", the latter from J-Wicket's own bundle run by hand on a lab SRX4100 ([srx4100]). Every installer prints `DEVICE_STATUS` (8.4) until the lab owner certifies Q-INST-06. Revision 4 (2026-11-25) applies that run's facts (22) |
+| Status | **Draft.** Built in the same change as this spec (owner decision 4), against fake device sessions and synthetic replies. Only the workstation installer (M1) and its container (M3) have run on a device: dev4 installed and uninstalled twice on one lab SRX4100 on 2026-12-06, owner-verified, not certified ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)), and M3 one fresh install of dev5 on the same device on 2026-12-07 ([QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)) and an upgrade to dev6 ([dev6 upgrade](../evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)); M1's later runs are in section 1. Nothing qualified. Every device step is **unverified** until the lab run Q-INST-06 records it, except steps marked "verified (spike)" or "verified on SRX4100", the latter from J-Wicket's own bundle run by hand on a lab SRX4100 ([srx4100]). Every installer prints `DEVICE_STATUS` (8.4) until the lab owner certifies Q-INST-06. Revision 4 (2026-11-25) applies that run's facts (22) |
 | Parity priority | Beyond parity. J-Web 24.4 needs no install, and from Junos 25.2R1 J-Web itself is an optional package (6.13, M12). Installing J-Wicket is the precondition for every ledger row: a foundation (`P0`) enabler with no ledger row of its own |
 | Gate | Lab tooling for G1. **Every installer is lab-gated until G1 passes** (owner decision, 2026-11-24). Nothing here makes J-Wicket installable on a production SRX: that stays a G5 matter ([governance](../governance.md#3-gates-g0-to-g5)); what lifting the gate at G1 means is open question 1 |
 | Proposed release lanes | [Lab/dev, read-only alpha, and production](../governance.md#34-labdev-read-only-alpha-and-production) separate exploratory evidence from release qualification. The proposal does not lift this spec’s lab gate or relax installer refusals. |
@@ -19,7 +19,7 @@ source independent of the release page. Nothing changes until the tool has shown
 configuration change, the posture warning and the facts that would betray a production box, and the
 operator has typed the host name of the lab device. Every change, the one-time bootstrap included,
 is a `commit confirmed` that the tool confirms only after J-Wicket proves on the device that the
-build just installed is the one running. This change builds it; of the methods, only M1 has run on a device (one lab SRX4100, owner-verified; see the table).
+build just installed is the one running. This change builds it; of the methods, only M1 and M3 have run on a device (one lab SRX4100, owner-verified; see the table).
 The only proven way to install is still [deploy-lab.md](../deploy-lab.md), run by hand on a lab
 SRX4100 on 2026-11-24; revision 4 takes that run's facts as verified and changes the design where
 they contradict it: TLS access, no directory creation, Python 3.7, hardware attestation.
@@ -28,12 +28,12 @@ they contradict it: TLS access, no directory creation, Python 3.7, hardware atte
 | --- | --- | --- |
 | Shared plan and renderers | In this change, on synthetic fixtures | AC-006-01 to AC-006-12, AC-006-43 |
 | Workstation installer (M1), also the executor of M2 and M3 | In this change, against fake sessions, adversarial timing included | AC-006-13 to AC-006-30, AC-006-44 |
-| Ansible (M2), on-box op script (M4, M4U), container (M3), containerlab topology (M8) | In this change; the image is built locally from a pinned Dockerfile (never yet built with Docker; CI's container job builds it and never pushes it) | AC-006-31, AC-006-32, AC-006-34, AC-006-35 |
+| Ansible (M2), on-box op script (M4, M4U), container (M3), containerlab topology (M8) | In this change; the image is built locally from a pinned Dockerfile (built with Docker Engine 29.0.4 on a lab server from the attested dev5 and dev6 wheels for M3's two device runs, [QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md) and [dev6 upgrade](../evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md); CI's container job builds it and never pushes it) | AC-006-31, AC-006-32, AC-006-34, AC-006-35 |
 | Bundle changes D2 and D3 | In this change | AC-006-37, AC-006-38 |
-| Release workflow | In this change. Tags `v0.1.0.dev1` to `v0.1.0.dev4` pushed; dev2 to dev4 published as lab pre-releases (2026-11-25 to 2026-11-27), dev1 left a draft | AC-006-39 to AC-006-41 |
+| Release workflow | In this change. Tags `v0.1.0.dev1` to `v0.1.0.dev6` pushed; dev2 to dev6 published as lab pre-releases (tagged commits of 2026-11-25 to 2026-12-07, [CHANGELOG](../../CHANGELOG.md); release records for dev3 to dev6 in [docs/releases](../releases/README.md)), dev1 left a draft | AC-006-39 to AC-006-41 |
 | Cut (4.1) | Setup mode D1, `serve` mirror, ZTP renderer | AC-006-27 rewritten; AC-006-33, AC-006-36 withdrawn |
 | Adaptive preflight (7.12, [ADR 0015](../adr/0015-verified-installer-profiles.md)) | Design accepted by the owner on 2026-11-26; security review pending (D1); **not built** | AC-006-45 to AC-006-50 (not met) |
-| On a device | **M1 only, on one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified.** On 2026-11-28 dev4's preview authenticated, read the device and refused before any write, as designed ([record](../evidence/2026-11-28-srx4100-dev4-preflight/README.md)). On 2026-12-06 M1 uninstalled and reinstalled dev4 twice with every health check passing ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)). On 2026-12-07 it re-ran with nothing to change, rendered a `tunnel` plan, uninstalled, failed an induced health check and reverted, then reinstalled, with the configuration ending as before ([record](../evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). Not yet run: upgrade, `tunnel` applied, any other method, any vSRX. Before that, the spike verified `scp -O`, the four extension-service statements, start at commit, respawn and the CLI start of a non-daemonized app, with its own daemon on one vSRX ([spike evidence](../evidence/2026-11-23-vsrx-spike/README.md)). The bundle then ran by hand on a lab SRX4100, 25.2R1-S1.4: the diagnostic and runtime statements, `commit confirmed 5` confirmed after a check, TLS on fxp0 in `mgmt_junos` ([srx4100]; section 14) | Q-INST-06 |
+| On a device | **M1 and M3 only, on one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified.** On 2026-11-28 dev4's preview authenticated, read the device and refused before any write, as designed ([record](../evidence/2026-11-28-srx4100-dev4-preflight/README.md)). On 2026-12-06 M1 uninstalled and reinstalled dev4 twice with every health check passing ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)). On 2026-12-07 it re-ran with nothing to change, rendered a `tunnel` plan, uninstalled, failed an induced health check and reverted, then reinstalled, with the configuration ending as before ([record](../evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). Later that day M1 upgraded dev4 to dev5, on its third run: the first two failed safely at C4 ([record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)); and M3 installed dev5 afresh ([QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)) and upgraded it to dev6 ([record](../evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). Not yet run: any other method, any vSRX; `tunnel` was never applied, and D27 withdrew it. Before that, the spike verified `scp -O`, the four extension-service statements, start at commit, respawn and the CLI start of a non-daemonized app, with its own daemon on one vSRX ([spike evidence](../evidence/2026-11-23-vsrx-spike/README.md)). The bundle then ran by hand on a lab SRX4100, 25.2R1-S1.4: the diagnostic and runtime statements, `commit confirmed 5` confirmed after a check, TLS on fxp0 in `mgmt_junos` ([srx4100]; section 14) | Q-INST-06 |
 
 A passing unit test shows what the installer sends and how it reacts to fakes; it proves nothing
 about a device. Where a fake encodes a reply shape or an argument name, AC-006-29 ties it to the SRX
@@ -212,7 +212,7 @@ A change that breaks one is a change to the safety contract and needs the securi
 
 Ranked by how seamless each is for one SE on one lab vSRX; built methods first within a tier.
 "Actions" counts a first install after the one-time workstation set-up. Every built method is
-**unverified** on a device until Q-INST-06.
+uncertified on a device until Q-INST-06; only M1 and M3 have run on one (section 1).
 
 | ID | Method | Tier | Actions (NETCONF on / off) | Built here |
 | --- | --- | --- | --- | --- |
@@ -276,7 +276,7 @@ floor is the pinned PyEZ's: `junos-eznc` 2.8.3 declares `Requires-Python >=3.8` 
      plan, warnings and production signs, the typed host name (8.2), then the bootstrap confirm and
      the install (9.2). If a refusal (R-STATEDIR among them) or the operator stops the run, the
      bootstrap rolls back by itself.
-  4. With `--access tls` (the default) the summary prints `https://<listen address>:<port>/` and the
+  4. With `--access tls` (the only mode since D27) the summary prints `https://<listen address>:<port>/` and the
      certificate's SHA-256 fingerprint for the browser. `jwicket-install open --host <device> --user <u>`
      forwards nothing (R3): it prints that URL and fingerprint and runs C8. For a record of an earlier
      `--access tunnel` install (withdrawn by governance D27, 2026-12-08: SSH forwarding can be locked
@@ -705,7 +705,7 @@ default but these, and a test parses them with `jwicket.settings.parse_settings`
 | Certificate | Self-signed RSA-2048, 90 days, subjectAltName the listen address, made in memory with `cryptography` by M1 to M3 (M6: on the box, 6.8; a `paramiko` dependency, hash-pinned in `requirements-install.txt`); only its SHA-256 fingerprint is printed and recorded |
 | Reached at | `https://<listen address>:<port>/`, by anything that reaches that address; the operator compares the fingerprint in the browser |
 | C8 | The pinned HTTPS read (7.6) |
-| Status | The lab run's settings (**verified on SRX4100**, with a key made on the box); the installer's certificate and upload **unverified** |
+| Status | The lab run's settings (**verified on SRX4100**, with a key made on the box). The installer's in-memory RSA-2048 pair, uploaded by SCP, loaded and served C8's pinned read (200) on the same SRX4100: owner-verified, not certified (M1: [Q-INST-06 runs](../evidence/2026-12-07-srx4100-installer-q-inst-06/README.md), steps 1 and 5; M3: [QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md), C3; the pair kept in the [dev6 upgrade](../evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)) |
 
 R-PORT still refuses a `web-management` or `rest` port; the JET `routing-instance` is never rendered.
 
@@ -938,7 +938,12 @@ characters, with no quote or backslash, because 24.2R1 and later can require one
   or `tcp-forwarding` added for Q-AUTH-01 or Q-NET-03 (deploy-lab step 7), and the rollback history (**inferred** to keep the old
   stanzas).
 
-Every `delete` is **unverified** on a device (the spike ran only `delete system services rest`); a
+The uninstall stage's `delete` of the three app entries, with its file removals, ran on the lab
+SRX4100 (owner-verified, not certified: M1 on 2026-12-07,
+[step 3](../evidence/2026-12-07-srx4100-installer-q-inst-06/README.md); the released dev5
+uninstaller, [A2](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)). Every other `delete`,
+`--remove-shared`'s among them, is **unverified** on a device (the spike ran only
+`delete system services rest`); a
 test applies install then uninstall to a configuration model for every fixture and requires the
 original back (AC-006-03).
 
@@ -1015,7 +1020,7 @@ ingress and operator NETCONF must be evaluated independently.
 | Choice | Prefer | Offer only when the preferred path is unavailable | Refuse |
 | --- | --- | --- | --- |
 | State | Already trusted `/var/db/jwicket`, made once by root (9.3; the current rule) | **For this alternative only, ADR 0015 supersedes ADR 0011 decision 4 item 2 and ADR 0012 decision 4; open question 28's default stands.** Operator-selected private account-owned directory with a trusted parent chain; verify ownership, modes, persistence and space on the actual device | Unsafe path, symlinks not covered by the existing trust rules, permissive output files, or an unverified path. No silent temporary directory fallback |
-| Web listener | The current default (open question 30, decided; ADR 0011 decision 4): `--access tls`, TLS on one operator-named unicast IPv4 address of the device, meant to be the management address, which the installer does not check (`--listen-address`, by default `--host` when that is an IP literal), port 9443, with `[server] routing_instance mgmt_junos` when `system management-instance` is set (INV-10, R-BIND, 7.2). `--access tunnel` (`127.0.0.1` without TLS, reached by `ssh -L`) stays an option with its warning: SSH local forwarding was refused on the SRX4100 and on the vSRX (Q-NET-03), and the vSRX's bind-only diagnostic refused `127.0.0.1` | Another address of this SRX that R-BIND already admits with TLS (such as the address on `lo0.0`), with added proofs: the exact interface address and routing instance read from the device through the trusted management session, a valid certificate, and restricted ingress proved from the client network. This adds checks to INV-10 and R-BIND, loosens neither, and reopens no decided question | Every listener: a wildcard bind, plaintext on a routable address, or a rule R-BIND refuses today. The offered address also: an ambiguous address, an unverified certificate or ingress, or a required change to another service. Never move the listener automatically |
+| Web listener | The current default (open question 30, decided; ADR 0011 decision 4): `--access tls`, TLS on one operator-named unicast IPv4 address of the device, meant to be the management address, which the installer does not check (`--listen-address`, by default `--host` when that is an IP literal), port 9443, with `[server] routing_instance mgmt_junos` when `system management-instance` is set (INV-10, R-BIND, 7.2). `--access tunnel` (`127.0.0.1` without TLS, reached by `ssh -L`) was withdrawn by D27 and is refused (`ACCESS_TUNNEL_WITHDRAWN`): SSH local forwarding was refused on the SRX4100 and on the vSRX (Q-NET-03), and the vSRX's bind-only diagnostic refused `127.0.0.1` | Another address of this SRX that R-BIND already admits with TLS (such as the address on `lo0.0`), with added proofs: the exact interface address and routing instance read from the device through the trusted management session, a valid certificate, and restricted ingress proved from the client network. This adds checks to INV-10 and R-BIND, loosens neither, and reopens no decided question | Every listener: a wildcard bind, plaintext on a routable address, or a rule R-BIND refuses today. The offered address also: an ambiguous address, an unverified certificate or ingress, or a required change to another service. Never move the listener automatically |
 | Operator NETCONF | Working NETCONF over SSH on IP loopback (ADR 0002; the daemon's default port 830; its settings accept any port from 1 to 1023) | **Narrows ADR 0002's loopback rule (ADR 0002 is still Proposed) and changes the sign-in trust boundary; the security reviewer (D1) has not reviewed it.** A committed address assigned to this same SRX, confirmed through the already trusted management session, plus a full independently verified device SSH host-key pin and approved host-signature algorithm. The client must check the complete key before transmitting the password | Remote or ambiguous target, bad password, changed or unknown key, weak signature, or unsupported transport. No alternate-address retry on authentication or identity failure |
 
 Read-only discovery reports candidates and what still needs proof. It must distinguish a
@@ -1648,7 +1653,7 @@ github.ref }}, cancel-in-progress: false}`; `timeout-minutes` on every job.
 | `build` | `test`, `lint`, `js`, `install-test`, `install-autospec` | `contents: read` | Python 3.12: `tools/bundle.py --out dist/jwicket.py --source-ref "$GITHUB_SHA"`, again with `--check`; the isolated self-test and a `jwicket_selftest.py` copy run with no arguments; `PYTHONPATH=tools python -m jwicket_install.build_op` to `dist/jwicket-install-op.py`; `tools/build_wheel.py --out dist --source-date-epoch <commit time>` (no `Requires-Dist`, no build backend); `requirements-install.txt`; `SHA256SUMS` of the four assets; `RELEASE-NOTES.md` by `tools/release_record.py notes`; the SHA-256 values of `SHA256SUMS`, the bundle, the op script and `RELEASE-NOTES.md` as outputs; one artifact (7 days, `if-no-files-found: error`) |
 | `rebuild` | `build` | `contents: read` | Python 3.7 (ubuntu-22.04), 3.9 and 3.13: the three builds again, same `--source-ref`; `build`'s SHA-256 values required |
 | `attest` | `build`, `rebuild` | `contents: read`, `id-token: write`, `attestations: write` | `if: ${{ !github.event.repository.private \|\| vars.JWICKET_ATTEST == 'true' }}` (the field's presence in the push payload **inferred**); `sha256sum -c SHA256SUMS`, and `SHA256SUMS` and `RELEASE-NOTES.md` against `build`'s outputs; `actions/attest` with `subject-checksums: dist/SHA256SUMS` ([gh-attest], **verified** input) |
-| `publish` | `build`, `rebuild`, `attest` | `contents: write` | `environment: lab-prerelease`; `if: ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success' && needs.rebuild.result == 'success' && (needs.attest.result == 'success' \|\| (needs.attest.result == 'skipped' && github.event.repository.private)) }}`, written out because "If a job fails or is skipped, all jobs that need it are skipped unless the jobs use a conditional expression that causes the job to continue" ([gh-syntax], **verified**). No checkout; `sha256sum -c SHA256SUMS`, `SHA256SUMS` and `RELEASE-NOTES.md` against `build`'s outputs, and six files; `gh release create "$GITHUB_REF_NAME" <assets> --repo "$GITHUB_REPOSITORY" --prerelease --verify-tag --latest=false --draft --title "J-Wicket $GITHUB_REF_NAME (lab only, pre-release)" --notes-file dist/RELEASE-NOTES.md`; after `attest`, `gh release edit "$GITHUB_REF_NAME" --draft=false`, `gh release verify` and `gh release verify-asset` per asset (reads retried at 5, 10, 20 and 40 s), and on failure (immutable releases off) `gh release delete "$GITHUB_REF_NAME" --yes` (the tag stays) and the job fails; when `attest` was skipped the draft waits for the owner's signature (11.5). `GH_TOKEN: ${{ github.token }}` ([gh-release-create], [gh-cli-actions], **verified**) |
+| `publish` | `build`, `rebuild`, `attest` | `contents: write` | `environment: lab-prerelease`; `if: ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success' && needs.rebuild.result == 'success' && (needs.attest.result == 'success' \|\| (needs.attest.result == 'skipped' && github.event.repository.private)) }}`, written out because "If a job fails or is skipped, all jobs that need it are skipped unless the jobs use a conditional expression that causes the job to continue" ([gh-syntax], **verified**). No checkout; `sha256sum -c SHA256SUMS`, `SHA256SUMS` and `RELEASE-NOTES.md` against `build`'s outputs, and six files. Then, through the REST API with `gh api`: the tag must exist and name this run's commit, and no release or draft may exist for it; `POST repos/<repo>/releases` creates the draft (`draft` and `prerelease` true, `make_latest` `"false"`, the title "J-Wicket <tag> (lab only, pre-release)", the notes as its body), and the job keeps the release ID from that reply, never from a tag lookup. Each of the five files is uploaded with `curl` to `uploads.github.com` by that ID (no redirects or retries), and its reply must show the name, `uploaded` and the file's SHA-256. After `attest`: the tag must still have only that draft; `PATCH` by ID sets `draft` false; the tag must resolve to that ID; `gh release verify`, the release's `immutable` field true and `gh release verify-asset` per asset (reads retried at 5, 10, 20 and 40 s). If the upload or that publish step fails, `DELETE` by ID removes the release this run created (the tag stays) and the job fails; when `attest` was skipped the draft waits for the owner's signature (11.5). `GH_TOKEN: ${{ github.token }}` ([gh-cli-actions], **verified**) ([`release.yml`](../../.github/workflows/release.yml), steps "Create the pre-release as a draft" to "Clean up only the release created by this run") |
 
 `lint`, `js`, `install-test` and `install-autospec` run the commands of `ci.yml`'s jobs of the same
 names on the tagged commit, and `build` needs all of them, so a release is built only from a commit
@@ -1671,8 +1676,8 @@ Before the gates above were added, `release.yml` and `ci.yml` passed actionlint 
 tarball SHA-256 checked) and 1.7.7. With the gates, that is **unverified** until CI's `actionlint`
 job passes on them and the owner runs 1.7.7 again.
 `gh` is preinstalled on GitHub-hosted runners (**verified**), so no third-party action gets a
-`contents: write` token; with assets, `gh release create` makes a draft, uploads, then publishes
-(**verified**), which suits immutable releases.
+`contents: write` token. `publish` makes a draft, uploads the assets to it by its release ID, then
+publishes it (`release.yml`), which suits immutable releases.
 
 ### 11.4 Pins
 
@@ -1780,7 +1785,7 @@ fixture.
 | Restart (upgrade, 9.4) | `extension-service-daemonize-restart` (`application-name`) | SRX YANG 23.2R1 ([yang-request], **verified**); the CLI form's RPC and its effect **verified** on SRX4100 25.2R1-S1.4, and through NETCONF twice (a recovery and the passing upgrade, whose reply text was the CLI's) |
 | SCP | `scp -t <path>` over the own client (`scp` 0.16.2) | **Verified** (source); `scp -O` by the spike |
 | Shell | `sysctl security.mac.veriexec.state` only | The spike's exact command; `loaded active enforce` on SRX4100 |
-| Health (C8, `tls`) | HTTPS `GET /api/session` to the listen address, the certificate pinned | Not a Junos RPC; **unverified** |
+| Health (C8, `tls`) | HTTPS `GET /api/session` to the listen address, the certificate pinned | Not a Junos RPC; passed on SRX4100 25.2R1-S1.4 from a workstation (M1) and from the container (M3), owner-verified, not certified ([Q-INST-06 runs](../evidence/2026-12-07-srx4100-installer-q-inst-06/README.md), [QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)) |
 
 Never sent: `commit check` or `<check/>`, `<validate>`, `request-shell-execute` (an undocumented
 shell over NETCONF), `kill-session`, `request system storage cleanup`, `request system software add`,
@@ -1811,7 +1816,12 @@ system verifies the integrity of the script by using the configured checksum has
 ([checksum-scripts], **verified**); an op script with a mismatch fails to run (6.5). For JET on SRX,
 enforcement at start and respawn is **unknown** (Q-INST-02). Unsigned Python without a checksum logs
 `CSCRIPT_SECURITY_WARNING` ([py-reqs], **verified**). The value is the file's SHA-256, not
-`payload_sha256`. The SRX4100 run set no checksum: **unverified** on any device.
+`payload_sha256`. The hand-run SRX4100 lab run of 2026-11-24 set no checksum. The installers' later
+runs there committed `checksum sha-256` on all three JET files and started the app with it
+(owner-verified on SRX4100 25.2R1-S1.4, not certified: dev5's checksum after the M3 install,
+[QA sweep](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md); dev6's on all three files after the
+[dev6 upgrade](../evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)); whether Junos enforces it
+is still **unknown** (Q-INST-02).
 
 ### 13.4 Confirmed commits
 
@@ -1869,7 +1879,8 @@ Every claim is labelled where it is made; these are the ones a lab run must sett
 | `commit confirmed 5`, a check, then the confirm; an unconfirmed commit rolls back by itself | **Verified on SRX4100** (CLI) | 13.4 |
 | Python 3.7.10 with `jnpr.junos`, `lxml`, `ncclient`, `paramiko`, `ssl`; veriexec `loaded active enforce` | **Verified on SRX4100** | Q-RT-01 (passed there) |
 | TLS on fxp0 in `mgmt_junos` by `routing_instance`; the JET `routing-instance` ineffective; SSH forwarding refused | **Verified on SRX4100** | Q-NET-01, Q-NET-03, Q-TLS-01 |
-| The installer's certificate, upload and C8; `checksum sha-256` on JET files; every installer RPC; the bootstrap | **Unverified** | Q-INST-01, Q-INST-02, Q-INST-06 |
+| The installer's certificate, upload and C8; `checksum sha-256` accepted on the three JET files | **Owner-verified on SRX4100** 25.2R1-S1.4, not certified (M1 and M3 runs, 7.5 and 13.3) | Q-INST-06 |
+| Every other installer RPC; the bootstrap | **Unverified** | Q-INST-01, Q-INST-02, Q-INST-06 |
 | The file and commit-information RPCs behave as the YANG says | **Verified** to exist (YANG 23.2R1) | Q-INST-01 for 24.4 |
 | `checksum sha-256` accepted at the JET hierarchy; enforced at start and respawn | **Verified** (schema 23.2R1), **inferred** for 24.4 / **unknown** | Q-INST-02 |
 | A super-user account cannot create `/var/db/jwicket`; root can make it and `chown` it to the account | **Verified on SRX4100** | 9.3 |
@@ -2034,7 +2045,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | Q-INST-03 Confirmed-commit lifecycle of a JET app | Rollback, stanza deletion and `extension-service stop` against a running daemon; an absent file; a CLI or NETCONF session that ends with a confirmed commit pending; a commit by another user or session confirming a pending one; the deadline rollback while the issuing session holds the exclusive lock (9.4, 9.5, 13.4) |
 | Q-INST-04 Group layout | Whether `--layout group` behaves as direct statements; `apply-groups` appending and deleting |
 | Q-INST-05 Transports and outputs | `extension-service-start`'s `output`; NETCONF on port 22; `op url`, `file copy https://` and refresh-from against GitHub URLs; `jcs.get_input` and `sysctl` in op scripts; removing `netconf ssh` under a session; the CLI host-key fingerprint; M17's prompts; M23 |
-| Q-INST-06 End-to-end per method | AC-006-42 for M1, M2, M3, M4, M4U, the M5 options and M6 (the paste units with `--host` and offline), with R-STATEDIR and root's step, both access modes and attested lab hardware; then `DEVICE_STATUS` changes |
+| Q-INST-06 End-to-end per method | AC-006-42 for M1, M2, M3, M4, M4U, the M5 options and M6 (the paste units with `--host` and offline), with R-STATEDIR and root's step, the `tls` access mode (`tunnel` withdrawn, D27) and attested lab hardware; then `DEVICE_STATUS` changes |
 
 Once Q-INST-06 passes and the lab owner approves, G1's own tests could run through these
 installers.
@@ -2106,7 +2117,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 27 | Built-in defaults when `jwicket.ini` is absent? (Not recommended, section 10) | Owner, security reviewer | ADR |
 | 28 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): the path stays under `/var/db`; root's one-time step for `/var/db/jwicket` is printed and checked by the installers, never run by them (R-STATEDIR, 9.3). A super-user account cannot create the directory (verified on SRX4100). [ADR 0015](../adr/0015-verified-installer-profiles.md) (accepted 2026-11-26) supersedes this decision for its offered account-owned alternative only (7.12); the default is unchanged | Owner (decided) | — |
 | 29 | Confirm the lead engineer's cuts C1 to C3 (4.1)? Each narrows "as many install methods as are available" and can be built later without changing the safety contract | Owner | — |
-| 30 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): `--access tls` by default on the management address, port 9443, with `[server] routing_instance mgmt_junos` when `system management-instance` is set; a self-signed certificate generated on the workstation, its key uploaded 0600 and never kept, its fingerprint printed; `tunnel` kept with its warning. Q-TLS-01 and Q-SEC-01 still test the listener | Owner (decided) | — |
+| 30 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): `--access tls` by default on the management address, port 9443, with `[server] routing_instance mgmt_junos` when `system management-instance` is set; a self-signed certificate generated on the workstation, its key uploaded 0600 and never kept, its fingerprint printed; `tunnel` kept with its warning. Since D27 (2026-12-08) `tunnel` is withdrawn and refused, so `tls` is the only mode. Q-TLS-01 and Q-SEC-01 still test the listener | Owner (decided) | — |
 | 31 | M4 and M4U (no workstation): their access mode, and how an on-box certificate is made (the standard library makes no RSA key; 6.5). [Spec 008, 6.1](008-tls-and-certificates.md#61-certificate-sources-decision-1) proposes `--access tls` with the operator's pair made in the shell (Proposed, not accepted) | Owner, security reviewer | Q-INST-05, Q-TLS-01 |
 | 32 | **Decided** (owner, 2026-11-26, in the owner's words: "Accept"): [ADR 0015](../adr/0015-verified-installer-profiles.md) and section 7.12 (adaptive preflight), written on 2026-11-26 from the [vSRX lab record](../evidence/2026-11-26-vsrx-vlab/README.md), are accepted as a design; nothing is built. The security review is pending (D1, unnamed), so the acceptance counts toward no gate. For the offered account-owned state directory alternative only, ADR 0015 supersedes ADR 0011 decision 4 item 2 and ADR 0012 decision 4 (open question 28's default unchanged); the Operator NETCONF row narrows ADR 0002's loopback rule (ADR 0002 still Proposed) and changes the sign-in trust boundary; the Web listener row prefers open question 30's decided default, so open question 30 is not reopened. 7.12's cases are AC-006-45 to AC-006-50, all not met | Owner (decided); security reviewer (pending) | Q-INST-06, Q-AUTH-01, Q-NET-01, Q-TLS-01, Q-SEC-01 |
 
@@ -2125,6 +2136,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 2026-12-08 | Owner decision D27 ([governance](../governance.md#25-decisions-pending)): `--access tunnel` withdrawn, since SSH forwarding can be locked down and the SRX4100 refused it, and with it `--backend lab-token` for installs (it needs a loopback listener). `--access tls` is the only mode; both are refused with their reason (`ACCESS_TUNNEL_WITHDRAWN`, `LAB_BACKEND_WITHDRAWN`) before contact; a receipt of an earlier tunnel install is still read, and `status` and `open` say how to move it to TLS (`TUNNEL_WITHDRAWN`). `tunnel.py` became `reach.py`. Mentions of the tunnel elsewhere in this spec record the earlier design |
 | 2026-12-08 | Under D27, the install's NETCONF-removal stage removed: only `lab-token` installs planned it. `Options.remove_netconf_after` is gone; `--remove-netconf-after` is refused with its reason; `--keep-netconf` is accepted with a note that it has no effect. The uninstall's `--remove-shared` NETCONF stage, C12 and `REMOVE_NETCONF_WARNING` stay; an older receipt or commit history naming the stage still reads |
 | 2026-12-09 | Release notes (11.6): the change list and each release's known limitations come from `CHANGELOG.md`, checked against the previous release record and written one paragraph or list item to a line; a standing known-limitations block and an Alpha Exit line filled after publication by `release_record.py alpha-exit`. Provenance (8.9): P-A and P-B need `gh` 2.93.0 or later, read once with `gh --version` (an older one records both as failed; `release_record.py record` and `fetch` refuse it), and P-B adds `--deny-self-hosted-runners`. Trust only narrows |
+| 2026-12-09 | Status text brought in line with the evidence records and `release.yml`, with no change to the design: the status table and sections 1, 7.5 and 13.3 record M1's upgrade and M3's install and upgrade on the lab SRX4100 (owner-verified, not certified) and the published dev5 and dev6; C8 (12) and the installer's certificate (14) move from unverified to owner-verified; 7.12, Q-INST-06 (18) and open question 30 no longer offer `--access tunnel` (D27); 11.3 describes the publish job's REST calls by release ID as `release.yml` makes them |
 
 ## Sources
 
@@ -2218,7 +2230,6 @@ through `ansible-playbook --syntax-check`; `git ls-remote` and shallow fetches f
 [gh-checkout]: https://raw.githubusercontent.com/actions/checkout/main/README.md
 [gh-attest]: https://raw.githubusercontent.com/actions/attest/main/README.md
 [gh-attest-docs]: https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations
-[gh-release-create]: https://cli.github.com/manual/gh_release_create
 [gh-release-verify]: https://cli.github.com/manual/gh_release_verify
 [gh-cli-actions]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-github-cli
 [gh-att-verify]: https://cli.github.com/manual/gh_attestation_verify
