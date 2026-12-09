@@ -376,7 +376,9 @@ export const STATE_HINTS = {
   failed: 'Refresh to try again. If it keeps failing, check the J-Wicket log on the device.',
   'session-lost': 'Sign in again. J-Wicket keeps no password, so it cannot reconnect for you.',
   // Governance D27: TLS on the management address is the only access path, so that is what to check.
-  offline: 'From this computer, check that <management address>:<port> is reachable over HTTPS and that the management source filter admits the J-Wicket port (TCP 9443 by default). An administrator can run jwicket-install status --host <device> --user <user>.',
+  // The same text ends every no-answer message (api.js, REACH_ADVICE), and stateCard does not repeat a
+  // default hint the message already says, so it shows only on a card that has no such message.
+  offline: 'Check that this computer reaches <management address>:<port> over HTTPS (the address of this page) and that the management source filter admits it on TCP 9443, or the port J-Wicket was installed on. An administrator can run jwicket-install status --host <device> --user <user> to see whether J-Wicket is running.',
   'count-unknown': 'J-Wicket lists sessions only when it knows the count is small enough; nothing failed on the device.',
   'filter-rejected': 'Remove the device filters, or filter in the browser instead.',
   waiting: 'Another read for your session is running (another tab or window of this session?). J-Wicket tries again by itself.',
@@ -428,10 +430,13 @@ const STATE_ICONS = {
  */
 export function stateCard({ status = 'failed', message, title, hint, actions, compact = false, code = true } = {}) {
   const key = STATE_TITLES[status] ? status : 'failed';
-  const hintText = hint === undefined ? STATE_HINTS[key] : hint;
+  let hintText = hint === undefined ? STATE_HINTS[key] : hint;
   const norm = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   // Server messages often repeat the generic title ("Your Junos login class does not allow this.").
   if (message && (norm(message) === norm(title || STATE_TITLES[key]) || (!title && GENERIC_MESSAGES.has(norm(message))))) message = null;
+  // A default hint the message already says is not repeated (the no-answer messages end with the
+  // offline hint's checks). A hint the caller passes is always shown.
+  if (hint === undefined && hintText && message && norm(message).includes(norm(hintText))) hintText = null;
   return h(
     'div',
     { class: ['state', compact && 'compact'], dataset: { state: key }, role: ALERT_STATES.has(key) ? 'alert' : null },
