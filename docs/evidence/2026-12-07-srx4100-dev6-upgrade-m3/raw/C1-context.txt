@@ -1,0 +1,14 @@
+desk UTC 2026-12-08T02:19:41Z, main dad2ecd
+rm -rf deploy/container/build
+SCRATCH/instvenv2/bin/python tools/release_record.py fetch --tag 'v0.1.0.dev6' --repo 'robertsonc/jwicket' --verify 'attestation' \
+		--out-dir deploy/container/build  
+v0.1.0.dev6: SHA256SUMS and every asset verified by immutable-release attestation (gh release verify-asset: jwicket.py, jwicket-install-op.py, jwicket_install-0.1.0.dev6-py3-none-any.whl, requirements-install.txt, SHA256SUMS)
+deploy/container/build: jwicket_install-0.1.0.dev6-py3-none-any.whl, requirements-install.txt and SHA256SUMS
+total 1744
+drwxr-xr-x  5 ADMIN_C  staff     160 Dec  7 20:19 .
+drwxr-xr-x  8 ADMIN_C  staff     256 Dec  7 20:19 ..
+-rw-r--r--  1 ADMIN_C  staff     201 Dec  7 20:19 SHA256SUMS
+-rw-r--r--  1 ADMIN_C  staff  805201 Dec  7 20:19 jwicket_install-0.1.0.dev6-py3-none-any.whl
+-rw-r--r--  1 ADMIN_C  staff   79477 Dec  7 20:19 requirements-install.txt
+5650aa5c9271f0452206018ff80d311083203f823c652b8d99a7d1b87eca5c23  jwicket_install-0.1.0.dev6-py3-none-any.whl
+0f89337bc37294d5f578566018aa24797a0295f7abb46aa9b80b7ab6a6dc6d43  requirements-install.txt

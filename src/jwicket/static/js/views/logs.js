@@ -670,6 +670,7 @@ class LogsView {
     this.idle = Boolean(ctx.ui.isIdle?.()); // the shell's idle pause (SL-08)
     this.zoneOn = prefGet(PREF.zone) === '1'; // show times in the configured device zone (LG-02)
     this.zoneName = null; // that zone while the toggle is on and the zone is convertible
+    this.appliedInstantZone = null; // instantZone() at the last applyZone()
 
     if (!this.q || !this.lp) {
       el.append(
@@ -916,7 +917,7 @@ class LogsView {
     on(window, 'jwicket:idle', (e) => this.setIdle(Boolean(e && e.detail && e.detail.idle)));
     this.offs.push(this.ctx.store.on('inventory', () => {
       this.updateHints();
-      if (this.activeZone() !== this.zoneName) this.applyZone();
+      if (this.activeZone() !== this.zoneName || this.instantZone() !== this.appliedInstantZone) this.applyZone();
       else this.list.reconcile(true);
       this.renderSub();
     }));
@@ -1611,7 +1612,7 @@ class LogsView {
       message,
       hint: fixture
         ? 'This is fixture data: the fixture has no lines for this report type. It says nothing about a real device.'
-        : `On-box reporting itself may still work: a single report type can be unavailable (a feature without its licence, or not configured) while others answer. Check on the device: show security log report in-detail ${type}`,
+        : `On-box reporting itself may still work: a single report type can be unavailable (a feature without its licence, or not configured) while others answer. Check on the device: ${this.lp.reportCommand(type)}`,
       actions,
     };
   }
@@ -1807,7 +1808,8 @@ class LogsView {
       const row = this.makeRow(it.line, it.ev);
       added.push(row);
       // The next report start / buffer since comes from the time as written (read as UTC), as before
-      // LG-02: the zone the device reads those parameters in is unknown.
+      // LG-02. For reports that is right: the device reads start-time in the local time it writes its
+      // records in (recorded on 25.2R1-S1.4). The zone the buffer's since is read in is unknown.
       const t = row.p.time;
       if (Number.isFinite(t) && (this.newest === null || t > this.newest)) this.newest = t;
       if (row.time !== null && (this.newestFrame === null || row.time > this.newestFrame)) this.newestFrame = row.time;
@@ -2002,7 +2004,8 @@ class LogsView {
     // sent to the device as application=...: it is matched here.
     const held = kind === 'report' ? this.junosAppTerms(parsed.ast) : [];
     const planAst = held.length ? this.withoutItems(parsed.ast, held) : parsed.ast;
-    const plan = this.q.plan(planAst, `logs:${kind}`);
+    const wallZone = kind === 'report' ? this.instantZone() : null;
+    const plan = this.q.plan(planAst, `logs:${kind}`, wallZone ? { wall: (ms) => ms + zoneOffset(ms, wallZone) } : {});
     if (held.length) {
       const items = parsed.ast.type === 'and' ? parsed.ast.items : [parsed.ast];
       const byPos = new Map(plan.explain.map((e) => [e.pos, e]));
@@ -2523,6 +2526,7 @@ class LogsView {
     const p = row.p;
     let zone;
     if (this.zoneName) zone = p.zoned ? `shown in the device zone ${this.zoneName} (configured)` : `no zone in the line; read in the device zone ${this.zoneName} (configured)`;
+    else if (!p.zoned && this.instantZone()) zone = `device clock, no zone in the line; the device's local time in ${this.instantZone()} (configured)`;
     else zone = p.zoned ? 'UTC' : 'device clock, no zone in the line (read as UTC)';
     return { t: 'ts', v: shortClock(row.time, hasMs(p)), title: `${this.lp.escapeControls(p.ts)} · ${zone}` };
   }
@@ -2754,6 +2758,9 @@ class LogsView {
         zone.title = row.marker.zoned
           ? `The lines carry their time zone; times are shown in the device's configured zone ${this.zoneName}.`
           : `These lines carry no time zone; J-Wicket reads them in the device's configured zone ${this.zoneName}. A time-zone change takes effect for all processes only after a reboot.`;
+      } else if (!row.marker.zoned && this.instantZone()) {
+        zone.textContent = `device clock, ${this.instantZone()}`;
+        zone.title = `On-box report records carry no time zone: the device writes them in its local time. Times are shown as written; ages are read in the device's configured zone ${this.instantZone()}.`;
       } else {
         zone.textContent = row.marker.zoned ? 'times in UTC' : 'device clock, read as UTC';
         zone.title = row.marker.zoned
@@ -3422,11 +3429,23 @@ class LogsView {
     return p.time;
   }
 
-  /** The real instant of a line, for ages: a zone-less time is read in the device zone when it is on. */
+  /**
+   * The zone a zone-less time is read in for its real instant: the device zone while the toggle is on,
+   * and always for on-box report records when the device zone is known. The device writes those records
+   * in its local time, with no offset, whatever `security log utc-timestamp` says, and reads its
+   * `start-time` in that time too (recorded on the SRX4100, 25.2R1-S1.4). Null: read as UTC.
+   */
+  instantZone() {
+    if (this.zoneName) return this.zoneName;
+    return this.src && this.src.kind === 'report' ? this.deviceZone() : null;
+  }
+
+  /** The real instant of a line, for ages: a zone-less time is read in instantZone() when there is one. */
   instantOf(p) {
     if (!p || !Number.isFinite(p.time)) return null;
-    if (!p.zoned && this.zoneName) {
-      const u = this.fmt.naiveToUtc(p.time, this.zoneName);
+    const zone = p.zoned ? null : this.instantZone();
+    if (zone) {
+      const u = this.fmt.naiveToUtc(p.time, zone);
       return Number.isFinite(u) ? u : p.time;
     }
     return p.time;
@@ -3442,6 +3461,7 @@ class LogsView {
   /** The zone frame changed: every row's time, the paint, the filter and the chart follow. */
   applyZone() {
     this.zoneName = this.activeZone();
+    this.appliedInstantZone = this.instantZone();
     this.newestFrame = null;
     for (const row of this.rows) {
       if (row.marker) continue;
@@ -3666,7 +3686,9 @@ class LogsView {
             class: 'lg-d-time mono',
             title: this.zoneName
               ? `As written: ${this.lp.escapeControls(p.ts || '(no time)')}. Shown in the device's configured zone ${this.zoneName}${p.zoned ? '' : ' (the line carries no zone; J-Wicket reads it in that zone)'}.`
-              : p.zoned ? `As written: ${this.lp.escapeControls(p.ts)}` : `As written: ${this.lp.escapeControls(p.ts || '(no time)')}. The line carries no time zone; J-Wicket reads it as UTC. If the device logs in local time, this is off by its UTC offset.`,
+              : p.zoned ? `As written: ${this.lp.escapeControls(p.ts)}`
+              : this.instantZone() ? `As written: ${this.lp.escapeControls(p.ts || '(no time)')}. On-box report records carry no time zone: the device writes them in its local time, so J-Wicket reads them in its configured zone ${this.instantZone()} for ages.`
+              : `As written: ${this.lp.escapeControls(p.ts || '(no time)')}. The line carries no time zone; J-Wicket reads it as UTC. If the device logs in local time, this is off by its UTC offset.`,
           },
           row.time !== null ? stampMs(row.time, hasMs(p)) : this.vis(p.ts || 'no time'),
           row.time !== null ? h('span', { class: 'lg-d-zone' }, ` ${this.zoneTag(p)}`) : null,
@@ -4198,7 +4220,10 @@ class LogsView {
     if (this.zoneName) return `device zone ${this.zoneName} (configured)`;
     for (let i = this.rows.length - 1; i >= 0 && i >= this.rows.length - 50; i -= 1) {
       const r = this.rows[i];
-      if (!r.marker && r.time !== null) return r.p.zoned ? 'UTC' : 'device clock, read as UTC';
+      if (!r.marker && r.time !== null) {
+        if (r.p.zoned) return 'UTC';
+        return this.instantZone() ? `device clock (local time in ${this.instantZone()})` : 'device clock, read as UTC';
+      }
     }
     return 'UTC';
   }

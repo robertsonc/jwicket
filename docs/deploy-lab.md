@@ -26,6 +26,12 @@
 > up the [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) instead of step 7's
 > tunnel.
 
+> **No SSH tunnel (owner decision, 2026-12-08, [governance D27](governance.md#25-decisions-pending)).**
+> Step 7's tunnel is not an access path: SSH forwarding can be locked down, and the lab SRX4100
+> refused it. Use the [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) in
+> its place, with its settings instead of step 3's loopback ones. The tunnel text below stays only
+> until the installers' `--access tunnel` is removed, when this procedure is rewritten for TLS.
+
 **Where this has run.** Written for a disposable vSRX. Run once end to end, on 24 November 2026, on
 the project owner's lab SRX4100 (hardware, Junos 25.2R1-S1.4), at the owner's direction
 ([evidence](evidence/2026-11-24-srx4100-lab/README.md)). That run is the source of every "verified on SRX4100" mark below, and it
@@ -454,6 +460,9 @@ brings it back within seconds (verified on SRX4100). `pkill` is not on the box.
 
 ## 7. Open the UI through an SSH tunnel only
 
+> **Not used (governance D27, 2026-12-08).** Use the
+> [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) instead.
+
 On the workstation:
 
 ```
@@ -553,7 +562,7 @@ and are Q-NET-01's.
 The installers' default, `--access tls`, sets up this variant: these settings, with
 `routing_instance` from step 0's `system management-instance`, and the certificate (M1 to M3 make it
 in memory on the workstation and send it by SCP; M4 and M6 use step 1 above). Unverified on a device
-(Q-INST-06); see the [install guide](install.md#choose-the-access-mode).
+(Q-INST-06); see the [install guide](install.md#the-access-mode).
 
 ## Debugging a start failure (verified procedure)
 

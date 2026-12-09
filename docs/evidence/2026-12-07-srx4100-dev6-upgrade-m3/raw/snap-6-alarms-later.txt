@@ -1,0 +1,10 @@
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-07 20:57:07 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-07 20:57:07 CST  Minor  License for feature IDP-SIG(29) is about to expire
+Extension service application details:
+Name : jwicket
+Process-id: 16726
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+desk UTC 2026-12-08T02:24:15Z

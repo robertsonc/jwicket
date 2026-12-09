@@ -255,7 +255,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D6 | Confirm Junos-FIPS mode devices as a non-goal for the unsigned app, and that J-Wicket replaces the management UI only, not firewall web authentication or Juniper Secure Connect | Ledger rows; charter non-goals | [Charter, section 7](charter.md#junos-fips-mode) |
 | D7 | Place the tests that the gate definitions do not name ([3.1](#31-tests-the-gate-definitions-do-not-place)), and accept or reject the **proposed** additions to the exit criteria in [section 3](#3-gates-g0-to-g5): the Spec 001 and 004 acceptance criteria at G1, the `out-of-scope` and `replace` clauses at G2, and the G2 check with operators new to Junos that [ADR 0010](adr/0010-usable-without-knowing-junos.md) proposes | G1, G2 planning | This page |
 | D8 | Does G5 require the `P2` and `P3` rows, or can a read-only J-Wicket reach customer production after G2 with a signed package and a support statement? | G5 scope | This page |
-| D9 | Set the budgets for Q-HW-01 and Q-LOAD-01 to Q-LOAD-03 before they run | Those tests | This page |
+| D9 | **Partly decided** (owner, 2026-12-07, in the owner's words: "Accept those budgets", to the budgets L1 to L8 as proposed in chat). Q-LOAD-01's budgets are L1 to L7 and Q-LOAD-03's is L8, written into [Q-LOAD-01](#q-load-01-sustained-ui-load) and [Q-LOAD-03](#q-load-03-log-volume-from-polling). They were drafted from the SRX4100 B1 runs ([B1 at about 500](evidence/2026-12-07-srx4100-re-load-b1-500/README.md)) and the [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md). Q-LOAD-02's are B1 and B2 (D22). Still open: Q-HW-01's budgets. Was: set the budgets for Q-HW-01 and Q-LOAD-01 to Q-LOAD-03 before they run | Q-HW-01 | This page |
 | D10 | Adopt the J-Web 24.4 reference observation as a qualification item ([4.12](#412-proposed-additions)), and the installer tests Q-INST-01 to Q-INST-06 that Spec 006 proposes | Spec 002 open question 16; catalog unknowns; every device step of the installers | [Catalog, unknowns](catalog.md#unknowns-and-what-settles-them); [Spec 006, section 18](specs/006-installation.md#18-qualification-needed) |
 | D11 | Accept, amend or reject ADRs 0001 to 0009. A contributor wrote and committed them on 2026-11-24 as "Accepted", but no owner acceptance is recorded, so they read "Proposed" ([2.1](#21-architecture-decision-records)). Also ADR 0012, Spec 006's installer design, with the security reviewer. [ADR 0015](adr/0015-verified-installer-profiles.md), verified installer profiles, and the adaptive preflight it points to, [Spec 006 section 7.12](specs/006-installation.md#712-adaptive-preflight), were accepted by the owner on 2026-11-26 ("Accept"; see D19); the security reviewer's review of them is still pending (D1), and nothing in them is built | Any ADR-based claim that a decision is settled | [ADR index](adr/README.md) |
 | D12 | Approve a hardware variant of the lab procedure. **Interim** (2026-11-29, [2.6](#26-interim-sole-maintainer)): the owner approves runs on the owner's own lab hardware with a written plan; what remains blocked is a listener in a revenue zone. [deploy-lab.md](deploy-lab.md) is written for a disposable virtual SRX, or lab hardware whose owner approves the run, with a loopback bind and an SSH tunnel and a TLS-on-fxp0 variant; it was followed on the owner's lab SRX4100 (24 and 25 November 2026) at the owner's direction, with its deviations recorded. It is not a hardware procedure: the hardware runs and the revenue-zone part of Q-NET-01 need their own. Lab owner, with the security reviewer | Certified hardware results; the revenue-zone part of Q-NET-01 | [Section 4](#4-qualification-test-catalogue) |
@@ -273,6 +273,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D24 | **Decided** (owner, 2026-12-07, in the owner's words: "Make the cap 1,000 and 1m is too long for the operator to wait for a response"). `MAX_UNFILTERED` drops from 5,000 to 1,000 on every platform (Spec 004 open question 2), and `rpc_timeout_s` stays at its 30 s default. From [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md): on the SRX4100 an unfiltered list of about 1,000 rows took 21 to 31 s and about 2,000 rows 30 to 45 s. **Follow-up decided** (owner, 2026-12-07, in the owner's words: "Agreed", to the proposal): B1, B2 and the Q-LOAD-02 pass point are measured at `MAX_UNFILTERED` rather than at 5,000; B1 also requires each list at the cap to complete within 20 s; B2 is measured with the single list slot built; P12 becomes 200 (provisional). The time limit may lower the cap again on the SRX4100, where lists of about 1,030 rows took 21 to 31 s; a run at exactly 1,000 sessions decides it | Q-LOAD-02 | Q-LOAD-04 phase 2 |
 | D25 | **Decided** (owner, 2026-12-07, in the owner's words: "500"). `MAX_UNFILTERED` drops from 1,000 to 500 on every platform; `rpc_timeout_s` stays at 30 s. On the SRX4100, lists at the 1,000 cap took a median 20.8 s and up to 28.6 s, 8 of 11 over B1's 20 s limit ([B1 at the cap](evidence/2026-12-07-srx4100-re-load-b1-at-cap/README.md)); lists of 505 to 561 rows took a median 14.2 s and at most 17.7 s, adding about 12 to 13 points of busy, and a repeat with the management ping agreed (17 lists, max 17.9 s, ping 0 of 1,794 lost) ([B1 at about 500](evidence/2026-12-07-srx4100-re-load-b1-500/README.md)). Busy passed at both sizes; time set the cap. Still open: P12 (200) is now two fifths of the cap rather than a fifth | Q-LOAD-02 | Q-LOAD-04 B1 runs |
 | D26 | **Decided** (owner, 2026-12-07, in the owner's words: "Update it/reword it to be accurate"). `DEVICE_STATUS`, which every installer prints first, said "This installer has not yet run on any device", no longer true after the owner-verified M1 runs on the lab SRX4100 ([2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md), [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). From `v0.1.0.dev5` it reads: "Only the workstation installer (M1) has run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified." This certifies nothing and passes no gate; Q-INST-06 still changes it again when the lab owner certifies it. Reworded again under this decision after M3's first device run ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md), 2026-12-07), from the next pre-release: "Only the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified." | Q-INST-06 | Owner-verified M1 runs; the M3 run |
+| D27 | **Decided** (owner, 2026-12-08, in the owner's words: "The 127.0.0.1 was abandoned in previous testing we are not going to do the ssh tunnel since it could be locked down", and "Yes proceed" to the plan that followed). On a device, J-Wicket is reached only by TLS on the management address (`--access tls`). SSH local forwarding to a loopback listener is not a supported access path, for lab work or anything later: it needs SSH TCP forwarding, which a device's SSH settings can lock down, and the lab SRX4100 (25.2R1-S1.4) refused it ([Q-NET-03](#q-net-03-ssh-local-forwarding)). Consequences: the installers drop `--access tunnel` (a follow-up change; until it lands, the option still exists but is not used); a loopback bind stays the daemon's default and serves the local development server only; `lab-token` sign-in, which requires a loopback bind, is for the development server only; Q-NET-03 leaves the G1 proposal and stays as a record; the parts of [ADR 0003](adr/0003-tls-off-loopback.md) and [deploy-lab.md](deploy-lab.md) that make the tunnel the lab access path are superseded. No gate moves | Nothing now (decided) | Q-NET-03; ADR 0003 |
 
 ### 2.6 Interim: sole maintainer
 
@@ -304,7 +305,7 @@ reverted before G1 is logged.
 | [`pressure.py`](../src/jwicket/pressure.py), `ctypes_cp_time` | The daemon loads the C library with `ctypes.CDLL(None)` and calls `sysctlbyname` with the fixed name `kern.cp_time` into a fixed five-counter buffer, refusing any reply whose size differs. New on-box surface: nothing from a request reaches it. Accept, or fall back to `loadavg` only | 2026-12-06 |
 | The installer's status read falls back to the CLI command `show extension-service status jwicket.py` (PR 39, `transport.read_jet_status`) | Whether the CLI read needs the same RPC timeout as the native read. Until 2026-12-07 it ran with the session's default timeout (set to the same value at open), not an explicit one. Since then it sends the same `<command>` RPC through PyEZ `execute()` with the read timeout, and a timeout is retried like every read (`test_status_fallback_times_out_and_retries_like_every_read`). The reviewer is asked whether that is enough | 2026-12-06 |
 | C13 fails closed ([lab record](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)): uninstall deletes files only when two status reads 10 s apart both say no J-Wicket process | Whether the three "not running" replies are matched narrowly enough | 2026-12-06 |
-| The lab gate (host name, then `lab only`) was typed by Claude Code on the owner's instruction in chat, for four installer runs on the lab SRX4100 on 2026-12-06 and three on 2026-12-07 (Q-INST-06 steps 3 to 5), and later on 2026-12-07 for the dev5 upgrade runs and the [QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)'s uninstall and M3 install | Whether a gate typed by an agent, on the owner's instruction, counts as the operator's confirmation | 2026-12-06 |
+| The lab gate (host name, then `lab only`) was typed by Claude Code on the owner's instruction in chat, for four installer runs on the lab SRX4100 on 2026-12-06 and three on 2026-12-07 (Q-INST-06 steps 3 to 5), and later on 2026-12-07 for the dev5 upgrade runs, the [QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)'s uninstall and M3 install, and the [dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md) | Whether a gate typed by an agent, on the owner's instruction, counts as the operator's confirmation | 2026-12-06 |
 | Installer check C4 ends at once on a new `startup-refused.txt` ([Spec 006, 7.6](specs/006-installation.md#76-stages-and-checks)). After an install with the `netconf` backend, the summary prints example statements for sign-in accounts (UI-006-06) | C4: whether ending on the refusal file can fail a stage that would otherwise pass. It is gated on the stage's own delete before the commit, and J-Wicket never removes the file, so C6 would fail on it anyway. Accounts: whether the example classes (`read-only`, a `security-admin` class with `configure` and `security-control`, `super-user`) should be printed at all, or only `read-only` | 2026-12-07 |
 | The lab tool [`tools/lab/signin_matrix.py`](../tools/lab/signin_matrix.py) reads lab passwords from a mode-0600 env file and sends them only to a J-Wicket whose certificate matches a pinned SHA-256; its record holds no names, passwords, cookies or tokens. In the [sign-in matrix run](evidence/2026-12-07-srx4100-signin-matrix/README.md#findings), the log-sources read and a log read refused from the cached sources failure wrote no audit line, as [Spec 004, 5.6](specs/004-live-sessions-and-logs.md) allows | Whether the tool's handling of lab passwords is acceptable. Whether a refusal answered without a device read, and the log-sources configuration read, should be audited | 2026-12-07 |
 | [ADR 0017 amendment 1](adr/0017-sole-maintainer-interim.md#amendment-1-installer-write-rpcs-2026-12-07): an installer write RPC may be added on the owner's self-review when its form and effect were recorded on the owner's lab hardware, its arguments are fixed J-Wicket names, it is sent only after the gate inside a confirmed stage or its recovery, its leaves are schema-checked, and it is queued | Whether these conditions are enough, or installer writes should wait for the security reviewer as daemon writes do | 2026-12-07 |
@@ -341,9 +342,9 @@ flowchart LR
 
 Until G5, J-Wicket is not installable on a production SRX, and the project asks no one to enable a
 listener, disable J-Web or change a production firewall. The reference way to run it on a device is
-[deploy-lab.md](deploy-lab.md), on a disposable lab vSRX or owner-approved lab hardware: a loopback bind
-behind an SSH tunnel where the release allows forwarding, or TLS on fxp0 (the SRX4100 run, where
-the tunnel was refused, and the installers' default `--access tls`).
+[deploy-lab.md](deploy-lab.md), on a disposable lab vSRX or owner-approved lab hardware, with TLS on
+the management address (the installers' `--access tls`). SSH-tunnel access to a loopback listener
+is not used (D27, 2026-12-08).
 
 **Installers are lab-gated until G1** (owner decision, 2026-11-24,
 [ADR 0011](adr/0011-owner-decisions-lab-gated-install.md)). The installers of
@@ -355,11 +356,11 @@ except three defaults the owner accepted on 2026-11-25 (ADR 0011, decision 4): T
 address by default, root's one-time step for `/var/db/jwicket` printed and checked, never run by an
 installer, and lab hardware only with `--lab-hardware` and a typed `lab only`. They are built
 against fakes. The workstation installer (M1) has run on a device: dev4 installed and uninstalled twice on one
-lab SRX4100 on 2026-12-06, then re-run, failed an induced health check and reverted, and uninstalled and reinstalled on 2026-12-07, owner-verified and not certified ([2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md), [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). The M3 container ran one fresh install of dev5 on the same device on 2026-12-07, with a workaround for an image bug ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)). The other methods have not run on a device. Every device step is unverified until Q-INST-06
+lab SRX4100 on 2026-12-06, then re-run, failed an induced health check and reverted, and uninstalled and reinstalled on 2026-12-07, owner-verified and not certified ([2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md), [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). The M3 container ran one fresh install of dev5 on the same device on 2026-12-07, with a workaround for an image bug ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)), then, from the released dev6 image without the workaround, upgraded it to dev6 ([dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). The other methods have not run on a device. Every device step is unverified until Q-INST-06
 ([4.12](#412-proposed-additions)). The owner decided the lab gate lifts when G1 passes; that does not
 make J-Wicket installable on a production SRX, which stays out until G5. What the lab gate becomes
-between G1 and G5 is D13. CI pre-releases are lab-only and unsupported. `v0.1.0.dev2` to `v0.1.0.dev4` are published as
-pre-releases (2026-11-25 to 2026-11-27); `v0.1.0.dev1` stayed a draft.
+between G1 and G5 is D13. CI pre-releases are lab-only and unsupported. `v0.1.0.dev2` to `v0.1.0.dev6` are published as
+pre-releases (2026-11-25 to 2026-12-07); `v0.1.0.dev1` stayed a draft.
 
 ### 3.1 Tests the gate definitions do not place
 
@@ -369,10 +370,10 @@ earlier than G5. **Proposed** placement, for the owner (D7):
 
 | Test | Proposed gate | Why |
 | --- | --- | --- |
-| Q-NET-03 SSH local forwarding | G1 | Every G1 lab test reaches the UI through the tunnel ([ADR 0003](adr/0003-tls-off-loopback.md)); this is a precondition, not a feature |
+| Q-NET-03 SSH local forwarding | None (withdrawn, D27) | Was proposed for G1 as the tunnel's precondition. The tunnel is not used (D27, 2026-12-08), so the test stays only as a record of the refusals |
 | Q-RT-04 survives reboot | G2 (G5 already names it) | SEs' lab devices reboot. G5 requires it in any case |
-| Q-AUTH-04 lockout versus throttle | G2 | Before several SEs share a lab device; behind the tunnel every operator shares one per-source failure budget, and a named account can be locked out deliberately ([architecture, gap 3](architecture.md#15-known-gaps-in-the-current-code)) |
-| Q-NET-01 reachability on hardware | G2 | Needed before any non-loopback listener on hardware; the tunnel needs none |
+| Q-AUTH-04 lockout versus throttle | G2 | Before several SEs share a lab device; operators behind one NAT address share one per-source failure budget, and a named account can be locked out deliberately ([architecture, gap 3](architecture.md#15-known-gaps-in-the-current-code)) |
+| Q-NET-01 reachability on hardware | G2 | Needed before any non-loopback listener on hardware, which since D27 is the only way to reach J-Wicket on a device |
 | Q-NET-02 8443 collision | G2 | Before 8443 is relied on as the default port on hardware |
 
 ### 3.2 What "qualified platform" means
@@ -421,7 +422,7 @@ evidence to imply production support. G0 to G5 and their current pass criteria r
 2. Record the source revision, local changes, bundle SHA-256 and payload SHA-256 where available.
    Record each workaround and why it was necessary. Do not call a modified bundle the released one.
 3. Keep Veriexec enforcing, verify management endpoint identities, and keep access private
-   through the approved tunnel or scoped, verified TLS. No public listener, silent fallback to
+   through scoped, verified TLS on the management address (D27). No public listener, silent fallback to
    weaker settings, broadening of operator privileges, or J-Wicket configuration writes. A
    separately scoped native Junos write test may collect evidence without adding app writes.
 4. Verify cleanup and file the result, including any failure and what the experiment did not
@@ -462,10 +463,10 @@ renumber them. Every test runs on lab equipment only, never on a production fire
 [deploy-lab.md](deploy-lab.md) unless its method says otherwise. Configuration changes are made
 with `commit confirmed 5`.
 
-deploy-lab.md is written for a disposable virtual SRX, or lab hardware whose owner approves the run,
-with a loopback bind and an SSH tunnel, and a TLS-on-fxp0 variant for a release that refuses the
-tunnel (the lab SRX4100 runs of 2026-11-24 and 25 used it, with the deviations their evidence record
-lists). It is not a hardware procedure, and it never binds a revenue interface or changes a
+deploy-lab.md is written for a disposable virtual SRX, or lab hardware whose owner approves the run.
+It was written with a loopback bind and an SSH tunnel, and a TLS-on-fxp0 variant for a release that
+refuses the tunnel (the lab SRX4100 runs of 2026-11-24 and 25 used it, with the deviations their
+evidence record lists); since D27 (2026-12-08) only the TLS variant is used. It is not a hardware procedure, and it never binds a revenue interface or changes a
 security zone. So every run on
 hardware (any platform other than vSRX in a test's Platforms line: for example the "one hardware
 platform" runs of Q-RT-03, Q-AUTH-01 and Q-NET-03, Q-HW-01, and the hardware pairs of Q-HA-01) and
@@ -521,23 +522,23 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 | ID | Test | Gate | Status (all cells "not run" unless stated) |
 | --- | --- | --- | --- |
 | [Q-RT-01](#q-rt-01-runtime-probe) | Runtime probe | G1 | **Pass** on SRX4100 25.2R1-S1.4 (Python 3.7.10, every module `ok`); **partial** on vSRX 24.4R2-S3.5 (spike T0, T5) |
-| [Q-RT-02](#q-rt-02-daemonized-bundle-respawn-and-idle-footprint) | Daemonized bundle, respawn, idle footprint | G1 | **Met except idle memory** on SRX4100 25.2R1-S1.4 (daemonized, digest matched, refused start, restart after `kill -9` in 1.3 s and SIGTERM in 6.2 s, memory with one operator); **spike-equivalent partial** on vSRX 24.4R2-S3.5 (`wicket_spike.py`); **partial** on the same release with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): ten-minute idle memory, one signed-in operator's memory, and recovery after SIGTERM and SIGKILL recorded ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#ten-minute-idle-and-jet-supervisor-recovery); counted by D20) |
+| [Q-RT-02](#q-rt-02-daemonized-bundle-respawn-and-idle-footprint) | Daemonized bundle, respawn, idle footprint | G1 | **Met except where standard error goes** on SRX4100 25.2R1-S1.4 (daemonized, digest matched, refused start, restart after `kill -9` in 1.3 s and SIGTERM in 6.2 s, memory with one operator; idle memory recorded with dev6 in the [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md) of 7 December, not certified); **spike-equivalent partial** on vSRX 24.4R2-S3.5 (`wicket_spike.py`); **partial** on the same release with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): ten-minute idle memory, one signed-in operator's memory, and recovery after SIGTERM and SIGKILL recorded ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#ten-minute-idle-and-jet-supervisor-recovery); counted by D20) |
 | [Q-RT-03](#q-rt-03-sibling-module-imports) | Sibling-module imports | G1 | **Works** on SRX4100 25.2R1-S1.4 (`/var/db/scripts/jet` is first on `sys.path`) |
 | [Q-RT-04](#q-rt-04-survives-reboot) | Survives reboot | G2 (proposed) | Not run |
 | [Q-RT-05](#q-rt-05-survives-a-junos-upgrade) | Survives a Junos upgrade | G5 | Not run |
 | [Q-AUTH-01](#q-auth-01-per-operator-netconf-to-loopback) | Per-operator NETCONF to loopback | G1 | **Met except the SSH-key case** on SRX4100 25.2R1-S1.4 (read-only, operator and super-user accounts; RPCs attributed to the operator; sign-out, replacement and cap checked); attribution repeated on dev4 over TLS with read-only, custom and super-user password accounts, owner-verified ([2026-12-07](evidence/2026-12-07-srx4100-signin-matrix/README.md)); **partial** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): loopback NETCONF on TCP 830 did not answer, and a pinned sign-in to an interface address, outside this test's loopback method, was observed ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-AUTH-02](#q-auth-02-radius-and-tacacs-template-users) | RADIUS and TACACS+ template users | G1 | Not run |
-| [Q-AUTH-03](#q-auth-03-least-privilege) | Least privilege | G1 | **Partial, not certified.** Predefined-class observations, a [dev3 restricted-class trial](evidence/2026-11-26-srx4100-dev3/README.md) and an owner-verified [dev4 three-class sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md) on SRX4100 25.2R1-S1.4; **partial, not certified,** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): restricted-class log denial, sign-out and attribution observed ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
+| [Q-AUTH-03](#q-auth-03-least-privilege) | Least privilege | G1 | **Partial, not certified.** Predefined-class observations, a [dev3 restricted-class trial](evidence/2026-11-26-srx4100-dev3/README.md) and an owner-verified [dev4 three-class sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md) and the `read-only` class's recorded refusals ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md): every log and configuration read refused) on SRX4100 25.2R1-S1.4; **partial, not certified,** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): restricted-class log denial, sign-out and attribution observed ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-AUTH-04](#q-auth-04-junos-lockout-and-j-wickets-throttle) | Junos lockout and J-Wicket's throttle | G2 (proposed) | Not run |
-| [Q-TLS-01](#q-tls-01-on-box-tls) | On-box TLS | G1 | **Met except a provisioning path** on SRX4100 25.2R1-S1.4 (1.2 and 1.3 served, 1.0 and 1.1 refused, `__Host-` Secure cookie, HSTS, bad key mode refused); **partial** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): certificate-verified HTTPS to an internal lab client on fxp0 observed, the method's checks not run ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
+| [Q-TLS-01](#q-tls-01-on-box-tls) | On-box TLS | G1 | **Met except a provisioning path and a directory-owner refusal** on SRX4100 25.2R1-S1.4 (1.2 and 1.3 served, 1.0 and 1.1 refused, `__Host-` Secure cookie, HSTS, bad key mode refused; no compression, and handshake times recorded with dev6 in the [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md)); **partial** on vSRX 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): certificate-verified HTTPS to an internal lab client on fxp0 observed, the method's checks not run ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-NET-01](#q-net-01-reachability-through-fxp0-and-a-revenue-zone) | Reachability through fxp0 and a revenue zone | G2 (proposed) | **fxp0 part met** on SRX4100 25.2R1-S1.4 (TLS, through `mgmt_junos`); **vSRX part spike-equivalent partial** (`wicket_spike.py`: clear text, one port checked); vSRX part also **partial** on 24.4R2-S3.5 with the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): TLS on the fxp0 address reached from an internal lab client, outside the method's hardware set-up ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20); revenue zone on hardware not run |
 | [Q-NET-02](#q-net-02-port-8443-collisions) | Port 8443 collisions | G2 (proposed) | Not run |
-| [Q-NET-03](#q-net-03-ssh-local-forwarding) | SSH local forwarding | G1 (proposed) | **Fails** on SRX4100 25.2R1-S1.4 (`administratively prohibited`; the documented statement is a syntax error); **partial** on vSRX 24.4R2-S3.5: forwarding refused under default settings (`administratively prohibited`), to an existing device service, not the full method; recorded in the lab follow-up that ran the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`), though this check used no J-Wicket code ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
+| [Q-NET-03](#q-net-03-ssh-local-forwarding) | SSH local forwarding | None (withdrawn, D27) | **Fails** on SRX4100 25.2R1-S1.4 (`administratively prohibited`; the documented statement is a syntax error); **partial** on vSRX 24.4R2-S3.5: forwarding refused under default settings (`administratively prohibited`), to an existing device service, not the full method; recorded in the lab follow-up that ran the **proof build** (uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`), though this check used no J-Wicket code ([vSRX lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md#test-results); counted by D20) |
 | [Q-HW-01](#q-hw-01-srx300-class-runtime-and-resources) | SRX300-class runtime and resources | G2 | Not run |
-| [Q-LOAD-01](#q-load-01-sustained-ui-load) | Sustained UI load | G1 | Not run |
+| [Q-LOAD-01](#q-load-01-sustained-ui-load) | Sustained UI load | G1 | Not run; budgets L1 to L7 set (D9, owner 2026-12-07) |
 | [Q-LOAD-02](#q-load-02-session-list-pull-cost) | Session-list pull cost | G1 | Not run |
-| [Q-LOAD-03](#q-load-03-log-volume-from-polling) | Log volume from polling | G1 | Not run |
-| [Q-REL-01](#q-rel-01-recorded-replies) | Recorded replies | G1 | **Partial**: nine replies on SRX4100 25.2R1-S1.4 and five session and log replies on [vSRX 24.4R2-S3.5](evidence/2026-11-26-vsrx-vlab/README.md#synthetic-policy-and-log-reply-capture); the replay tests pass; of three vSRX mismatches, two are fixed in the parser (`sess-state` now fills its own `validity` field and column, and `state` stays the HA state from `session-state`, by owner decision 2026-11-26; wing `tunnel` falls back to `tunnel-id` and other wing fields are kept as extras, [Spec 004 section 5.2](specs/004-live-sessions-and-logs.md)) and one is open (the full inventory filter rejected at `tenants`); coverage incomplete (vSRX part counted by owner decision D20, 2026-11-26) |
+| [Q-LOAD-03](#q-load-03-log-volume-from-polling) | Log volume from polling | G1 | Partial, not certified: [dev6 Playwright on vSRX 24.4R2.21](evidence/2026-12-08-vsrx-dev6-browser-polling/README.md). The Logs default stayed within both limits; the Sessions default did not. Overview and matrix coverage remain open. |
+| [Q-REL-01](#q-rel-01-recorded-replies) | Recorded replies | G1 | **Partial**: nineteen replies on SRX4100 25.2R1-S1.4, covering every RPC in `ALLOWED_RPCS` and each configuration filter, six of them a `read-only` class's refusals ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md); the report replies hold no records), and five session and log replies on [vSRX 24.4R2-S3.5](evidence/2026-11-26-vsrx-vlab/README.md#synthetic-policy-and-log-reply-capture); the replay tests pass; of three vSRX mismatches, two are fixed in the parser (`sess-state` now fills its own `validity` field and column, and `state` stays the HA state from `session-state`, by owner decision 2026-11-26; wing `tunnel` falls back to `tunnel-id` and other wing fields are kept as extras, [Spec 004 section 5.2](specs/004-live-sessions-and-logs.md)) and one is open (the full inventory filter rejected at `tenants`); coverage incomplete (vSRX part counted by owner decision D20, 2026-11-26) |
 | [Q-HA-01](#q-ha-01-chassis-cluster) | Chassis cluster | G2 | Not run |
 | [Q-HA-02](#q-ha-02-identify-the-local-node) | Identify the local node | G2 | Not run |
 | [Q-HA-03](#q-ha-03-multinode-high-availability) | Multinode High Availability | G2 | **Partial** on vSRX 24.4R2-S3.5: MNHA not detected by J-Wicket (dev3 inventory logic, run off-box against live NETCONF, returned `standalone` on both nodes); J-Wicket was not run on each node as the method says. Native unencrypted SRG0 peering and cold sync observed as preconditions only ([lab record](evidence/2026-11-26-vsrx-vlab/README.md#mnha-peer-and-cold-sync-retest)) |
@@ -633,7 +634,7 @@ its entry before the test runs (D9). A test run without one records numbers; it 
     released bundle were not used.
   - Not certified: the lab owner has not checked it (D2). Evidence:
     [lab record](evidence/2026-11-26-vsrx-vlab/README.md#ten-minute-idle-and-jet-supervisor-recovery).
-- **Status, SRX4100 25.2R1-S1.4:** **met except idle memory**, J-Wicket's own bundle.
+- **Status, SRX4100 25.2R1-S1.4:** **met except where standard error goes**, J-Wicket's own bundle.
   - Met: it listened as a daemonized app with no arguments; the self-test's `payload_sha256`
     matched the build; a refused start (an address the default instance cannot bind) wrote its
     reason to `startup-refused.txt`, readable with `file show`, and Junos logged "jwicket.py is
@@ -641,9 +642,14 @@ its entry before the test runs (D9). A test run without one records numbers; it 
     signed-in operator it used 54 MB resident and 86 MB virtual.
   - Met on 25 November: after `kill -9` it answered again in 1.3 s; after SIGTERM, which shuts down
     cleanly first, in 6.2 s.
-  - Not met: the ten-minute idle reading was not taken (on 25 November, 11 s after a start with
-    nobody signed in, it used 33 MB resident and 55 MB virtual); where a daemonized app's standard
-    error goes not recorded (the run set `[log] file`).
+  - Met on 7 December with dev6 ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md), not certified): idle memory, 34,476 KiB
+    resident and 57,416 KiB virtual, 88 minutes 58 seconds after start with no sign-in in the audit
+    trail. It is one sample, not a ten-minute series. On 25 November, 11 s after a start with
+    nobody signed in, an earlier bundle used 33 MB resident and 55 MB virtual.
+  - Not met: where a daemonized app's standard error goes is not recorded. The 25 November run set
+    `[log] file`, and so does dev6's settings file. On 7 December `fstat` and `procstat -f` showed
+    none of the process's descriptors to the non-root `jwicket` account it runs as, so finding out
+    needs a root shell.
     Evidence: [SRX4100 lab record](evidence/2026-11-24-srx4100-lab/README.md).
 
 #### Q-RT-03 Sibling-module imports
@@ -711,8 +717,8 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   NETCONF-over-SSH session to the device's own loopback as another local user, with that user's
   password, and every RPC on it runs with that user's login class.
 - **Method:** [deploy-lab.md](deploy-lab.md) steps 5 to 7: `set system services netconf ssh`,
-  backend `netconf`, the SSH tunnel. Sign in once with a super-user account and once with a
-  lab-only account in a read-only class. For each, record the J-Wicket audit records, the device's
+  backend `netconf`, TLS on the management address (D27; the SSH tunnel is not used). Sign in
+  once with a super-user account and once with a lab-only account in a read-only class. For each, record the J-Wicket audit records, the device's
   `UI_NETCONF_CMD` lines, and what the UI shows. Sign in with a wrong password. Then give the
   daemon account an SSH key that the lab account accepts (in its `~/.ssh`, and named in its
   `~/.ssh/config`) and sign in as that account with a wrong password: J-Wicket tells PyEZ not to
@@ -820,6 +826,15 @@ its entry before the test runs (D9). A test run without one records numbers; it 
     except the `messages` contents (`denied`). The permission `get-log` needs is not determined.
   - `super-user`: everything `ok`.
   No raw replies were captured, so omit-or-refuse is not settled by this run.
+  The [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md) on 7 December (not certified) recorded the `read-only` class's replies as
+  fixtures:
+  - Junos **refused** each configuration read with one `rpc-error` per element J-Wicket asked for
+    (12 for the inventory filter), rather than leaving parts out.
+  - It refused `get-log`, the security log buffer and all ten report RPCs with `permission denied`,
+    and the CLI commands with `permission denied: log`, although Juniper's CLI page names `view`
+    for the reports. Which permission grants them is not determined.
+  - Through PyEZ the refusals arrive as `PermissionError` (one error) or `RpcError` (several), and
+    J-Wicket classifies both as denied (`RecordedDenialThroughPyEZTests`).
 - **Status, vSRX 24.4R2-S3.5, proof build (26 November 2026):** **partial, not certified**,
   counted toward the vSRX status by owner decision D20 (2026-11-26). It is the proof build:
   uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; the lab record
@@ -840,12 +855,12 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   predictably. By default J-Wicket counts only failed sign-ins that reached Junos: 5 a minute for
   one user name from one source address (`login_failures_per_user_per_min`), 20 a minute from one source
   address over all names (`login_failures_per_source_per_min`), with at most 2 sign-ins checked at once
-  (`login_concurrent`) ([architecture section 3.2](architecture.md#32-sign-in)). Behind the tunnel
-  every source is `127.0.0.1`, so the per-source budget is shared, and a named account can be
-  locked out on purpose by failing its sign-in, as Junos retry options allow.
+  (`login_concurrent`) ([architecture section 3.2](architecture.md#32-sign-in)). Operators behind
+  one NAT address share the per-source budget, and a named account can be locked out on purpose by
+  failing its sign-in, as Junos retry options allow.
 - **Method:** configure Junos's login retry options under `[edit system login]` (the exact
-  statements are recorded from the device with `?`). From one tunnel, then from two operators on
-  the same tunnel, send wrong passwords for one account, then for many names. Send requests that
+  statements are recorded from the device with `?`). Over TLS on the management address from one
+  workstation, then from two operators behind one source address, send wrong passwords for one account, then for many names. Send requests that
   never reach Junos (bad JSON, empty fields, a cross-origin `Origin`) and check they cost nothing.
   Record J-Wicket's 429 responses (with `retry_after_s`), Junos's lockout, the error a locked
   account's NETCONF sign-in returns, and the message J-Wicket shows.
@@ -865,8 +880,8 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   path exists.
 - **Method:** after Q-RT-01 shows `ssl`: create a key and certificate off the device; place them as
   the settings file rules require (owned by the daemon's account or root, key mode `0600`); set
-  `tls_cert` and `tls_key` with the bind still on loopback; connect through the tunnel with a TLS
-  client on the workstation and record the protocol versions offered and refused, compression and
+  `tls_cert` and `tls_key` with the bind on the management address; connect with a TLS client on
+  the workstation and record the protocol versions offered and refused, compression and
   handshake time. Then try the candidate on-device paths (the Junos PKI local certificate store,
   and a certificate J-Wicket generates). Record the settings refusals for wrong owner and mode.
 - **Pass:** TLS 1.2 handshakes succeed (TLS 1.3 recorded if the on-box OpenSSL offers it); TLS 1.0
@@ -881,8 +896,12 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   1.1 offered by a permissive client were refused by the server (alert 70); the cookie was
   `__Host-jwicket-<8 hex>` with `Secure`, `HttpOnly` and `SameSite=Strict`; HSTS was
   `max-age=31536000`; and a key at mode 0644 refused the start with a message naming the file.
-  Not done: compression, handshake time, a directory-owner refusal, and a provisioning path. Evidence:
-  [SRX4100 lab record](evidence/2026-11-24-srx4100-lab/README.md). The spike's T8 (TLS) was not run.
+  On 7 December, with dev6, from the lab server: no compression was negotiated on TLS 1.2 or 1.3,
+  also with compression offered on 1.2 (whether that client build can offer it was not checked);
+  over 30 new connections each, the handshake took a median 19.0 ms on TLS 1.3 (p90 31.2, max
+  35.2) and 28.0 ms on TLS 1.2 (p90 39.8, max 50.8) ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md), not certified). Not done:
+  a directory-owner refusal, and a provisioning path (Spec 006 section 7.5 describes one; that spec
+  awaits D18 and D19). Evidence: [SRX4100 lab record](evidence/2026-11-24-srx4100-lab/README.md). The spike's T8 (TLS) was not run.
 - **Status, vSRX 24.4R2-S3.5, proof build (26 November 2026):** **partial**, counted toward the
   vSRX status by owner decision D20 (2026-11-26); the method was not followed. It is the proof
   build: uncommitted, lab-only, derived from dev3, not J-Wicket's own released bundle; the lab
@@ -974,6 +993,8 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Pass:** the tunnel carries the UI; any statement it needed is recorded verbatim with the
   release; whether forwarding depends on the login class is recorded.
 - **Platforms:** lab vSRX on each release; one hardware platform.
+- **Withdrawn (D27, owner, 2026-12-08):** SSH-tunnel access is not used, so this test is no longer
+  a precondition for anything and is not run again. Its results below stay as the record of why.
 - **Status:** **fails** on SRX4100 25.2R1-S1.4 with a super-user account: the tunnel reported
   `channel 1: open failed: administratively prohibited`, and `set system services ssh
   tcp-forwarding` is a syntax error on that release. The SRX configuration schema (junos-es YANG
@@ -1022,8 +1043,28 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   requests per second for five minutes. Record J-Wicket's memory and CPU, routing-engine CPU and
   memory, mgd CPU, NETCONF sessions and response times. Time a CLI `show` and `commit check` before
   and during the load.
-- **Pass:** within the budget set before the run (D9); J-Wicket's memory does not grow over the
-  hour; no errors other than designed 429 responses; the CLI timings recorded.
+- **Budgets** (owner, 2026-12-07, D9: "Accept those budgets"). The baseline is a 10-minute stretch
+  with no J-Wicket reads just before the run; points are percentage points of routing-engine busy
+  (the one-minute figure) over it:
+  - **L1:** the four operators add at most 30 points to the hour's mean (the same figure as
+    Q-LOAD-04's B2).
+  - **L2:** none of the abort criteria of
+    [the SRX4100 load plan](test-plans/srx4100-re-load.md#5-abort-criteria-any-one-stops-the-phase-generator-and-pulls-off-at-once)
+    fires: routing-engine busy, canary, CLI, log lines, the cloud manager's `outbound-ssh` session,
+    or data-plane CPU.
+  - **L3:** J-Wicket's resident memory is at most 128 MiB at every sample, and its mean over the
+    last 30 minutes is within 10 % of its mean over minutes 10 to 20. This is what "does not grow"
+    means here.
+  - **L4:** every session list completes within 20 s (B1). Every other read: 95th percentile at
+    most 3 s, none above 10 s.
+  - **L5:** the median times of a CLI `show version` and of `commit check` during the load are at
+    most twice their baseline medians.
+  - **L6:** J-Wicket never holds more NETCONF sessions on the device than there are signed-in
+    operators, and holds none 2 minutes after the last sign-out.
+  - **L7:** in T7 (ten requests per second for five minutes) every request is answered within 5 s,
+    with data or a designed 429, and L1 holds.
+- **Pass:** within budgets L1 to L7 (D9); no errors other than designed 429 responses; the CLI
+  timings recorded.
 - **Platforms:** lab vSRX (G1); SRX300 class with Q-HW-01 (G2).
 - **Status:** not run. The spike measured idle only.
 
@@ -1064,11 +1105,36 @@ its entry before the test runs (D9). A test run without one records numbers; it 
 - **Method:** with a syslog file that records authorization messages at info level, open one view
   at a time at 2, 5, 10 and 30 second intervals and count lines per minute; count lines per
   inventory read; work out how soon `messages` rotates at its default size.
+- **Budget** (owner, 2026-12-07, D9: "Accept those budgets"):
+  - **L8:** one open view, at its default interval, adds at most 30 lines a minute to the file
+    that records them (`interactive-commands` on SRX4100 25.2R1-S1.4).
+  - At the 154 bytes a line measured there, that is under 5 KB a minute: a 1 MiB file lasts about
+    3.8 hours.
+  - Expected from Spec 004's polling costs: about 24 lines a minute for Sessions, 15 for the
+    Overview and 13 for Logs.
+  - **December 8 vSRX browser run:** before testing, the owner approved an additional measure of
+    at most 5 KiB/min of total log-file growth above idle. The run kept L8 separate and counted
+    both tagged command lines and total added lines. No default was changed.
 - **Pass:** lines per view per minute recorded; the one-line-per-RPC inference confirmed or
-  corrected; default intervals confirmed or changed so that one open view stays within the budget
-  (D9).
+  corrected; default intervals confirmed or changed so that one open view stays within L8 (D9).
 - **Platforms:** lab vSRX on each release; SRX300 class.
-- **Status:** not run.
+- **Status:** partial, not certified. On exact dev6 on standalone vSRX 24.4R2.21, the
+  [browser test](evidence/2026-12-08-vsrx-dev6-browser-polling/README.md) measured Sessions and Logs
+  across all four selectable intervals. At 5 seconds, Sessions exceeded both limits and Logs met
+  both. Sessions at 10 seconds met the byte limit but not the conservative total-line count; at
+  30 seconds it met both. Overview, the remaining matrix rows and certification are open.
+- **Earlier evidence:** A first observation on SRX4100 25.2R1-S1.4, from the log lines of two
+  scripted NETCONF captures, not J-Wicket's polling
+  ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md#findings), 7 December, not
+  certified):
+  - Each RPC that ran wrote one `UI_NETCONF_CMD` line, and `close-session` one more. Each session
+    wrote 7 lines of its own.
+  - A refused operational RPC wrote `UI_CMDLINE_DENIED` instead, and syslog folded identical
+    consecutive lines. A refused configuration read wrote one denial line per element.
+  - The lines went to `interactive-commands` (`interactive-commands any`) and none to `messages`,
+    although `messages` records `authorization info`. So the facility cited above does not hold on
+    this release.
+  - That file turns over at 1024K here. Lines per view per minute were not measured.
 
 ### 4.7 Release coverage
 
@@ -1114,10 +1180,17 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   and parsed by `tests/test_recorded.py` and `tests/test_health.py`. Three mismatches with the
   synthetic fixtures on SRX4100 were found and fixed: a standalone device's cluster status is an `xnm:error`
   in the reply body; the outbound-SSH `services` is a text value; `active-sessions` counts
-  invalidated sessions too. Not recorded on SRX4100: `get-log` or the `get-sec-log-report-detail-*` reports,
-  `INVENTORY_FILTER_MINIMAL`, the error replies of denied reads (seen on the device for Q-AUTH-03,
-  not stored), the `| display xml rpc` forms, the cluster and multi-SPU cases, the proposed
-  `match-policies` and `shadow-policies` records. The spike called `get-software-information` and the flow-session summary as
+  invalidated sessions too. On 7 December ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md), not certified) ten more were
+  recorded on the same device under dev6: the inventory read with its new time-zone part,
+  `INVENTORY_FILTER_MINIMAL`, a `get-log` excerpt, the report wrapper (a
+  `security-log-report-in-detail` element holding one empty `entry`: this device has no report
+  database), and six refusals to a `read-only` class (the three configuration reads, `get-log`,
+  the security log buffer and a report). `| display xml rpc` was recorded for `show log` and the
+  ten report types; the CLI spells six of them as two words, and the Logs view's hint now does too.
+  Every RPC in `ALLOWED_RPCS` and every configuration filter now has a recorded reply on SRX4100.
+  Not recorded on SRX4100: a populated report entry, which `live._read_report` reads as text and
+  might show as no lines; `| display xml rpc` for the session filters; the cluster and multi-SPU
+  cases; the proposed `match-policies` and `shadow-policies` records. The spike called `get-software-information` and the flow-session summary as
   the daemon's account and recorded neither reply. Evidence:
   [SRX4100 lab record](evidence/2026-11-24-srx4100-lab/README.md). The vSRX run added
   a filtered session list, filtered and unfiltered summaries, and both successful and
@@ -1482,7 +1555,7 @@ installer's transcript, so that installer faults cannot mix with runtime results
 - **Method:** M1, M2, M3, M4, M4U, the M5 pull options and M6 (the paste units, both with `--host` and
   offline) on a lab vSRX 24.4: the dry run's R-STATEDIR before root's one-time directory step, then
   bootstrap, dry run, install with each access mode (`tls`: the certificate, its fingerprint in the
-  browser and check C8; `tunnel` where the release allows SSH forwarding), idempotent re-run, induced
+  browser and check C8; `tunnel` is not used, D27), idempotent re-run, induced
   failure and revert, upgrade to a second pre-release, uninstall (the directory left for root); the
   touched configuration (`show configuration | display set` of those subtrees), the commit history
   and the file listings compared before and after. If the lab owner approves, M1 once on attested lab
@@ -1501,6 +1574,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
   failed safely at C4 too: the process-id read before the commit was empty, so no restart was sent.
   [Run 3](evidence/2026-12-07-srx4100-dev5-upgrade/README.md#run-3-the-upgrade-passes), with the
   process id read first, passed: J-Wicket runs dev5, every check passed and the stage was confirmed.
+  M3 then ran a fresh install of dev5 in the [QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
+  and the released dev6 image [upgraded it to dev6](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)
+  with the guide's unmodified `docker run`: the restart was sent, every check passed and both stages were confirmed.
 
 **Proposed site wizard tests (Spec 007).** [Spec 007](specs/007-site-setup-wizard.md#15-qualification-needed)
 marks which of its Junos facts are verified from documentation and YANG only, and names the test that
@@ -1570,7 +1646,7 @@ platform and release, and is "qualified" only as [3.2](#32-what-qualified-platfo
 | vSRX | not run | not run | **Spike-equivalent on 24.4R2-S3.5**, all by `wicket_spike.py`: Q-RT-01, Q-RT-02 and the vSRX part of Q-NET-01 partial ([4.3](#43-runtime), [4.5](#45-transport-and-network) list the criteria met and not met). [24.4R2-S3.5 lab follow-up](evidence/2026-11-26-vsrx-vlab/README.md), two standalone vSRXs, with an uncommitted, lab-only **proof build** derived from dev3, not J-Wicket's own released bundle (final bundle SHA-256 `b5ff7500f248662313c041c021614b120b7feb744eec516c3b541e653df0d5eb`): Q-RT-02, Q-TLS-01, Q-AUTH-01, Q-AUTH-03, Q-NET-03 and the vSRX part of Q-NET-01 partial, for that build only (counted by owner decision D20, 2026-11-26); five recorded replies for Q-REL-01 (partial); Q-HA-03 partial (dev3 inventory logic run off-box did not detect MNHA); Q-CHG-03 partial from one native Junos rollback observation, no J-Wicket protocol (counted by owner decision D21, 2026-11-26). J-Wicket's own bundle: not run. Every other test: not run. Not qualified |
 | SRX300 class | not run | not run | not run | not run |
 | SRX1500 | not run | not run | not run | not run |
-| SRX4100 | not run | not run | not run | **J-Wicket's own bundle on 25.2R1-S1.4**: Q-RT-01 pass; Q-RT-02 and Q-AUTH-01 met except one criterion each; Q-RT-03 works; Q-TLS-01, Q-REL-01 partial; Q-NET-01 fxp0 part met; Q-NET-03 fails ([evidence](evidence/2026-11-24-srx4100-lab/README.md)). [Dev3 follow-up](evidence/2026-11-26-srx4100-dev3/README.md): Q-AUTH-03 partial (restricted-class inventory and log denial). Not qualified |
+| SRX4100 | not run | not run | not run | **J-Wicket's own bundle on 25.2R1-S1.4**: Q-RT-01 pass; Q-RT-02 and Q-AUTH-01 met except one criterion each; Q-RT-03 works; Q-TLS-01, Q-REL-01 partial; Q-NET-01 fxp0 part met; Q-NET-03 fails ([evidence](evidence/2026-11-24-srx4100-lab/README.md)). [Dev3 follow-up](evidence/2026-11-26-srx4100-dev3/README.md): Q-AUTH-03 partial (restricted-class inventory and log denial). [G1 reads on dev6](evidence/2026-12-07-srx4100-g1-reads/README.md), 7 December, not certified: Q-RT-02 idle memory, Q-TLS-01 compression and handshake time, Q-REL-01 a reply for every allowlisted RPC and filter, Q-AUTH-03 `read-only` refusals, Q-LOAD-03 where NETCONF reads are logged. Not qualified |
 | SRX4600 | not run | not run | not run | not run |
 | SRX5000 line | not run | not run | not run | not run |
 
@@ -1664,6 +1740,24 @@ flowchart TB
 `P4` rows (later, or maybe) have no roadmap phase. A `P4` row can be `planned` once its shape is
 known; work on it starts only when the owner raises its priority.
 
+### Phase 2 follow-up: Make HA detection more robust
+
+[Q-HA-03](#q-ha-03-multinode-high-availability) remains partial. In the December 8, 2026
+vSRX 24.4R2.21 lab retest of [PR #83](https://github.com/robertsonc/jwicket/pull/83),
+J-Wicket detected MNHA on both nodes for the reference account. A restricted operator on
+the pair and an independently verified standalone device both showed `HA unknown`.
+The run did not establish the exact permission limiting the restricted operator.
+
+- Find and verify a narrow, read-only Junos signal that lets a normal operator distinguish
+  confirmed standalone from HA information that is unavailable or not permitted. Do not
+  broaden the login class or treat an empty reply as proof of standalone.
+- Explain why HA is unknown when there is enough evidence to say why. For confirmed MNHA,
+  say the page is showing one of two independent devices. Keep configured mode separate from
+  peer health and failover.
+- Recheck the resulting behavior on both MNHA nodes and a known standalone control, using
+  privileged and restricted operator accounts. Preserve positive chassis-cluster detection.
+  If no definitive signal is available to the operator, keep the unknown state.
+
 **Ideas, not on the roadmap.** Recorded so they are not lost. None is planned, and none starts
 until the owner raises it.
 
@@ -1701,7 +1795,7 @@ Three deliverables, in order. Each is read-only. None asks anyone to change a pr
 | # | Deliverable | Done when | Needs | Moves |
 | --- | --- | --- | --- | --- |
 | 1 | **UI v2 views** for Specs 001 and 004: Policies, Objects, Sessions and Logs | AC-001-21 and AC-004-20 met: the UI requirements checked in a browser against the development server with the `branch` and `cluster-lsys` fixtures, as `admin` and `auditor`, with no console errors or CSP violations; `make test` green, including the static-asset safety tests | Views built and committed, exercised by hand on the development server; AC-001-21 and AC-004-20 not signed off | The 38 Spec 001 and 004 rows held at `specified` move to `implemented` ([ledger summary, gap 4](parity/jweb-24.4.md#owner-decisions)) |
-| 2 | **Finish the first lab qualification cells**: the rest of the SRX4100 run and a disposable vSRX 24.4, through [deploy-lab.md](deploy-lab.md) | On the SRX4100 (25.2R1-S1.4, run on 24 and 25 November 2026, [evidence](evidence/2026-11-24-srx4100-lab/README.md)): Q-AUTH-01's daemon-account SSH-key case and Q-RT-02's ten-minute idle reading. On the vSRX 24.4: evidence filed under `docs/evidence/` for Q-RT-01, Q-RT-02, Q-RT-03, Q-NET-03 and Q-AUTH-01, its recorded replies in `tests/fixtures/recorded-vsrx-<build>/` (Q-REL-01 asks for three releases and two platforms), and early Q-AUTH-03 observations | The lab owner's SRX4100 again; a lab vSRX (D2); `set system services netconf ssh` on each lab box | First certified G1 results; ADR 0002 tested on a second platform and release |
+| 2 | **Finish the first lab qualification cells**: the rest of the SRX4100 run and a disposable vSRX 24.4, through [deploy-lab.md](deploy-lab.md) | On the SRX4100 (25.2R1-S1.4, run on 24 and 25 November 2026, [evidence](evidence/2026-11-24-srx4100-lab/README.md)): Q-AUTH-01's daemon-account SSH-key case, and where Q-RT-02's standard error goes (needs a root shell; the idle reading was taken with dev6 on 7 December, [G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md)). On the vSRX 24.4: evidence filed under `docs/evidence/` for Q-RT-01, Q-RT-02, Q-RT-03, Q-NET-03 and Q-AUTH-01, its recorded replies in `tests/fixtures/recorded-vsrx-<build>/` (Q-REL-01 asks for three releases and two platforms), and early Q-AUTH-03 observations | The lab owner's SRX4100 again; a lab vSRX (D2); `set system services netconf ssh` on each lab box | First certified G1 results; ADR 0002 tested on a second platform and release |
 | 3 | **TLS and the G1 security work** | A TLS and certificate-provisioning spec accepted; Q-TLS-01 run on the lab vSRX; the [known code gaps](architecture.md#15-known-gaps-in-the-current-code) fixed or accepted, so that Q-SEC-01 reviews a stable target | A named security reviewer (D1); Q-RT-01 showing `ssl` | Q-TLS-01 and Q-SEC-01 can start |
 
 Not in the next three: any write path, building Spec 003, and non-loopback listeners on hardware. Spec 003's

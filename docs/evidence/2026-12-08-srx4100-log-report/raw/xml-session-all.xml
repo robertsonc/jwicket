@@ -1,0 +1,12 @@
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <security-log-report-in-detail xmlns="http://xml.juniper.net/junos/25.2R0/junos-rtlogd">
+        <entry>
+            &lt;14&gt;1 2026-12-08T11:21:32 LAB_HOSTNAME RT_FLOW - RT_FLOW_SESSION_CREATE [nat-source-address="DEVICE_MANAGER_SRC_IP" nat-source-port="7115" nat-destination-address="8.8.8.8" nat-destination-port="1962" application="ICMP" source-address="198.51.100.14" destination-address="8.8.8.8" nested-application="ICMP-ECHO" username="198.51.100.14" policy-name="INET_SIM1_to_INTERNET-1" packet-incoming-interface="ae0.1985" source-zone-name="inet-sim-1" destination-zone-name="internet" session-id="120263370335" source-port="21265" destination-port="1962" protocol-id="ICMP"]
+            &lt;14&gt;1 2026-12-08T11:21:32 LAB_HOSTNAME RT_FLOW - RT_FLOW_SESSION_CREATE [nat-source-address="DEVICE_MANAGER_SRC_IP" nat-source-port="19305" nat-destination-address="8.8.8.8" nat-destination-port="1962" application="ICMP" source-address="198.51.100.13" destination-address="8.8.8.8" nested-application="ICMP-ECHO" username="198.51.100.13" policy-name="INET_SIM1_to_INTERNET-1" packet-incoming-interface="ae0.1985" source-zone-name="inet-sim-1" destination-zone-name="internet" session-id="120263369648" source-port="39420" destination-port="1962" protocol-id="ICMP"]
+            &lt;14&gt;1 2026-12-08T11:21:32 LAB_HOSTNAME RT_FLOW - RT_FLOW_SESSION_CLOSE [nat-source-address="DEVICE_MANAGER_SRC_IP" nat-source-port="17107" nat-destination-address="8.8.8.8" nat-destination-port="2222" packets-from-client="1" application="ICMP" session-flag="0" source-address="198.51.100.5" destination-address="8.8.8.8" nested-application="ICMP-ECHO" username="198.51.100.5" policy-name="INET_SIM1_to_INTERNET-1" bytes-from-server="212" packets-from-server="1" bytes-from-client="212" packet-incoming-interface="ae0.1985" source-zone-name="inet-sim-1" destination-zone-name="internet" session-id="120263370308" source-port="13102" destination-port="2222" protocol-id="ICMP" elapsed-time="4" reason="response received"]
+        </entry>
+    </security-log-report-in-detail>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>

@@ -673,19 +673,21 @@ class ReleaseNotesTests(unittest.TestCase):
                 lines.append(line)
         return lines
 
-    def test_the_notes_state_both_access_modes_and_roots_step(self) -> None:
-        # Spec 006 revision R2 (--access tls, the default, and --access tunnel) and R4 (the state directory
-        # is root's one-time step): the notes carry them in the installer's own words.
+    def test_the_notes_state_the_access_mode_and_roots_step(self) -> None:
+        # Spec 006 revision R2 (--access tls, the only mode since D27 withdrew --access tunnel) and R4 (the
+        # state directory is root's one-time step): the notes carry them in the installer's own words.
         self.assertEqual(
             set(release_record.PLAN_CONSTANTS),
-            {"DEVICE_STATUS", "POSTURE_WARNING", "TLS_POSTURE_WARNING", "TUNNEL_WARNING", "STATE_DIR_ROOT_STEP"},
+            {"DEVICE_STATUS", "POSTURE_WARNING", "TLS_POSTURE_WARNING", "STATE_DIR_ROOT_STEP"},
         )
         try:
             constants = release_record.plan_constants()
         except release_record.RecordError as exc:
             self.skipTest(f"jwicket_install.plan is not importable here: {exc}")
         self.assertIn(constants["STATE_DIR_ROOT_STEP"], self.code_lines(), "root's step, on a line of its own")
-        for fragment in ("`--access tls`, the default", "`--access tunnel`", "R-STATEDIR", "`--lab-hardware`",
+        self.assertIn("withdrawn by the owner on 2026-12-08 (governance D27)", self.template)
+        self.assertNotIn("> With --access tunnel", self.template)  # the withdrawn warning is not quoted
+        for fragment in ("`--access tls`, the only mode", "`--access tunnel`", "R-STATEDIR", "`--lab-hardware`",
                          "`lab only`", "9443", "SHA-256 fingerprint"):
             self.assertIn(fragment, self.template)
 

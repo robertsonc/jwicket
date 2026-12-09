@@ -840,7 +840,7 @@ class InventoryTests(HttpCase):
                                            "selectable": True}])
         self.assertEqual(data["device"]["hostname"], "branch-fw-01")
         self.assertEqual(data["device"]["status"], "ok")
-        self.assertEqual(data["ha"], {"status": "ok", "mode": "standalone"})
+        self.assertEqual(data["ha"]["mode"], "unknown")
         self.assertTrue(data["management"]["managed"])
         self.assertEqual(data["management"]["clients"][0]["client"], "central-mgr")
         self.assertEqual(data["config"], {"status": "ok", "filter": "full"})

@@ -1,0 +1,21 @@
+### show security log report in-detail all count 1
+
+error: permission denied: log
+### show security log report in-detail session all count 1
+
+error: permission denied: log
+### show log messages | last 1
+
+error: permission denied: log
+### show security log
+
+error: permission denied: log
+### show cli authorization
+Current user: 'ACCOUNT_RO2        ' class 'read-only'
+Permissions:
+    view        -- Can view current values and statistics
+Individual command authorization:
+    Allow regular expression: none
+    Deny regular expression: none
+    Allow configuration regular expression: none
+    Deny configuration regular expression: none

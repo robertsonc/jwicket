@@ -1,0 +1,24 @@
+Replies to the read-only class (account of the predefined read-only class, permission view only),
+NETCONF over SSH from the lab server, 2026-12-08 03:58:09Z to 03:58:13Z desk UTC. One line per request:
+the reply's first element, or each rpc-error's error-message and bad-element. Bytes are the reply's size.
+
+config-inventory                             3749 DENIED 12 rpc-error, message ['permission denied'], bad-element ['security', 'applications', 'logical-systems', 'security', 'applications', 'tenants', 'security', 'applications', 'system', 'services', 'services', 'chassis']
+config-inventory-minimal                      826 DENIED 2 rpc-error, message ['permission denied'], bad-element ['security', 'applications']
+config-logs                                   807 DENIED 2 rpc-error, message ['permission denied'], bad-element ['system', 'security']
+get-log-messages                              466 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-log']
+get-security-log-information                  499 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-security-log-information']
+get-software-information                    15884 answered: <software-information>
+get-chassis-cluster-status                    403 answered: <xnm:error> (error: Chassis cluster is not enabled)
+get-flow-session-information-summary         1113 answered: <security-flow-information>
+get-route-engine-information                 1766 answered: <route-engine-information>
+get-performance-summary-information           760 answered: <performance-summary-information>
+get-sec-log-report-detail-session-all         518 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-session-all']
+get-sec-log-report-detail-session-close       522 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-session-close']
+get-sec-log-report-detail-session-create      524 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-session-create']
+get-sec-log-report-detail-session-deny        520 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-session-deny']
+get-sec-log-report-detail-screen              508 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-screen']
+get-sec-log-report-detail-idp-all             510 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-idp-all']
+get-sec-log-report-detail-utm-all             510 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-utm-all']
+get-sec-log-report-detail-ipsec-vpn           514 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-ipsec-vpn']
+get-sec-log-report-detail-threat              508 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-threat']
+get-sec-log-report-detail-all                 502 DENIED 1 rpc-error, message ['permission denied'], bad-element ['get-sec-log-report-detail-all']

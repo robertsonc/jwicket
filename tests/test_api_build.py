@@ -376,9 +376,10 @@ class DaemonBuildTests(unittest.TestCase):
         self.assertEqual((body["version"], body["build"]), (self.found.version, self.found.payload_short))
 
     def test_the_bundle_names_its_build(self) -> None:
-        daemon = self.start(["-I", str(self.bundle)])
-        log, body, audit = self.check_run(daemon, self.digest)
-        options = self.plan.Options(user=INSTALL_USER, access="tunnel", port=daemon.port)
+        daemon = self.start(["-I", str(self.bundle)], tls=True)
+        log, body, audit = self.check_run(daemon, self.digest, tls=True)
+        # TLS is the installers' only access mode (D27); the test's listener is on loopback.
+        options = self.plan.Options(user=INSTALL_USER, access="tls", listen_address="127.0.0.1", port=daemon.port)
         self.assert_installer_checks_pass(log, body, audit, options, None)
 
     def test_tls_in_the_management_instance(self) -> None:

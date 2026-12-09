@@ -1,0 +1,108 @@
+desk UTC 2026-12-08T04:13:13Z; show log interactive-commands, lines of the two captures (device clock, CST, about 33.5 min fast)
+### | match UI_NETCONF_CMD | count
+Count: 293 lines
+### the super-user capture (22:27:32 to 22:27:38) and the read-only capture (22:31:41 to 22:31:42)
+Dec  7 22:27:32  LAB_HOSTNAME mgd[62112]: UI_AUTH_EVENT: Authenticated user 'jwicket' assigned to class 'j-super-user'
+Dec  7 22:27:32  LAB_HOSTNAME mgd[62112]: UI_LOGIN_EVENT: User 'jwicket' login, class 'j-super-user' [62112], ssh-connection 'DESK_IP 49297 LAB_MGMT_IP 22', client-mode 'cli'
+Dec  7 22:27:32  LAB_HOSTNAME mgd[62112]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'xml-mode netconf need-trailer '
+Dec  7 22:27:32  LAB_HOSTNAME mgd[62112]: UI_LOGOUT_EVENT: User 'jwicket' logout
+Dec  7 22:27:32  LAB_HOSTNAME mgd[62111]: UI_AUTH_EVENT: Authenticated user 'jwicket' assigned to class 'j-super-user'
+Dec  7 22:27:32  LAB_HOSTNAME mgd[62111]: UI_LOGIN_EVENT: User 'jwicket' login, class 'j-super-user' [62111], ssh-connection 'DESK_IP 49297 LAB_MGMT_IP 22', client-mode 'netconf'
+Dec  7 22:27:32  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 22:27:32  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 22:27:33  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-log filename=messages'
+Dec  7 22:27:33  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-session-all count=5 descending'
+Dec  7 22:27:33  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:33  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62122, status 0
+Dec  7 22:27:33  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-session-close count=5 descending'
+Dec  7 22:27:33  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:34  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62131, status 0
+Dec  7 22:27:34  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-session-create count=5 descending'
+Dec  7 22:27:34  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:34  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62132, status 0
+Dec  7 22:27:34  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-session-deny count=5 descending'
+Dec  7 22:27:34  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:35  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62138, status 0
+Dec  7 22:27:35  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-screen count=5 descending'
+Dec  7 22:27:35  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:35  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62143, status 0
+Dec  7 22:27:35  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-idp-all count=5 descending'
+Dec  7 22:27:35  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:36  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62150, status 0
+Dec  7 22:27:36  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-utm-all count=5 descending'
+Dec  7 22:27:36  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:36  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62153, status 0
+Dec  7 22:27:36  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-ipsec-vpn count=5 descending'
+Dec  7 22:27:36  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:37  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62156, status 0
+Dec  7 22:27:37  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-threat count=5 descending'
+Dec  7 22:27:37  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:37  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62159, status 0
+Dec  7 22:27:37  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'get-sec-log-report-detail-all count=5 descending'
+Dec  7 22:27:37  LAB_HOSTNAME mgd[62111]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:27:37  LAB_HOSTNAME mgd[62111]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 62166, status 0
+Dec  7 22:27:38  LAB_HOSTNAME mgd[62111]: UI_NETCONF_CMD: User 'jwicket' used NETCONF client to run command 'close-session'
+Dec  7 22:27:38  LAB_HOSTNAME mgd[62111]: UI_LOGOUT_EVENT: User 'jwicket' logout
+Dec  7 22:31:40  LAB_HOSTNAME mgd[64253]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RO2' assigned to class 'j-read-only'
+Dec  7 22:31:40  LAB_HOSTNAME mgd[64253]: UI_LOGIN_EVENT: User 'ACCOUNT_RO2' login, class 'j-read-only' [64253], ssh-connection 'LAB_SERVER_IP 38658 LAB_MGMT_IP 22', client-mode 'cli'
+Dec  7 22:31:40  LAB_HOSTNAME mgd[64253]: UI_CMDLINE_READ_LINE: User 'ACCOUNT_RO2', command 'xml-mode netconf need-trailer '
+Dec  7 22:31:40  LAB_HOSTNAME mgd[64253]: UI_LOGOUT_EVENT: User 'ACCOUNT_RO2' logout
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RO2' assigned to class 'j-read-only'
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_LOGIN_EVENT: User 'ACCOUNT_RO2' login, class 'j-read-only' [64252], ssh-connection 'LAB_SERVER_IP 38658 LAB_MGMT_IP 22', client-mode 'netconf'
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'security' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'applications' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'logical-systems' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'security' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'applications' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'tenants' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'security' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'applications' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'system' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'services' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'services' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'chassis' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'security' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'applications' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'system' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command 'security' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command '' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command '' is denied
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'get-software-information'
+Dec  7 22:31:41  LAB_HOSTNAME mgd[64252]: UI_CHILD_START: Starting child '/usr/libexec/ui/package-info'
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_CHILD_STATUS: Cleanup child '/usr/libexec/ui/package-info', PID 64262, status 0
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'get-chassis-cluster-status'
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'get-flow-session-information level=summary'
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 64413, status 0
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'get-route-engine-information'
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'get-performance-summary-information'
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 64420, status 0
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO2', command '' is denied
+Dec  7 22:31:42  LAB_HOSTNAME last message repeated 9 times
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_NETCONF_CMD: User 'ACCOUNT_RO2' used NETCONF client to run command 'close-session'
+Dec  7 22:31:42  LAB_HOSTNAME mgd[64252]: UI_LOGOUT_EVENT: User 'ACCOUNT_RO2' logout
+### rotation
+Dec  7 19:00:00 LAB_HOSTNAME newsyslog[58670]: logfile turned over due to size>1024K
+Dec  7 22:46:04  LAB_HOSTNAME mgd[71385]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'show log interactive-commands | match "turned over|logfile" | no-more '
+Dec  7 22:46:44  LAB_HOSTNAME mgd[71741]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'show log interactive-commands | match "turned over" | no-more '
+-rw-r--r--  1 root  wheel          7 Dec 28  2020 bin_messages
+-rw-rw----  1 root  wheel     169293 Oct 29  2025 default-log-messages
+-rw-rw----  1 root  wheel      28763 May 1   2025 default-log-messages.0.gz
+-rw-rw----  1 root  wheel     201177 Dec 7  22:46 interactive-commands
+-rw-rw----  1 root  wheel      82791 Dec 7  19:00 interactive-commands.0.gz
+-rw-rw----  1 root  wheel      55620 Dec 7  14:00 interactive-commands.1.gz
+-rw-rw----  1 root  wheel      56997 Dec 7  11:00 interactive-commands.2.gz
+-rw-rw----  1 root  wheel      55943 Dec 7  00:45 interactive-commands.3.gz
+-rw-rw----  1 root  wheel      69907 Dec 6  17:30 interactive-commands.4.gz
+-rw-rw----  1 root  wheel      74595 Dec 6  15:00 interactive-commands.5.gz
+-rw-rw----  1 root  wheel      74166 Nov 28 18:15 interactive-commands.6.gz
+-rw-rw----  1 root  wheel      82897 Nov 24 18:15 interactive-commands.7.gz
+-rw-rw----  1 root  wheel      57425 Nov 2  06:45 interactive-commands.8.gz
+-rw-rw----  1 root  wheel      57221 Oct 25 23:15 interactive-commands.9.gz
+-rw-rw----  1 root  wheel     448036 Dec 7  22:46 messages
+-rw-rw----  1 root  wheel      72035 Dec 7  12:45 messages.0.gz
+-rw-rw----  1 root  wheel     498693 Dec 7  20:56 sdcloud-messages

@@ -143,16 +143,15 @@ about it but where the installer's own connections start.
   [Reaching the device](#reaching-the-device). The listener settings ran
   on the lab SRX4100 by hand (**verified**, [lab evidence][srx4100]); the installer's certificate and
   copy are **unverified**.
-- **`--access tunnel`.** J-Wicket stays on the device's `127.0.0.1`, reached through `ssh -L`. On
-  the lab SRX4100 SSH refused the forward (`administratively prohibited`), and
-  `set system services ssh tcp-forwarding` is a syntax error on 25.2R1-S1.4 (**verified**,
-  [lab evidence][srx4100]); the installer warns, and C8 is recorded "not available".
+- **`--access tunnel` (withdrawn).** The loopback listener behind `ssh -L` was withdrawn by the owner
+  on 2026-12-08 ([governance D27](../../docs/governance.md#25-decisions-pending)): SSH forwarding can
+  be locked down, and on the lab SRX4100 SSH refused the forward (`administratively prohibited`,
+  **verified**, [lab evidence][srx4100]). The installer refuses it, and `--backend lab-token` with it.
 
 The entry point refuses `open` (exit 2, with the way that works). `open` forwards nothing; with
 `tls` its pinned check (C8) would run from the container's network, not from where your browser is.
-With `tls`, browse to the URL the install printed and compare the certificate's fingerprint. With
-`tunnel`, run the installer's `ssh -L 127.0.0.1:8443:127.0.0.1:8443 <account>@<device>` line on the
-workstation itself (Spec 006 section 6.2, step 4).
+Browse to the URL the install printed and compare the certificate's fingerprint (Spec 006 section 6.2,
+step 4).
 
 ### Lab hardware
 

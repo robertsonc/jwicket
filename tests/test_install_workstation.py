@@ -23,7 +23,7 @@ import fakes_junos as f
 import install_support
 from install_support import plan
 
-from jwicket_install import receipt, render, tunnel
+from jwicket_install import reach, receipt, render
 
 LANG = f.LANGUAGE_PAIR
 APP = " ".join(plan.STANZA_KEYS["F-DAEMON"])
@@ -1228,23 +1228,18 @@ class TransferTests(Base):
 
 
 class BackendAndLayoutTests(Base):
-    """The lab-token backend's NETCONF removal stage, and the group layout, end to end in the fake."""
+    """The netconf backend (the only one installed, D27) keeps NETCONF, and the group layout, end to end."""
 
-    def test_lab_token_install_removes_the_bootstrap_netconf(self) -> None:
-        self.device.committed = plan.StatementSet()
-        self.device.candidate = self.device.committed
-        code, console = self.install(apply=False)
-        nonce = f.bootstrap_nonce(console.text())
-        assert nonce is not None
-        self.device.cli_commit(["set system services netconf ssh"], f"jwicket-bootstrap netconf {nonce}", confirm=10)
-        code, console = self.install(opts=f.options(backend="lab-token"), bootstrap_nonce=nonce)
+    def test_a_netconf_install_keeps_netconf_and_writes_no_lab_token(self) -> None:
+        """D27: the lab-token backend, and with it the NETCONF removal stage, is withdrawn for installs."""
+        with self.assertRaises(plan.InputError):
+            f.options(backend="lab-token")
+        code, console = self.install()
         self.assertEqual(code, plan.EXIT_OK, console.text())
-        self.assertFalse(self.device.netconf_on())
-        self.assertIn(plan.REMOVE_NETCONF_WARNING, console.text())
-        names = [c[1].split(" ")[3] for c in commits(self.device) if c[1].startswith("jwicket 0")]
-        self.assertEqual(names[-2:], ["netconf-removal", "netconf-removal"])
-        self.assertEqual(self.device.files[plan.LAB_TOKEN_PATH].mode, 0o600)
-        self.assertNotIn("Sign-in accounts", console.text(), "the lab token signs in; no Junos account")
+        self.assertTrue(self.device.netconf_on())
+        self.assertNotIn(plan.REMOVE_NETCONF_WARNING, console.text())
+        self.assertFalse([c for c in commits(self.device) if "netconf-removal" in c[1]])
+        self.assertNotIn(plan.LAB_TOKEN_PATH, self.device.files)
 
     def test_a_netconf_install_prints_the_sign_in_account_statements(self) -> None:
         """UI-006-06: after the install, the example statements; the installer itself never ran them."""
@@ -1496,7 +1491,7 @@ class TlsAccessTests(Base):
                 code = self.harness.executor(console).status()
                 self.assertEqual(code, plan.EXIT_OK, console.text())
                 self.assertIn(f"on {not_after}: 'install --apply' makes a new pair", console.text())
-                lines = tunnel.reach_lines(aged, user=f.USER, host=f.ADDRESS)
+                lines = reach.reach_lines(aged)
                 self.assertIn(f"on {not_after}", lines[-1])
                 executor = self.harness.executor(self.console())
                 executor.status()
@@ -1556,15 +1551,35 @@ class TlsAccessTests(Base):
         assert stored is not None
         self.assertEqual(plan.Receipt.from_json(stored).routing_instance, plan.MGMT_INSTANCE)
 
-    def test_tunnel_access_writes_no_tls_files_and_warns(self) -> None:
-        code, console = self.install(opts=f.options(access="tunnel"))
-        self.assertEqual(code, plan.EXIT_OK, console.text())
-        self.assertNotIn(plan.TLS_KEY_PATH, self.device.files)
-        self.assertEqual(self.pairs, [])
+    def test_a_record_of_an_earlier_tunnel_install_says_it_was_withdrawn(self) -> None:
+        """D27: --access tunnel is refused, and status on a record of an earlier tunnel install opens no SSH
+        channel: C8 is not available, with the reason and the way back (install again with TLS)."""
+        with self.assertRaises(plan.InputError):
+            f.options(access="tunnel")
+        self.assertEqual(self.install()[0], 0)
+        stored = self.harness.store.read_receipt(fp_of_a())
+        assert stored is not None
+        old = dataclasses.replace(
+            plan.Receipt.from_json(stored),
+            access="tunnel",
+            listen_address=None,
+            port=plan.DEFAULT_PORT,
+            tls_cert_sha256=None,
+            tls_cert_file_sha256=None,
+            tls_cert_not_after=None,
+        )
+        self.harness.store.write_receipt(fp_of_a(), old)
+        lines = reach.reach_lines(old)
+        self.assertEqual(len(lines), 1)
+        self.assertIn(plan.TUNNEL_WITHDRAWN, lines[0])
+        self.assertNotIn("ssh -L", lines[0])
+        mark = len(self.device.calls)
+        console = self.console()
+        self.harness.executor(console).status()
         text = console.text()
-        self.assertIn(plan.TUNNEL_WARNING, text)
-        self.assertIn("ssh -L 127.0.0.1:8443:127.0.0.1:8443 labadmin@192.0.2.10", text)
         self.assertIn("C8 not-available", text)
+        self.assertIn(plan.TUNNEL_WITHDRAWN, text)
+        self.assertFalse([c for c in self.device.calls[mark:] if c[0] in ("https-get", "https-request")])
 
 
 class _PromptMarkingConsole(f.FakeConsole):

@@ -13,9 +13,9 @@ to reach J-Wicket: the URL and certificate fingerprint, or the ``ssh -L`` line; 
 Access (revision R2): ``--access tls`` (the default) listens with TLS on ``--listen-address`` (default:
 ``--host`` when that is an IP address; required otherwise), port 9443 unless ``--daemon-port``; the
 installer makes the certificate in memory and prints only its SHA-256 fingerprint. ``--access tunnel``
-keeps 127.0.0.1 behind ``ssh -L`` (refused on a lab SRX4100, ``TUNNEL_WARNING``). ``--port`` is the SSH
-port. ``--lab-hardware`` (R5) lets a physical SRX through R-MODEL, with a typed 'lab only' after the
-host name.
+and ``--backend lab-token`` were withdrawn (governance D27, 2026-12-08) and are refused with the reason.
+``--port`` is the SSH port. ``--lab-hardware`` (R5) lets a physical SRX through R-MODEL, with a typed
+'lab only' after the host name.
 
 Exit codes (spec 9.7): 0 done, dry run printed or nothing to change; 1 refused (R-STATEDIR among them:
 root makes /var/db/jwicket once), unreadable, or NETCONF off (bootstrap printed); 2 bad arguments; 3 gate
@@ -60,6 +60,18 @@ OVERRIDE_FLAGS: Tuple[str, ...] = (
 UNINSTALL_OVERRIDES: Tuple[str, ...] = ("--adopt", plan.LAB_HARDWARE_FLAG, "--ack-managed", "--ack-commit-scripts")
 METHODS = {"workstation": Method.WORKSTATION, "ansible": Method.ANSIBLE, "container": Method.CONTAINER}
 QUIET_LOGGERS = ("ncclient", "paramiko", "jnpr", "scp")
+
+
+NETCONF_FLAGS_WITHDRAWN = (
+    "--remove-netconf-after was withdrawn with the lab-token backend (governance D27, 2026-12-08): the "
+    "netconf backend needs NETCONF, so an install never removes it. Leave the flag out; "
+    "'uninstall --apply --remove-shared' removes 'netconf ssh', with its own typed confirmation"
+)
+# --keep-netconf asks for what every install now does, so an older command line that names it still runs.
+KEEP_NETCONF_NOTE = (
+    "Note: --keep-netconf has no effect since governance D27 (2026-12-08): an install always keeps NETCONF, "
+    "which J-Wicket's sign-in needs"
+)
 
 
 class CliError(Exception):
@@ -125,12 +137,12 @@ def _bundle_args(parser: argparse.ArgumentParser, *, local: bool = True) -> None
 
 def _plan_args(parser: argparse.ArgumentParser) -> None:
     group = parser.add_argument_group("what to install (spec 7.2)")
-    group.add_argument("--backend", choices=plan.BACKENDS, default="netconf")
+    # No argparse choices: a withdrawn value (lab-token, tunnel) gets plan.Options' reason, not "invalid choice".
+    group.add_argument("--backend", default="netconf", help="netconf (the only backend for installs)")
     group.add_argument(
         "--access",
-        choices=plan.ACCESS_MODES,
         default=None,
-        help="tls (default; lab-token: tunnel): HTTPS on --listen-address; tunnel: 127.0.0.1 behind ssh -L",
+        help="tls (the default and only mode): HTTPS on --listen-address",
     )
     group.add_argument(
         "--listen-address",
@@ -141,7 +153,7 @@ def _plan_args(parser: argparse.ArgumentParser) -> None:
         "--daemon-port",
         type=int,
         default=0,
-        help=f"J-Wicket's port (default {plan.DEFAULT_TLS_PORT} with tls, {plan.DEFAULT_PORT} with tunnel)",
+        help=f"J-Wicket's port (default {plan.DEFAULT_TLS_PORT})",
     )
     group.add_argument("--layout", choices=[layout.value for layout in Layout], default=Layout.DIRECT.value)
     group.add_argument("--no-jet-checksum", action="store_true", help="leave out 'checksum sha-256' (recorded)")
@@ -152,9 +164,18 @@ def _plan_args(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--cert-file", default=None, help="M5 refresh-from over https: a PEM under /var/db/jwicket/")
     group.add_argument("--allow-plain-http", action="store_true", help="M5 over http (recorded as consent)")
     group.add_argument("--remove-diagnostics", action="store_true", help="remove the diagnostic copies after install")
-    netconf = group.add_mutually_exclusive_group()
-    netconf.add_argument("--remove-netconf-after", dest="remove_netconf_after", action="store_true", default=None)
-    netconf.add_argument("--keep-netconf", dest="remove_netconf_after", action="store_false")
+    # Withdrawn with the lab-token backend (D27), so an older command line gets a reason, not "unrecognized
+    # arguments": --remove-netconf-after is refused with NETCONF_FLAGS_WITHDRAWN; --keep-netconf, which asks
+    # for what every install now does, is accepted with KEEP_NETCONF_NOTE. Not in --help, and in no mutually
+    # exclusive group (Python 3.9's usage formatter fails on a group whose options are hidden).
+    group.add_argument(
+        "--remove-netconf-after",
+        dest="remove_netconf_after",
+        action="store_true",
+        default=None,
+        help=argparse.SUPPRESS,
+    )
+    group.add_argument("--keep-netconf", dest="remove_netconf_after", action="store_false", help=argparse.SUPPRESS)
 
 
 def _override_args(parser: argparse.ArgumentParser, flags: Sequence[str]) -> None:
@@ -319,12 +340,11 @@ def target_of(args: argparse.Namespace) -> transport.Target:
 
 
 def listen_address_of(args: argparse.Namespace) -> Optional[str]:
-    """--listen-address, else --host when that is an IP address and the access mode is tls (R2); None
-    for --access tunnel. --access tls without either is exit 2 before anything is contacted."""
-    access = args.access or ("tunnel" if args.backend == "lab-token" else plan.DEFAULT_ACCESS)
+    """--listen-address, else --host when that is an IP address (R2). Neither is exit 2 before anything
+    is contacted. A withdrawn access mode or backend is left to plan.Options, which names the reason."""
     given: Optional[str] = args.listen_address
-    if access != "tls":
-        return given  # a listen address with tunnel is refused by plan.Options (exit 2)
+    if (args.access or plan.DEFAULT_ACCESS) != "tls" or args.backend != "netconf":
+        return given
     if given is None and getattr(args, "host", None):
         given = plan.default_listen_address(args.host)
     if given is None:
@@ -333,6 +353,8 @@ def listen_address_of(args: argparse.Namespace) -> Optional[str]:
 
 
 def options_of(args: argparse.Namespace) -> plan.Options:
+    if getattr(args, "remove_netconf_after", None) is True:
+        raise CliError(NETCONF_FLAGS_WITHDRAWN)
     return plan.Options(
         user=args.user,
         backend=args.backend,
@@ -350,7 +372,6 @@ def options_of(args: argparse.Namespace) -> plan.Options:
         cert_file=args.cert_file,
         allow_plain_http=args.allow_plain_http,
         keep_diagnostics=not args.remove_diagnostics,
-        remove_netconf_after=args.remove_netconf_after,
         keep_partial=bool(getattr(args, "keep_partial", False)),
     )
 
@@ -435,7 +456,17 @@ def obtain_bundle(args: argparse.Namespace, console: Console) -> Tuple[bytes, pl
 
 # Options of 'install' that the printed follow-up leaves out: the dry run's own (it runs with --apply and
 # the nonce), the output form, and the M2 play's stdin gate.
-_FOLLOW_UP_SKIP = frozenset({"apply", "bootstrap_nonce", "json", "gate_from_stdin", "device_diff", "help"})
+# remove_netconf_after: --keep-netconf has no effect since D27 and --remove-netconf-after is refused, so the
+# follow-up command never repeats either.
+_FOLLOW_UP_SKIP = frozenset(
+    {"apply", "bootstrap_nonce", "json", "gate_from_stdin", "device_diff", "help", "remove_netconf_after"}
+)
+
+
+def note_keep_netconf(args: argparse.Namespace, console: Console) -> None:
+    """Say once that --keep-netconf has no effect (D27); options_of has already refused the other flag."""
+    if getattr(args, "remove_netconf_after", None) is False:
+        console.say(KEEP_NETCONF_NOTE)
 
 
 # render.render_bootstrap_units shows each unit E line through plan.sanitize_display(line, 400), which cuts a
@@ -456,7 +487,7 @@ def _no_follow_up(reason: str) -> str:
 def _follow_up(args: argparse.Namespace) -> Tuple[str, ...]:
     """The command unit E of the NETCONF bootstrap prints (OPX-03): this run's own command line rebuilt from
     the parsed options, every option that differs from its default echoed (the repository, identity file,
-    ports, layout, minutes, transfer, NETCONF removal, provenance options and overrides among them), so the
+    ports, layout, minutes, transfer, provenance options and overrides among them), so the
     run that follows the bootstrap installs what the dry run reviewed. Each word is shell-quoted.
 
     Never a cut or altered value inside the command. A command longer than a unit shows on one line is
@@ -476,8 +507,7 @@ def _follow_up(args: argparse.Namespace) -> Tuple[str, ...]:
             continue
         flag = action.option_strings[0]
         if action.nargs == 0:
-            # A flag (store_true, or the NETCONF pair --remove-netconf-after / --keep-netconf, which share one
-            # dest): echoed when the parsed value is the one this flag stores.
+            # A flag (store_true): echoed when the parsed value is the one this flag stores.
             if action.const == value:
                 chunks.append((flag, [flag]))
         elif isinstance(value, list):
@@ -719,6 +749,7 @@ def cmd_guide(args: argparse.Namespace, console: Console) -> int:
 def cmd_install(args: argparse.Namespace, console: Console) -> int:
     _gate_source(args)
     options = options_of(args)
+    note_keep_netconf(args, console)
     target_of(args)
     if args.bootstrap_nonce is not None and plan.NONCE_RE.match(args.bootstrap_nonce) is None:
         raise CliError("--bootstrap-nonce is the 6 lowercase letters or digits in your bootstrap's comment")
@@ -862,7 +893,8 @@ def cmd_render(args: argparse.Namespace, console: Console) -> int:
             "depend on what the device has"
         )
     # The removal units need no listener: no --listen-address is asked for them.
-    options = options_of(args) if args.method == "cli" else plan.Options(user=args.user, access="tunnel")
+    options = options_of(args) if args.method == "cli" else plan.Options(user=args.user)
+    note_keep_netconf(args, console)
     overrides = overrides_of(args)
     identity: Optional[plan.BundleId] = None
     prov: Optional[plan.Provenance] = None
@@ -987,7 +1019,7 @@ def cmd_fetch(args: argparse.Namespace, console: Console) -> int:
 
 def cmd_open(args: argparse.Namespace, console: Console) -> int:
     """How to reach J-Wicket on this device (R3: nothing is forwarded): the device's host key verified,
-    this workstation's install record found by it, and what it names (tunnel.reach_lines)."""
+    this workstation's install record found by it, and what it names (reach.reach_lines)."""
     target_of(args)
     port = _port(args.daemon_port, "--daemon-port")
     if port is not None and port < 1024:

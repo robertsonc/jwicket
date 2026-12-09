@@ -133,7 +133,15 @@ example is not a vSRX). The image exposes 22 and 830 (its Dockerfile, **verified
 forwards 9443 is not researched. Even then, the browser's `Host` header and the certificate would name
 the container's address, not the one J-Wicket listens on, and J-Wicket answers a foreign `Host` with
 421 (**verified** on the SRX4100). The installer's HTTPS check C8 would fail, and Junos would roll the
-runtime stage back by itself. So this guide uses `--access tunnel`: J-Wicket on the vSRX's
+runtime stage back by itself.
+
+> **This install section no longer works as written.** The installers' `--access tunnel`, which it
+> uses, was withdrawn by the owner on 2026-12-08
+> ([governance D27](../../docs/governance.md#25-decisions-pending)), and `--access tls` needs the
+> browser to reach the vSRX's own address, which this topology does not give it (above). The text
+> below is kept as it was until a TLS path into the guest is found.
+
+So this guide used `--access tunnel`: J-Wicket on the vSRX's
 `127.0.0.1`, reached through `ssh -L`. Whether this vSRX allows SSH forwarding is **unknown**; the
 SRX4100 refused it (`administratively prohibited`, [lab evidence][srx4100]). containerlab documents a
 Transparent Management mode (`CLAB_MGMT_PASSTHROUGH: "true"`, which gives the guest the address

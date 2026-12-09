@@ -1,0 +1,32 @@
+desk UTC 2026-12-08T03:51:09Z
+### audit.jsonl events (keys ts, event only)
+2026-12-08T00:50:30Z start
+2026-12-08T02:55:42Z stop
+2026-12-08T02:55:42Z start
+### show extension-service status jwicket.py
+Extension service application details:
+Name : jwicket
+Process-id: 16726
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+### ps
+  PID PPID USER      RSS   VSZ  ELAPSED    TIME COMMAND
+16726 8204 jwicket 34476 57416 01:28:58 0:01.61 /usr/libexec/ui/cscript -mjet -Q3 -j -f jwicket.py -Jjwicket
+### show system processes extensive | match 16726
+last pid: 60698;  load averages:  2.01,  1.71,  1.74  up 339+06:20:58    22:24:41
+  PID USERNAME    PRI NICE   SIZE    RES STATE    C   TIME    WCPU COMMAND
+ 8410 nobody       21    0    16M  6800K kqread   0  60:03   0.00% webapid
+ 8288 root         24    0   802M    64M select   1  45:36   0.00% appidd{appidd}
+ 8288 root         23    0   802M    64M select   0   1:35   0.00% appidd{appidd}
+16726 jwicket      20    0    56M    34M select   0   0:01   0.00% cscript{cscript}
+ 8344 root         68    0    16M  6516K pause    0   0:00   0.00% webapid
+16726 jwicket      20    0    56M    34M usem     0   0:00   0.00% cscript{cscript}
+ 8288 root         68    0   802M    64M select   0   0:00   0.00% appidd{appidd}
+### procstat -f 16726 (file descriptors)
+  PID COMM                FD T V FLAGS    REF  OFFSET PRO NAME        
+### jwicket.ini [log] keys (section headers and file/audit_file/level lines only)
+[server]
+[auth]
+[log]
+file = /var/db/jwicket/jwicket.log
+audit_file = /var/db/jwicket/audit.jsonl

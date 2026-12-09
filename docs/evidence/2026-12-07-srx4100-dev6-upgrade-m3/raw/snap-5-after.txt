@@ -1,0 +1,108 @@
+desk UTC 2026-12-08T02:22:58Z
+### show system commit | no-more
+0   2026-12-07 20:56:19 CST by jwicket via netconf
+    jwicket 0.1.0.dev6 sha256:53f46d2a7776 runtime confirmed
+1   2026-12-07 20:55:30 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev6 sha256:53f46d2a7776 runtime lab-install
+2   2026-12-07 20:55:25 CST by jwicket via netconf
+    jwicket 0.1.0.dev6 sha256:53f46d2a7776 diagnostics confirmed
+3   2026-12-07 20:55:19 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev6 sha256:53f46d2a7776 diagnostics lab-install
+4   2026-12-07 18:51:08 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime confirmed
+5   2026-12-07 18:50:29 CST by jwicket via netconf commit confirmed, rollback in 5mins
+### show configuration | display set | match "jwicket|JWICKET|scripts language" | no-more
+set system scripts language python3
+set system login class CLASS_RW permissions configure
+set system login class CLASS_RW permissions security-control
+set system login class CLASS_RW permissions view
+set system login class CLASS_RW permissions view-configuration
+set system login user jwicket uid 2014
+set system login user jwicket class super-user
+set system login user jwicket authentication ssh-ed25519 "<redacted>"
+set system login user jwicket authentication ssh-ed25519 "<redacted>"
+set system login user ACCOUNT_RO uid 2019
+set system login user ACCOUNT_RO class read-only
+set system login user ACCOUNT_RO authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_ROOT uid 2020
+set system login user ACCOUNT_ROOT class super-user
+set system login user ACCOUNT_ROOT authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_RW uid 2021
+set system login user ACCOUNT_RW class CLASS_RW
+set system login user ACCOUNT_RW authentication encrypted-password "<redacted>"
+set system login user ACCOUNT_RW2 class CLASS_RW
+set system extensions extension-service application file jwicket.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket.py daemonize
+set system extensions extension-service application file jwicket.py respawn-on-normal-exit
+set system extensions extension-service application file jwicket.py username jwicket
+set system extensions extension-service application file jwicket_probe.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket_probe.py username jwicket
+set system extensions extension-service application file jwicket_selftest.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket_selftest.py username jwicket
+### show configuration system services | display set | match "netconf|extension-service" | no-more
+set system services netconf ssh rate-limit 32
+set system services netconf rfc-compliant
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net services netconf
+### file list detail /var/db/scripts/jet/
+
+/var/db/scripts/jet/:
+total blocks: 16536
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket_selftest.py
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 7
+### file list detail /var/db/jwicket/
+
+/var/db/jwicket/:
+total blocks: 80
+-rw-------  1 jwicket wheel       511 Dec 7  20:55 audit.jsonl
+-rw-------  1 jwicket wheel      2622 Dec 7  20:56 install-receipt.json
+-rw-------  1 jwicket wheel       545 Dec 7  18:50 jwicket.ini
+-rw-------  1 jwicket wheel       975 Dec 7  20:56 jwicket.log
+-rw-------  1 jwicket wheel       303 Dec 7  20:55 probe-result.json
+-rw-------  1 jwicket wheel      1747 Dec 7  20:55 selftest-result.json
+-rw-r--r--  1 jwicket wheel      1078 Dec 7  18:50 tls.crt
+-rw-------  1 jwicket wheel      1704 Dec 7  18:50 tls.key
+total files: 8
+### file list detail /var/home/jwicket/
+
+/var/home/jwicket/:
+total blocks: 24
+drwx------  2 jwicket 20         512 Dec 7  18:46 .ssh/
+total files: 0
+### show extension-service status all
+Extension service application details:
+Name : jwicket
+Process-id: 16726
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+### show system alarms
+No alarms currently active
+### show system connections | match 7804
+tcp4       0  33304  DEVICE_MANAGER_SRC_IP.57305                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0
+### https 9443
+200 0.050271s
+### show configuration system extensions | display set | no-more
+set system extensions extension-service application file jwicket.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket.py daemonize
+set system extensions extension-service application file jwicket.py respawn-on-normal-exit
+set system extensions extension-service application file jwicket.py username jwicket
+set system extensions extension-service application file jwicket_probe.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket_probe.py username jwicket
+set system extensions extension-service application file jwicket_selftest.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket_selftest.py username jwicket
+### file checksum sha-256 /var/db/scripts/jet/jwicket.py
+SHA256 (/var/db/scripts/jet/jwicket.py) = 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+### file show /var/db/jwicket/jwicket.log | match "version=" | last 3 | no-more
+2026-12-08 00:50:30,663 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev5 payload=335c6ab81117a315
+2026-12-08 02:55:42,953 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev6 payload=de3e45d37e359dd3
+### api/session
+{"authenticated":false,"credential":"password","backend":"netconf","fixture":false,"version":"0.1.0.dev6","build":"de3e45d37e359dd3"}
+
