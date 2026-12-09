@@ -4,8 +4,10 @@ Every installer is LAB-GATED until G1 (owner decision, 2026-11-24): dry run by d
 diff and the posture warning shown first, every write a ``commit confirmed`` with a health check
 before it is confirmed, and nothing written until the operator types the host name of the lab device
 (and, with ``--lab-hardware``, 'lab only'). Only the workstation installer (M1) and its container (M3)
-have run on a device: one lab SRX4100, owner-verified, not certified (docs/evidence, the 2026-12-07
-SRX4100 records). Every installer step stays uncertified until lab test Q-INST-06. Before that,
+have run on a device: both on one lab SRX4100, owner-verified, not certified (docs/evidence, the
+2026-12-07 SRX4100 records), and M1 on a standalone lab vSRX, as the owner's alpha decision reports
+(docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md). Every installer step stays uncertified
+until lab test Q-INST-06. Before that,
 J-Wicket ran on the same SRX4100 by the manual procedure (docs/evidence/2026-11-24-srx4100-lab), which
 verified some of the facts the plan uses.
 

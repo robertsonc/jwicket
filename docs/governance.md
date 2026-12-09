@@ -32,7 +32,9 @@ proceed under the sole-maintainer interim ([section 2.6](#26-interim-sole-mainta
 [ADR 0017](adr/0017-sole-maintainer-interim.md)): results are **owner-verified**, never certified, and no gate moves.
 The installers of [Spec 006](specs/006-installation.md) are built against fakes and are
 lab-gated until G1; only the workstation installer (M1) and its container (M3) have run on a
-device, one lab SRX4100, owner-verified, not certified ([section 3](#3-gates-g0-to-g5)).
+device: both on one lab SRX4100, owner-verified, not certified, and M1 on a standalone lab vSRX, as
+the owner's [alpha decision](evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports
+([section 3](#3-gates-g0-to-g5)).
 
 **What comes next.** G1: least-privilege, TLS-protected on-box reads, proven on a device. Nothing
 writes to a device before G4. The next three deliverables are in
@@ -1558,11 +1560,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
 
 #### Q-INST-06 End-to-end per method
 
-- **Purpose:** the run that lets `DEVICE_STATUS` change from its interim wording ("Only the workstation
-  installer (M1) has run on a device: one lab SRX4100, owner-verified, not certified. The other methods
-  have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is
-  certified.", D26) to a certified one: each built installer method on a lab device, from bootstrap to
-  uninstall.
+- **Purpose:** the run that lets `DEVICE_STATUS` (`tools/jwicket_install/plan.py`) change from its
+  interim wording under D26 to a certified one: each built installer method on a lab device, from
+  bootstrap to uninstall.
 - **Method:** M1, M2, M3, M4, M4U, the M5 pull options and M6 (the paste units, both with `--host` and
   offline) on a lab vSRX 24.4: the dry run's R-STATEDIR before root's one-time directory step, then
   bootstrap, dry run, install with each access mode (`tls`: the certificate, its fingerprint in the
@@ -1576,7 +1576,7 @@ installer's transcript, so that installer faults cannot mix with runtime results
 - **Platforms:** lab vSRX 24.4; lab hardware only with `--lab-hardware` and the lab owner's
   approval, since the hardware procedure (D12) is not written.
 - **Status:** proposed (D10); not run. Needs a lab owner (D2) and a decision on D15. Owner-verified
-  lab evidence toward it, M1 on one SRX4100 only: [2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)
+  lab evidence toward it, M1 on one SRX4100: [2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)
   (install and uninstall) and [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)
   (re-run, induced failure and revert, uninstall, reinstall, port 9443 from the data plane). The
   [upgrade to dev5](evidence/2026-12-07-srx4100-dev5-upgrade/README.md) failed safely at C4: the
@@ -1588,6 +1588,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
   M3 then ran a fresh install of dev5 in the [QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
   and the released dev6 image [upgraded it to dev6](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)
   with the guide's unmodified `docker run`: the restart was sent, every check passed and both stages were confirmed.
+  The owner's [alpha decision](evidence/2026-12-09-dev6-standalone-alpha-decision.md) (2026-12-09)
+  reports a fresh M1 install of dev6 on a standalone lab vSRX 24.4R2.21, and a stock uninstall there
+  that left configuration behind; its test records (#71, #74) are not in this repository.
 
 **Proposed site wizard tests (Spec 007).** [Spec 007](specs/007-site-setup-wizard.md#15-qualification-needed)
 marks which of its Junos facts are verified from documentation and YANG only, and names the test that

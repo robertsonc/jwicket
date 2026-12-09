@@ -18,14 +18,15 @@
 > [Spec 006](specs/006-installation.md), which automate these steps on a lab device: a dry run by
 > default, the plan's diff and the posture warning, the lab device's host name typed by the
 > operator, and a `commit confirmed` per stage that they confirm only after a health check. Only
-> the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100,
-> owner-verified, not certified
+> the workstation installer (M1) and its container (M3) have run on a device: both on one lab
+> SRX4100, owner-verified, not certified
 > ([M1](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
-> [M3](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)). Every device step of theirs stays
-> uncertified until Q-INST-06. This procedure stays the reference, and it is the fallback when an
-> installer step is refused. Revised from the SRX4100 run below: they never create `/var/db/jwicket`
-> (step 3's root step stays yours, and they refuse until it is done), and with `--access tls`, the
-> only mode since governance D27, they set up the
+> [M3](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)), and M1 on a standalone lab vSRX, as the
+> owner's [alpha decision](evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports. Every
+> device step of theirs stays uncertified until Q-INST-06. This procedure stays the reference, and
+> it is the fallback when an installer step is refused. Revised from the SRX4100 run below: they
+> never create `/var/db/jwicket` (step 3's root step stays yours, and they refuse until it is done),
+> and with `--access tls`, the only mode since governance D27, they set up the
 > [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) instead of step 7's tunnel.
 
 > **No SSH tunnel (owner decision, 2026-12-08, [governance D27](governance.md#25-decisions-pending)).**
@@ -563,10 +564,11 @@ and are Q-NET-01's.
    certificate after checking its fingerprint, and sign in as in step 7. TLS 1.2 and 1.3 were
    offered (verified on SRX4100); plain HTTP to the port gets no answer.
 
-The installers' default, `--access tls`, sets up this variant: these settings, with
-`routing_instance` from step 0's `system management-instance`, and the certificate (M1 to M3 make it
-in memory on the workstation and send it by SCP; M4 and M6 use step 1 above). Unverified on a device
-(Q-INST-06); see the [install guide](install.md#the-access-mode).
+The installers' only mode since governance D27, `--access tls`, sets up this variant: these
+settings, with `routing_instance` from step 0's `system management-instance`, and the certificate
+(M1 to M3 make it in memory on the workstation and send it by SCP; M4 and M6 use step 1 above).
+M1 and M3 have set it up on the lab SRX4100, owner-verified, not certified; it stays uncertified
+until Q-INST-06. See the [install guide](install.md#the-access-mode).
 
 ## Debugging a start failure (verified procedure)
 

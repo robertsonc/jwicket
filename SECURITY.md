@@ -47,10 +47,13 @@ Until then J-Wicket runs only on lab devices: by the lab procedure in
 management address as on the lab SRX4100; SSH-tunnel access is not used, governance D27),
 or by the lab-gated installers of [docs/install.md](docs/install.md), whose design is
 [Spec 006](docs/specs/006-installation.md). Of those, only the workstation installer (M1) and its
-container (M3) have run on a device: one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified
-([M1 runs](docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
+container (M3) have run on a device: both on one lab SRX4100 (25.2R1-S1.4), owner-verified, not
+certified ([M1 runs](docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
 [M3 install](docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
-[M3 upgrade](docs/evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)).
+[M3 upgrade](docs/evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)), and M1 on a standalone
+lab vSRX (24.4R2.21), as the owner's
+[alpha decision](docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports; its test
+records are not in this repository.
 
 ## Security properties and their tests
 
@@ -89,8 +92,9 @@ The installers ([Spec 006](docs/specs/006-installation.md), code in
 files on a lab device, so they carry their own invariants (INV-01 to INV-12, Spec 006 section 5.1).
 Their tests run against fake device sessions and synthetic replies. With `JWICKET_REQUIRE_PYEZ=1`
 (CI job `install-autospec`) the fakes are built from the real PyEZ, `paramiko` and `scp` signatures;
-without those packages those tests skip. None of it proves what a device does: every device step is
-unverified until Q-INST-06, which is proposed, like Q-INST-01 to Q-INST-05 ([governance, section
+without those packages those tests skip. None of it proves what a device does: every device step
+stays uncertified until Q-INST-06 (the M1 and M3 runs above are owner-verified only), which is
+proposed, like Q-INST-01 to Q-INST-05 ([governance, section
 4.12](docs/governance.md#412-proposed-additions)).
 
 | Property | Code | Tests | Proven on a device by |
@@ -199,9 +203,9 @@ report that only restates one is not needed.
     and, from a bundle, `build`: the first 16 hex characters of its payload digest, so an installer
     can tell which build is listening (Spec 006 change D3). The digest names public code. To a
     client presenting the cookie of a session that ended, it (and every 401) also says why and when
-    that session ended; nothing else about it. With the installers' default `--access tls` (the
-    owner's decision of 2026-11-25, ADR 0011) it is reachable by anything that reaches the
-    management address, and check C8 reads it there.
+    that session ended; nothing else about it. With `--access tls`, the installers' default since the
+    owner's decision of 2026-11-25 (ADR 0011) and their only mode since D27, it is reachable by
+    anything that reaches the management address, and check C8 reads it there.
 11. **The installers are new surface, and the gate is an attestation.** Typing the host name proves
     intent, not that the box is a lab device: the model check and the production signs cannot detect
     a production cloud vSRX. With `--lab-hardware` a physical SRX passes the model check once the

@@ -89,11 +89,13 @@ image has no `gh`, so P-A and P-B are skipped, and the source at hand is P-C: th
 `main` ([docs/releases](../../docs/releases/README.md)), which the installer reads from
 `raw.githubusercontent.com`. So an M3 run of a tag waits until the pull request that adds that tag's
 release record is on `main`. Both device runs went that way: P-A skipped, P-C passed
-([dev6 upgrade][dev6-upgrade], finding 3). Before the record is on `main`, P-D (a local
-reproduction) needs a checkout mounted into the container and given with `--checkout` and
-`--reproduce`, which this guide does not describe; P-D also runs `git`, which the Dockerfile does not
-install, so whether it works in this image is **unknown** (not tried). P-E, a hash you supply with
-`--expect-sha256` and `--expect-source`, is the weakest source.
+([dev6 upgrade][dev6-upgrade], finding 3). P-D (a local reproduction) is not supported in this
+image: besides `--checkout` and `--reproduce` it needs `git` on the `PATH`, and the installer skips it
+without one ("--reproduce needs --checkout and git", `tools/jwicket_install/provenance.py`). The
+Dockerfile installs no `git`, and that its slim Python base carries none is **inferred**, not checked.
+Adding `git` to the image would be a new dependency, an owner decision. So before the record is on
+`main`, the only source left is P-E, a hash you supply with `--expect-sha256` and `--expect-source`,
+which is the weakest.
 
 ### The state directory
 

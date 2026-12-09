@@ -32,8 +32,9 @@ imports on Python 3.7 (Junos 25.2R1-S1.4's Python 3.7.10, verified): the ``Proto
 plain classes at run time. The workstation installer (M1, and M3 in its container) has run this module
 against one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified (in docs/evidence:
 2026-11-30-srx4100-dev4-status-replies, 2026-12-07-srx4100-installer-q-inst-06, 2026-12-07-srx4100-dev5-upgrade,
-2026-12-07-srx4100-qa-sweep-m3 and 2026-12-07-srx4100-dev6-upgrade-m3); inside the op script it has not
-run on a device. Every device behaviour here stays uncertified until lab test Q-INST-06, and the reply
+2026-12-07-srx4100-qa-sweep-m3 and 2026-12-07-srx4100-dev6-upgrade-m3), and M1 against a standalone lab
+vSRX, as 2026-12-09-dev6-standalone-alpha-decision.md reports; inside the op script it has not run on a
+device. Every device behaviour here stays uncertified until lab test Q-INST-06, and the reply
 shapes until Q-INST-01.
 """
 
@@ -1011,7 +1012,9 @@ def make_tls_pair(
     IP address, and its common name the same text), valid ``days`` days from five minutes ago (clock
     skew), serverAuth, not a CA. On one lab SRX4100 (25.2R1-S1.4) the on-box ssl module loaded the RSA-2048
     pair this made, after its upload, and served the pinned C8 read with it (owner-verified, not certified:
-    docs/evidence/2026-12-07-srx4100-installer-q-inst-06, step 5); other devices stay unverified until
+    docs/evidence/2026-12-07-srx4100-installer-q-inst-06, step 5). The owner's alpha decision
+    (docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports HTTPS with the installed
+    certificate pinned on a standalone lab vSRX after an M1 install; other devices stay unverified until
     Q-INST-06."""
     ip = ipaddress.ip_address(plan.canonical_address(address))
     if not 1 <= days <= 397:

@@ -7,10 +7,11 @@ docs/evidence/2026-11-24-srx4100-lab). So no assignment expressions, positional-
 ``str.removeprefix``/``removesuffix``, dict union, ``math.prod`` or ``Path.readlink``; a test parses every
 installer module with ``feature_version=(3, 7)``. Every Junos statement, CLI command and warning text the
 installers use lives here, so no method carries its own copy (principle P1). Only M1 and M3 have run
-this plan against a device (one lab SRX4100, owner-verified, not certified; ``DEVICE_STATUS``): every
-device-facing fact below is labelled verified (a Juniper source, the 2026-11-23 vSRX spike or the
-2026-11-24 SRX4100 lab run, "verified on SRX4100"), inferred or unknown, and every installer step stays
-uncertified until lab test Q-INST-06.
+this plan against a device (one lab SRX4100, owner-verified, not certified, as ``DEVICE_STATUS`` says;
+the owner's alpha decision, docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md, also reports an
+M1 install on a standalone lab vSRX): every device-facing fact below is labelled verified (a Juniper
+source, the 2026-11-23 vSRX spike or the 2026-11-24 SRX4100 lab run, "verified on SRX4100"), inferred or
+unknown, and every installer step stays uncertified until lab test Q-INST-06.
 
 Scope cuts and revisions applied (lead engineer): the setup mode (bundle change D1, ``jwicket_setup.py``,
 statements S6/S7, the ``setup`` stage, check C1) is deferred, so S6 and S7 are reserved and never planned.
