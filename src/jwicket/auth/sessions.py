@@ -27,9 +27,12 @@
   From another peer the token is treated as unknown: ``get`` and ``remove`` return None and leave the
   session as it is (a replayer can neither use it, refresh it nor end it), and ``ended`` returns None
   (a replayer is not told why or when the session ended). Each such presentation is reported to
-  ``on_other_address`` with the presenting client. ``client=ANY_PEER`` skips the check; it is for
-  callers that hold no request (tests of the store), and ``tests/test_session_binding.py`` checks
-  that the daemon never passes it. An operator whose address changes mid-session signs in again.
+  ``on_other_address`` with the presenting client. One exception: ``remove(..., user_key=...)`` for
+  a new sign-in by the same Junos user (the per-person key) ends that user's earlier session from any
+  peer, so an operator whose address changed and who signs in again does not leave it behind.
+  ``client=ANY_PEER`` skips the check; it is for callers that hold no request (tests of the store),
+  and ``tests/test_session_binding.py`` checks that the daemon never passes it. An operator whose
+  address changes mid-session signs in again.
 """
 
 from __future__ import annotations
@@ -358,11 +361,16 @@ class SessionStore:
         return sess
 
     def remove(
-        self, token: Optional[str], *, client: Peer, reason: str = "signed-out"
+        self, token: Optional[str], *, client: Peer, reason: str = "signed-out", user_key: Optional[str] = None
     ) -> Optional[WebSession]:
         """End the session for ``token``: "signed-out" (the default, a tombstone is kept) or
         "new-sign-in" (the browser signs in again and gets a new cookie; no tombstone). From another
-        peer than the session signed in from (``client``), None, and the session stays live."""
+        peer than the session signed in from (``client``), None, and the session stays live, unless
+        ``user_key`` is the session's own per-person key: the same Junos user, whose address changed,
+        signing in again in that browser. That ends the earlier session from any peer. It takes that
+        account's password, which gives everything the session gives; at the default per-person
+        limit, two sign-ins by that account would end the session anyway. Sessions without a
+        per-person key (the lab token's) never match."""
         if not token:
             return None
         key = _digest(token)
@@ -371,6 +379,8 @@ class SessionStore:
             sess = self._sessions.get(key)
             if sess is not None:
                 other = self._other_peer(sess.source, client)
+                if other is not None and user_key is not None and sess.user_key == user_key:
+                    other = None  # the same Junos user, signing in again from a new address
             if sess is not None and other is None:
                 del self._sessions[key]
                 self._bury(sess, reason)

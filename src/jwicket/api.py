@@ -25,7 +25,8 @@ shared across sessions.
 A session answers only to the peer it signed in from: the TCP peer's IPv4 address or IPv6 /64
 (``Request.client``), never a header. Its cookie presented from another peer is answered as a token
 J-Wicket never issued, neither refreshes nor ends the session, and is audited as ``session_refused``
-(``record_session_refused``; architecture section 15, gap 8).
+(``record_session_refused``; architecture section 15, gap 8). The one exception is a new sign-in in
+that browser, from a new address, by the same Junos user: it ends the earlier session.
 """
 
 from __future__ import annotations
@@ -548,17 +549,19 @@ def login(app: App, req: Request) -> Response:
     finally:
         app.throttle.end_for(throttle_name)
     # Only now, with Junos having accepted the credentials, is this browser's current session ended (a
-    # failed sign-in leaves it alive), and only from the peer it signed in from: a stolen cookie and
-    # any valid account cannot sign the operator out. A fresh sign-in always gets a fresh token: no
-    # fixation.
-    old = app.sessions.remove(req.cookie(), client=req.client, reason="new-sign-in")
+    # failed sign-in leaves it alive). From another peer than it signed in from, only when the same
+    # Junos user signs in again (the operator's address changed): a stolen cookie and another account
+    # cannot sign the operator out, and the earlier session does not linger and push the account's
+    # other session out at the per-person limit. A fresh sign-in always gets a fresh token: no fixation.
+    user_key = name_key(device.user) if per_person else None
+    old = app.sessions.remove(req.cookie(), client=req.client, reason="new-sign-in", user_key=user_key)
     if old is not None:
         app.audit.record("logout", user=old.user, source=req.client, reason="new-sign-in")
     replaced: List[WebSession] = []
     try:
         token, sess = app.sessions.create(
             user=device.user, backend=app.backend.name, device=device, source=req.client,
-            user_key=name_key(device.user) if per_person else None, replaced=replaced,
+            user_key=user_key, replaced=replaced,
         )
     except SessionLimit as refusal:
         device.close()

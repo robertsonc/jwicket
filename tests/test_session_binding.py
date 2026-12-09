@@ -8,7 +8,8 @@ header. From any other peer its cookie is an unknown token:
 * every route answers as for a token J-Wicket never issued (401 ``unknown``; ``GET /api/session``
   unauthenticated), so the answer tells a replayer nothing, not even why or when the session ended;
 * the session is not refreshed and not ended, so a replayer cannot sign the operator out, by
-  sign-out or by signing in with another account while presenting the cookie;
+  sign-out or by signing in with another account while presenting the cookie (a sign-in by the same
+  Junos user, whose address changed, does end it, so it does not linger);
 * the presentation is audited as ``session_refused`` with ``reason: other-address``, aggregated
   like every refusal of a client without a session.
 
@@ -23,7 +24,7 @@ import unittest
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from helpers import FakeClock, FakeDevice, LiveServer, StaticBackend, make_app
+from helpers import FakeClock, FakeDevice, LiveServer, StaticBackend, csrf_token, make_app
 
 from jwicket import api
 from jwicket.app import build_app
@@ -171,6 +172,20 @@ class StoreBindingTests(unittest.TestCase):
             self.store.ended(self.token)  # no client= at all
         with self.assertRaises(TypeError):
             self.store.ended(self.token, client=None)
+
+    def test_the_same_junos_user_signing_in_again_ends_the_earlier_session_from_anywhere(self) -> None:
+        device = FakeDevice("Carol")
+        token, sess = self.store.create(user="Carol", backend="netconf", device=device, source=OPERATOR,
+                                        user_key="carol")
+        self.assertIsNone(self.store.remove(token, client=REPLAYER, reason="new-sign-in", user_key="dave"))
+        self.assertEqual((self.refused, device.closed), ([REPLAYER], 0), "another account cannot end it")
+        self.assertIs(self.store.remove(token, client=REPLAYER, reason="new-sign-in", user_key="carol"), sess)
+        self.assertEqual((self.refused, device.closed), ([REPLAYER], 1), "the same user's sign-in is no refusal")
+        self.assertEqual(self.ends, [("Carol", "new-sign-in")])
+        self.assertIsNone(self.store.ended(token, client=OPERATOR), "a new sign-in keeps no tombstone")
+        # A session without a per-person key (the lab token's) is never matched.
+        self.assertIsNone(self.store.remove(self.token, client=REPLAYER, reason="new-sign-in", user_key="alice"))
+        self.assertEqual(self.store.count(), 1)
 
     def test_a_failing_hook_does_not_break_the_store(self) -> None:
         def explode(_client: str) -> None:
@@ -324,6 +339,64 @@ class SignOutBindingTests(RouterCase):
         self.assertEqual(self.device.closed, 1)
         self.assertEqual([(r[1], r[2], r[3]) for r in self.audit.of("logout")],
                          [("operator", OPERATOR, {"reason": "new-sign-in"})])
+
+
+class SignInAgainTests(unittest.TestCase):
+    """An operator whose address changed signs in again in the same browser, which still presents the
+    earlier session's cookie: as the same Junos user, that ends the earlier session, so it does not
+    linger with its device session and push the account's other session out at the per-person limit."""
+
+    DESK, LAPTOP, MOVED = "192.0.2.1", "192.0.2.2", "203.0.113.9"
+
+    def setUp(self) -> None:
+        self.clock = FakeClock()
+        self.audit = Recorder(self.clock)
+        self.backend = StaticBackend(lambda user: FakeDevice(user))
+        self.app = make_app(self.backend, self.clock, audit=self.audit, max_per_user=2)
+        self.app.sessions.on_other_address = lambda client: api.record_session_refused(self.app, client)
+        self.router = api.build_router(self.app)
+
+    def sign_in(self, user: str, client: str, cookie: Optional[str] = None) -> str:
+        """Sign in as the UI does; the new session's ``Cookie`` header value."""
+        headers = {"Host": HOST, "Origin": f"http://{HOST}", "Content-Type": "application/json"}
+        if cookie:
+            headers["Cookie"] = cookie
+        body = json.dumps({"username": user, "password": "x"}).encode()
+        resp = self.router.dispatch(request("POST", "/api/login", client, headers, body))
+        self.assertEqual(resp.status, 200, resp.body)
+        return next(v for n, v in resp.headers if n == "Set-Cookie").split(";", 1)[0]
+
+    def sources(self) -> List[str]:
+        return sorted(s.source for s in self.app.sessions.live())
+
+    def test_the_same_user_from_a_new_address_ends_the_browsers_earlier_session_only(self) -> None:
+        desk = self.sign_in("admin", self.DESK)
+        laptop = self.sign_in("admin", self.LAPTOP)
+        laptop_device = self.backend.opened[1]
+        self.sign_in("Admin", self.MOVED, cookie=laptop)  # user names compare case-insensitively
+        self.assertEqual(self.sources(), [self.DESK, self.MOVED])
+        self.assertEqual(laptop_device.closed, 1)
+        self.assertEqual([(r[1], r[2], r[3]) for r in self.audit.of("logout")],
+                         [("admin", self.MOVED, {"reason": "new-sign-in"})])
+        self.assertEqual((self.audit.of("session_refused"), self.audit.of("session_replaced")), ([], []))
+        headers = {"Host": HOST, "Cookie": desk, "X-CSRF-Token": csrf_token(self.app, desk)}
+        resp = self.router.dispatch(request("GET", "/api/inventory", self.DESK, headers))
+        self.assertEqual(resp.status, 200, "the account's other session is untouched")
+
+    def test_another_account_presenting_the_cookie_does_not_end_it(self) -> None:
+        laptop = self.sign_in("admin", self.LAPTOP)
+        self.sign_in("intruder", REPLAYER, cookie=laptop)
+        self.assertEqual(self.sources(), sorted([self.LAPTOP, REPLAYER]))
+        self.assertEqual(self.audit.of("logout"), [])
+        self.assertEqual(self.audit.of("session_refused"),
+                         [("session_refused", None, REPLAYER, {"reason": "other-address"})])
+
+    def test_without_per_person_sessions_a_new_address_never_ends_one(self) -> None:
+        self.backend.credential = "token"  # as the lab token: no session has a per-person key
+        laptop = self.sign_in("lab", self.LAPTOP)
+        self.sign_in("lab", self.MOVED, cookie=laptop)
+        self.assertEqual(self.sources(), [self.LAPTOP, self.MOVED])
+        self.assertEqual(self.audit.of("logout"), [])
 
 
 class AuditBindingTests(RouterCase):
