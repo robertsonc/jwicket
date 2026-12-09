@@ -245,11 +245,12 @@ Field notes:
   `get-chassis-cluster-status` read: `cluster`, `not-enabled`, `denied`, `unsupported`, `failed`
   or `unrecognised`. An error in the reply body is classified like a raised one, so
   "error: permission denied" is `denied`. `mnha`, the MNHA peer settings: `configured`,
-  `deactivated`, `not-visible` (read, with no active peer in it), `denied` or `failed` (the narrow
-  MNHA read after a fallback), `not-read` (the configuration read did not succeed), or `skipped` (a
-  cluster reply). Every mode but `chassis-cluster` carries a `message` that J-Wicket writes from
-  these checks, for example "Chassis cluster is not enabled. Multinode HA settings were not read:
-  your login class may not view the configuration."; device text goes only to the diagnostic log.
+  `deactivated`, `not-visible` (read, with no active peer in it), `denied`, `unsupported` or
+  `failed` (the narrow MNHA read after a fallback; `ha.status` is then the same word), `not-read`
+  (the configuration read did not succeed), or `skipped` (a cluster reply). Every mode but
+  `chassis-cluster` carries a `message` that J-Wicket writes from these checks, for example
+  "Chassis cluster is not enabled. Multinode HA settings were not read: your login class may not
+  view the configuration."; device text goes only to the diagnostic log.
   When the narrow MNHA read fails, the mode stays `unknown` and `checks.cluster` keeps
   `not-enabled`. On SRX4100 25.2R1-S1.4 the standalone cluster reply is recorded for a super-user
   and a `read-only` class (both "error: Chassis cluster is not enabled"); with the super-user's
@@ -264,11 +265,12 @@ Field notes:
 - `meta.root_confirmed` is true when the reply holds a global part J-Wicket asked for (any `system`
   or `chassis` statement) or any logical or tenant system, and false otherwise, and always after a
   fallback. Basis: **inferred**, pending a restricted-class device trial (DW-3; Q-AUTH-03 with an
-  LSYS- and a TSYS-bound class): no LSYS- or TSYS-bound reply is recorded. When it is false,
-  a snapshot warning says that if the operator's login class is bound to a logical or tenant
-  system, this is that system's configuration, not the root. False is also what a root read with
-  no time zone, outbound-SSH client, MNHA peer or logical or tenant system gives. The scope id stays
-  `root` and the label "Root system".
+  LSYS- and a TSYS-bound class): no LSYS- or TSYS-bound reply is recorded. When a configuration
+  was read and it is false, a snapshot warning says that if the operator's login class is bound to
+  a logical or tenant system, this is that system's configuration, not the root; when no
+  configuration was read, it is false with no warning and no scope. False is also what a root read
+  with no time zone, outbound-SSH client, MNHA peer or logical or tenant system gives. The scope id
+  stays `root` and the label "Root system".
 - `management` shares the configuration's fate: if the configuration read failed, it carries the
   same state. Each client carries `inactive`; `managed` is true only when an active client exists
   (a deactivated client, or a deactivated `outbound-ssh`, `services` or `system`, does not count).

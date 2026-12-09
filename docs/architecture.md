@@ -478,12 +478,12 @@ never merges them.
   deactivated LSYS or TSYS is marked and warned (`test_inactive_tenant_is_marked_and_warned`).
 - If the device rejects the full filter (for example a release without `tenants`), or Junos refuses
   it to the login class (for example a class that may not view `chassis`), J-Wicket retries once
-  with the root's security policies, zones and address books and its applications only, and the
-  snapshot says that logical systems, tenant systems, central-management connections
-  and the configured time zone are not shown; `config.fallback` says which (`unsupported` or
-  `denied`). A refused retry leaves the configuration panel `denied`. If there is no confirmed
-  chassis cluster, one separate committed configuration read asks only for the MNHA peer fields. A
-  missing peer is not evidence of standalone mode.
+  with only the security policies, zones, address books and applications at the top of the
+  configuration, and the snapshot says that logical systems, tenant systems, central-management
+  connections and the configured time zone are not shown; `config.fallback` says which
+  (`unsupported` or `denied`). A refused retry leaves the configuration panel `denied`. If the
+  retry succeeds and there is no confirmed chassis cluster, one separate committed configuration
+  read asks only for the MNHA peer fields. A missing peer is not evidence of standalone mode.
 - Flow sessions are root only: `/api/sessions` with any other scope is refused with 400. Whether an
   unscoped session list on a device with logical systems returns only the root logical system or
   all of them is **unknown** (Q-REL-01).
@@ -493,11 +493,13 @@ never merges them.
 **A user bound to one scope.** Junos confines them (verified). J-Wicket shows whatever Junos
 returns to that user, under their name in `read_as`. If the inference above holds, that reply looks
 like a root configuration, and J-Wicket labels it "Root system", which is wrong. Since 2026-12-09
-`meta.root_confirmed` is false, with a snapshot warning naming the user, unless the reply holds a
-global part J-Wicket asked for (any `system` or `chassis` statement) or a logical or tenant system
+`meta.root_confirmed` is false unless the reply holds a global part J-Wicket asked for (any
+`system` or `chassis` statement) or a logical or tenant system
 ([`inventory.root_confirmed`](../src/jwicket/junos/inventory.py)); after a filter fallback it is
-always false. That such a reply has none of these is **inferred**, pending a restricted-class
-device trial. This is [gap 6](#15-known-gaps-in-the-current-code), narrowed. The fixture user
+always false. When a configuration was read and it is false, a snapshot warning names the user;
+when no configuration was read, it is false with no warning and no scope. That a confined user's
+reply has none of these parts is **inferred**, pending a restricted-class device trial. This is
+[gap 6](#15-known-gaps-in-the-current-code), narrowed. The fixture user
 `lsys-a-admin` in `tests/fixtures/cluster-lsys/` does not model confinement: the fixture returns
 the full configuration to every user. Q-AUTH-03 runs with an LSYS-bound and a TSYS-bound class and records
 the root element of each reply.
@@ -710,9 +712,11 @@ unconfigured one.
 - **Recorded** on SRX4100 25.2R1-S1.4: a `read-only` class's configuration reads are refused with
   one `rpc-error` ("permission denied") per element J-Wicket asked for, not answered with those
   parts left out ([recorded replies](../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md)). In the
-  [dev3 trial](evidence/2026-11-26-srx4100-dev3/README.md), the Junos audit named `chassis` as the
-  hierarchy refused to a class without `interface`. So on this release a missing permission bit is
-  refused, element by element, not omitted.
+  [dev3 trial](evidence/2026-11-26-srx4100-dev3/README.md), the configuration read was `denied` and
+  the Junos audit named `chassis` as the hierarchy refused to a class without `interface`; that
+  record keeps no raw replies.
+- **Inferred:** on this release a missing permission bit is refused rather than omitted (two
+  classes observed; Q-AUTH-03).
 - **Unknown:** what other releases do, and the exact error for a denied operational RPC on them.
 
 What J-Wicket does with each case today:
@@ -745,8 +749,9 @@ name, targets (address and port), services and whether the client is deactivated
 (`test_secret_never_returned_even_when_shaped_like_a_target`). The top bar shows "managed from"
 with the names of the clients in effect (a deactivated client is not named), and "managed from:
 not known" when the configuration could not be read, or when the device rejected the full
-configuration filter and J-Wicket fell back to the minimal one, which does not read central
-management. The Overview lists deactivated clients as deactivated. It does not yet
+configuration filter, or Junos refused it to the login class (`config.fallback: denied`), and
+J-Wicket fell back to the minimal one, which does not read central management. The Overview lists
+deactivated clients as deactivated. It does not yet
 tell Security Director Cloud from Mist from anything else; the host and port patterns above are
 candidates for that, to be confirmed by Q-MGMT-01. When no client in effect is found the chip is
 hidden; nothing on screen claims the device is unmanaged.
@@ -936,7 +941,7 @@ RPC for these views. Every read costs the device something, and Junos logs every
 
 | View | Server floor per operator | RPCs per request | Device-side cost |
 | --- | --- | --- | --- |
-| Inventory (`/api/inventory`) | 1 per 2 s | 3: `get-software-information`, `get-configuration` (filtered), `get-chassis-cluster-status`. When the full filter is rejected or refused, 1 more `get-configuration` (the minimal filter) and, unless the cluster reply is recognised, 1 for the MNHA peer fields | Read on load, scope change and refresh; not polled |
+| Inventory (`/api/inventory`) | 1 per 2 s | 3: `get-software-information`, `get-configuration` (filtered), `get-chassis-cluster-status`. When the full filter is rejected or refused, 1 more `get-configuration` (the minimal filter) and, if that read succeeds and the cluster reply is not recognised, 1 for the MNHA peer fields | Read on load, scope change and refresh; not polled |
 | Export (`/api/export`) | 1 per 2 s, its own bucket | 3, the same read | On demand |
 | Flow sessions (`/api/sessions`, the list) | 1 per 1.5 s | 2: a (filtered) summary, then the rows. With a filter, plus one unfiltered summary at most every 30 s. When the match count is not known to be at most 500 the rows are skipped and the poll costs 1 RPC, plus the gauge when due (B6). | A list makes the SPUs send every matching session to the routing engine. A 2015 community-forum reply quoting the title of Juniper KB28956 says a large pull can drive routing-engine CPU to zero idle ([kb28956-thread]; the KB itself was not read). |
 | Session gauge (`/api/sessions?rows=none`, the Overview) | 1 per 1.5 s, its own bucket, so it never makes a Sessions poll answer 429 or the reverse | 1 unfiltered summary, or 0 when the gauge was read in the last 5 s; it takes no filters | A summary only; no session list |
@@ -1114,8 +1119,9 @@ that links to them still lead here.
 6. **Narrowed: confined users' scope label.** [`list_scopes`](../src/jwicket/junos/inventory.py)
    always labels the top of the reply "Root system". For an LSYS- or TSYS-bound user that label
    would be wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
-   Since 2026-12-09 the snapshot says so: `meta.root_confirmed` is false, with a warning naming the
-   user, unless the reply holds a global part J-Wicket asked for or a logical or tenant system.
+   Since 2026-12-09 the snapshot says so: `meta.root_confirmed` is false unless the reply holds a
+   global part J-Wicket asked for or a logical or tenant system, and when a configuration was read
+   and it is false, a warning names the user.
    What remains: the label itself is unchanged, the rule is **inferred** (no LSYS- or TSYS-bound
    reply is recorded), and a root read with nothing global in it gets the same warning.
 7. **Partial omission is invisible.** A configuration part hidden by a deny rule cannot be told from
