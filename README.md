@@ -98,7 +98,7 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt   # ruff 
 make test                                  # Python unit and HTTP integration tests
 make lint RUFF=.venv/bin/ruff              # ruff check src tests tools deploy
 make typecheck MYPY=.venv/bin/mypy         # mypy --strict, Python 3.8 target (oldest mypy accepts)
-node --test tests/js/*.test.mjs            # query language, log parser and UI helpers, no packages
+make test-js                               # query language, log parser and UI helpers (no packages), as CI's js job
 make bundle                                # build dist/jwicket.py, then self-test it isolated
 ```
 

@@ -97,7 +97,7 @@ python3 -m venv .venv
 make test                                      # unit and HTTP integration tests (unittest)
 make lint RUFF=.venv/bin/ruff                  # ruff check src tests tools deploy
 make typecheck MYPY=.venv/bin/mypy             # mypy --strict, Python 3.8 target (oldest mypy accepts)
-node --test tests/js/*.test.mjs                # query language and log parser (no packages)
+make test-js                                   # Node tests, then regexvm with modifier groups on
 make bundle                                    # build dist/jwicket.py, then self-test it isolated
 make bundle-check                              # fail if dist/jwicket.py differs from a fresh build
 make test PYTHON=python3.7                     # the floor interpreter, if you have it
@@ -106,7 +106,10 @@ make test PYTHON=python3.7                     # the floor interpreter, if you h
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same checks on every pull
 request: ruff and mypy; the tests and an isolated bundle self-test on Python 3.7, 3.9, 3.11 and 3.13;
 the Node tests; and a bundle job that builds twice, fails if the builds differ, and publishes the
-bundle with its SHA-256. The JS tests have no Makefile target; run the `node` command above.
+bundle with its SHA-256. `make test-js` runs the Node tests as the `js` job does: all of them, then
+`regexvm.test.mjs` and `query.test.mjs` again with `--js-regexp-modifiers` (Node 22 reads `(?i:...)`
+only with the flag) and `JWICKET_REQUIRE_REGEXP_MODIFIERS=1`, which fails the run instead of skipping
+their modifier-group cases.
 
 ### Installer, Ansible, container and workflow checks
 
@@ -193,12 +196,15 @@ Pre-releases are lab-only and unsupported (owner decision,
    pushes the tag. Nobody else creates a `v*` tag.
 4. **What [`release.yml`](.github/workflows/release.yml) does:** `verify` (tag pattern, the three
    versions, the commit on `main`, the immutable-releases variable); `test` on Python 3.7 (the SRX's,
-   on ubuntu-22.04), 3.9 and 3.13; `build` on 3.12 (`dist/jwicket.py` twice and compared, the
-   isolated self-test, the op script, the installer wheel, `requirements-install.txt`, `SHA256SUMS`
-   and the release notes); `rebuild` on 3.7, 3.9 and 3.13, which must give the same `SHA256SUMS`; `attest`; and `publish`, which creates a draft
-   pre-release in the `lab-prerelease` environment, publishes it, runs `gh release verify` and
-   `verify-asset`, and deletes the release (the tag stays) if that fails. A `workflow_dispatch` run
-   is a dry run and never publishes.
+   on ubuntu-22.04), 3.9 and 3.13; `lint`, `js`, `install-test` and `install-autospec`, the commands
+   of the `ci.yml` jobs of the same names (`ansible`, `actionlint` and `container` run only in CI;
+   [Spec 006, section 11.3](docs/specs/006-installation.md#113-jobs) says why); `build` on 3.12,
+   only after all of these pass (`dist/jwicket.py` twice and compared, the isolated self-test, the
+   op script, the installer wheel, `requirements-install.txt`, `SHA256SUMS` and the release notes);
+   `rebuild` on 3.7, 3.9 and 3.13, which must give the same `SHA256SUMS`; `attest`; and `publish`,
+   which creates a draft pre-release in the `lab-prerelease` environment, publishes it, runs
+   `gh release verify` and `verify-asset`, and deletes the release (the tag stays) if that fails. A
+   `workflow_dispatch` run is a dry run and never publishes.
 5. **The release record.** After publication, run
    `make release-record TAG=vX.Y.Z.devN REPO=<owner>/<repo>`: it downloads the assets, verifies
    them, and writes `docs/releases/<tag>.sha256sums`, byte-identical to `SHA256SUMS`. Open a pull
@@ -357,8 +363,7 @@ ADR first.
 - Test what a device would refuse too: denied reads, unsupported RPCs, malformed replies, lost
   sessions.
 - Browser modules with logic (`query.js`, `logparse.js`) have Node tests in [`tests/js/`](tests/js/).
-- Before you push: `make test`, `make lint`, `make typecheck`, `node --test tests/js/*.test.mjs`,
-  `make bundle`.
+- Before you push: `make test`, `make lint`, `make typecheck`, `make test-js`, `make bundle`.
 
 ## Security rules
 

@@ -49,6 +49,10 @@ PUBLISH_IF = (
 RELEASE_PERMISSIONS: Dict[str, Dict[str, str]] = {
     "verify": {"contents": "read"},
     "test": {"contents": "read"},
+    "lint": {"contents": "read"},
+    "js": {"contents": "read"},
+    "install-test": {"contents": "read"},
+    "install-autospec": {"contents": "read"},
     "build": {"contents": "read"},
     "rebuild": {"contents": "read"},
     "attest": {"contents": "read", "id-token": "write", "attestations": "write"},
@@ -57,7 +61,11 @@ RELEASE_PERMISSIONS: Dict[str, Dict[str, str]] = {
 RELEASE_NEEDS: Dict[str, Tuple[str, ...]] = {
     "verify": (),
     "test": ("verify",),
-    "build": ("verify", "test"),
+    "lint": ("verify",),
+    "js": ("verify",),
+    "install-test": ("verify",),
+    "install-autospec": ("verify",),
+    "build": ("verify", "test", "lint", "js", "install-test", "install-autospec"),
     "rebuild": ("verify", "build"),
     "attest": ("build", "rebuild"),
     "publish": ("verify", "build", "rebuild", "attest"),
@@ -244,7 +252,10 @@ class TextChecks(unittest.TestCase):
     def test_release_has_no_cache_and_no_workflow_permissions(self) -> None:
         text = read(RELEASE)
         self.assertRegex(text, r"(?m)^permissions: \{\}$")
-        self.assertNotRegex(text, r"(?m)^\s*(cache|cache-dependency-path|package-manager-cache):")
+        self.assertNotRegex(text, r"(?m)^\s*(cache|cache-dependency-path):")
+        # setup-node v7 caches by itself when a package.json names a package manager; only false is allowed.
+        for value in re.findall(r"(?m)^\s*package-manager-cache:(.*)$", text):
+            self.assertEqual(value.strip(), "false")
         self.assertNotIn("actions/cache", text)
 
     def test_no_dangerous_trigger_secret_or_floating_reference(self) -> None:
