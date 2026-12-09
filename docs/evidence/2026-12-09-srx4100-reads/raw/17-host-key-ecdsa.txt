@@ -1,0 +1,2 @@
+### file show /etc/ssh/ssh_host_ecdsa_key.pub
+ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBG3pgiE6pdIQDEgsfhtjESI05/RCaYpU/er1UYNQ1k0+5I1TpzBCKz5M2IG0HjYrbpZTjhtP9ovFu+3s+J/BXwE= root@
