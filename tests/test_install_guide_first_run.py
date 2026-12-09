@@ -6,7 +6,8 @@ Stdlib only, Python 3.7 syntax, no network, no device. What each check covers:
   is still the text J-Wicket shows (its source file is read, or the code that makes it is called);
 * the numbers that section quotes (sessions, idle and absolute limits, the sign-in throttle, the
   connection cap, the loopback NETCONF port) are the defaults of the settings the installers write;
-* "What each path looks like" ends M1 and M4 with a removal step and a link to the clean-up section;
+* "What each path looks like" ends M1 and M4 with a removal step and a link to the clean-up section,
+  M1's starting from the uninstall command the summary prints, with the ports and flags it carries;
 * the M4 notes for Windows without WSL are in the path table and at unit 0, labelled inferred;
 * the M18 offline kit takes wheels only, and the guide and Spec 006 give the same two pip commands;
 * status lines that the lab runs overtook stay corrected (the manual procedure as the only one run,
@@ -19,6 +20,7 @@ from __future__ import annotations
 import re
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Dict, List
 
 import install_support as s
@@ -28,6 +30,7 @@ from jwicket.auth.backends import validate_username
 from jwicket.junos.errors import LoginRejected, LoginUnavailable
 from jwicket.web.http import Response
 from jwicket_install import cli as install_cli
+from jwicket_install import workstation as install_workstation
 
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "docs" / "install.md"
@@ -298,6 +301,32 @@ class PathsAndRemovalTests(unittest.TestCase):
                     [command, "--host", "192.0.2.1", "--user", "lab", "--password-prompt", "--identity-file", "k"]
                 )
                 self.assertTrue(parsed.password_prompt)
+
+    def test_m1_removal_starts_from_the_summarys_command(self) -> None:
+        # The guide takes --port, --netconf-port and --lab-hardware, and the summary's uninstall command
+        # carries each when the install used it; step 5 names those, not an override the guide lacks.
+        m1 = self.paths()["M1"]
+        workstation = (ROOT / "tools" / "jwicket_install" / "workstation.py").read_text(encoding="utf-8")
+        self.assertIn('self.say(f"Remove it later: {self._uninstall_command(user)}")', workstation)
+        self.assertIn("`Remove it later:`", m1)
+        guide = install_cli.build_parser().parse_args(
+            ["guide", "--port", "2222", "--netconf-port", "830", "--lab-hardware"]
+        )
+        run = SimpleNamespace(
+            target=SimpleNamespace(host="192.0.2.1", ssh_port=guide.port, netconf_port=guide.netconf_port),
+            overrides=frozenset({s.plan.LAB_HARDWARE_FLAG}),
+        )
+        printed = install_workstation.Executor._uninstall_command(run, "lab")  # type: ignore[arg-type]
+        self.assertTrue(printed.startswith("jwicket-install uninstall --apply "), printed)
+        for flag, words in (
+            ("--port", "--port 2222"),
+            ("--netconf-port", "--netconf-port 830"),
+            (s.plan.LAB_HARDWARE_FLAG, s.plan.LAB_HARDWARE_FLAG),
+        ):
+            with self.subTest(flag=flag):
+                self.assertIn(words, printed)
+                self.assertIn(f"`{flag}`", m1)
+        self.assertNotIn("--ack-managed", m1)
 
     def test_windows_notes_are_in_the_table_and_at_unit_0(self) -> None:
         row = next(line for line in self.guide.splitlines() if line.startswith("| Windows 10 or 11 without WSL |"))

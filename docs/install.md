@@ -125,12 +125,14 @@ These hold for every path. The full list, with each refusal's name, is in
 4. Open the URL it prints and check that your browser shows the certificate fingerprint it printed
    ([how](#your-connection-is-not-private-the-certificate-warning)). M1 makes the TLS certificate for
    you. If the page or the sign-in fails, see [The browser and sign-in](#the-browser-and-sign-in).
-5. To remove J-Wicket: `jwicket-install uninstall --host <device> --user <user>` reads the device and
-   lists what goes and what stays; run it again with `--apply` to remove it. Add the overrides the
-   install's summary printed, such as `--lab-hardware` and `--ack-managed` ([Uninstall](#uninstall)),
-   and sign in as for the install: `--password-prompt` if you chose a password in the guide (its
-   default), or `--identity-file <path>` for a key file. The summary's command does not include
-   either. Then remove the account and root's directory, if you made them for this install:
+5. To remove J-Wicket, start from the command the install's summary printed after `Remove it later:`.
+   It carries the ports and overrides the uninstall needs: `--port`, `--netconf-port` and
+   `--lab-hardware` when the install used them ([Uninstall](#uninstall)). Run it first without
+   `--apply`, as `jwicket-install uninstall --host <device> --user <user>` with those options: it reads
+   the device and lists what goes and what stays. Then run it as printed, with `--apply`, to remove it.
+   To both, add the sign-in you used for the install: `--password-prompt` if you chose a password in
+   the guide (its default), or `--identity-file <path>` for a key file. The summary's command does not
+   include either. Then remove the account and root's directory, if you made them for this install:
    [Clean up manual guided setup](#clean-up-manual-guided-setup).
 
 **M4 (Windows without WSL, or CLI only):**
