@@ -809,8 +809,8 @@ M4U. The executor cannot add it, so decision 2 is kept this way:
    `commit-confirmed` set, by `<u>`, comment `jwicket-bootstrap <method> <nonce>` (M1 takes
    `--bootstrap-nonce`; on-box the method and the running user suffice), no `pending-commit` or
    `prepared-commit`, and that entry's committed delta (`get-rollback-information` with `rollback=0`, `compare=1`;
-   `+` is what entry 0 added, see section 12) holds exactly the bootstrap's lines. Anything else pending is
-   R-PENDING.
+   `+` is what entry 0 added, see section 12) holds exactly the bootstrap's lines and agrees with the
+   committed configuration (the direction guard, 7.9). Anything else pending is R-PENDING.
 4. **Health check, then confirm, after the gate:** the NETCONF connection (M1) or the running op
    script (M4, M4U) is the proof (K2). After the gate the executor locks, re-reads the history (K1, INV-03) and confirms with an empty
    candidate, comment `jwicket-bootstrap <method> [<nonce>] confirmed`; then the stages start.
@@ -887,6 +887,21 @@ characters, with no quote or backslash, because 24.2R1 and later can require one
   committed delta (NETCONF `rollback=n`, `compare=n+1`, see section 12); (2) the workstation receipt, keyed
   by host-key fingerprint, host name and serial (another fingerprint is refused); (3) the device receipt, advisory. History is finite
   (**inferred**), so old installs may have rotated out of (1).
+- **Direction guard** on (1): which way round `get-rollback-information` answers is **verified** on
+  vSRX 24.4R2.21 only (section 12), and a delta read the other way round is the inverse of its
+  commit. So (1) counts only when the newest commit in the history, by anyone, whose delta changes a
+  statement the installer writes (S1 to S14 or `apply-groups`, either layout) agrees with the
+  committed configuration the preflight read (the raw select-only view): every `+` statement
+  configured, no `-` statement configured. The executors read the deltas of any commit newer than
+  the installer's last change for this, with the same read. Nothing changed those statements after
+  that commit, so a disagreement is taken to mean the direction (**inferred**). When it disagrees,
+  or cannot be checked (a delta not read or that does not parse, or no installer commit changes such
+  a statement), (1) is still available but credits nothing (`OwnershipEvidence.mismatch`): S1, S8
+  and S9 stay with "sources disagree", even when (2) and (3) agree, because their fallback is for a
+  history that is absent, not one that contradicts the device; the pending commit is not the own
+  bootstrap (7.7, R-PENDING); an installed jwicket stanza is the installer's only by (2), and
+  `groups jwicket` is R-FOREIGN unless `--adopt`; and the run prints one line saying why
+  (`HISTORY_MISMATCH`). The guard relaxes no refusal.
 - **jwicket statements** (S2 to S5, S10 to S14): each `jwicket*.py` stanza and the op stanza is
   deleted whole (`delete system extensions extension-service application file <name>`); unknown
   leaves are listed in the preview.
@@ -1100,7 +1115,7 @@ The default run sends only reads:
 | `get-chassis-inventory` | — | Serial (**inferred** source) |
 | `<get-configuration>`, raw and `inherit="inherit"` | Select-only: `system scripts` (`language`, `load-scripts-from-flash`, file names under `commit`, `op`, `snmp`, `op allow-url-for-python`); `event-options event-script file` names (event scripts; `system scripts` has no `event` container, junos-es-conf-event-options 23.2R1, **verified**); `system extensions extension-service application file` (names; `username`, `checksum`, `daemonize`, `respawn-on-normal-exit`); `system services netconf`; `outbound-ssh client` names only (never `secret`, typed `jt:unreadable`, [yang-conf], **verified**); `web-management` `https` `port` ([yang-conf], **verified**; no `http` container at 23.2R1; 24.4 Q-INST-01); `rest` `http`/`https` `port` ([rest-stmt], **verified**); `system fips` presence ([yang-conf], **verified** `container fips`); `system management-instance` presence (an empty leaf, [yang-conf], **verified**; it decides `routing_instance`, 7.5); `chassis high-availability` presence; `groups jwicket` paths; top-level `apply-groups` | Prior state, refusals, ports |
 | `get-commit-information` | — | Pending, prepared and scheduled commits, history (8.5) |
-| `get-rollback-information`: `rollback=0`, `compare=1` (NETCONF direction verified on vSRX 24.4R2.21) | Only when the newest entry may be the own bootstrap, or for ownership | 7.7, 7.9 |
+| `get-rollback-information`: `rollback=n`, `compare=n+1` (NETCONF direction verified on vSRX 24.4R2.21; SRX4100 25.2R1-S1.4 pending) | Only when the newest entry may be the own bootstrap, for ownership, and for any commit newer than the installer's last change (the direction guard) | 7.7, 7.9 |
 | `file-list detail` | `/var/db/scripts/jet`, `/var/db/scripts/op`, `/var/db`, `/var/db/jwicket` (`plan.READ_DIRS`) | Owners and modes; `/var/db` and `/var/db/jwicket` decide R-STATEDIR (9.3); an absent path answers an error meaning "absent" (**inferred**; Q-INST-01) |
 | `file-list detail` | `/var/db/scripts/commit`, `/var/db/scripts/event`, `/var/db/scripts/snmp` (`plan.S1_SCRIPT_DIRS`) | Only for S1's rule (7.9): a listed `*.py` keeps `language python3`; an absent directory is fine; an unreadable one keeps S1 and blocks nothing else |
 | `get-sha256-checksum-information` | Each listed J-Wicket file, `jwicket.ini` and `tls.crt` (never `tls.key`) | Idempotency, R-MISMATCH; a kept TLS pair (7.5) |
@@ -1684,7 +1699,7 @@ fixture.
 | Configuration | `<get-configuration>`, fixed select-only filters, `inherit="inherit"` and raw, `database="candidate"` and `"committed"` | **Verified** ([xml-groups]); `database` used by J-Wicket |
 | Diff | `<get-configuration compare="rollback" rollback="0" format="text"/>`; `rollback="1"` for C10 | `rollback="0"` **verified** ([xml-compare]); `rollback="1"` on an unchanged candidate **inferred** |
 | Commit state | `get-commit-information` | **Verified**, SRX YANG 23.2R1 ([yang-system-rpc]); values Q-INST-01 |
-| An entry's delta | `<get-rollback-information>` with `<rollback>` set to `n` (newer) and `<compare>` to `n+1` (older); `+` is what entry `n` added | **Verified on vSRX 24.4R2.21** against known diagnostics commits; the reverse sends the inverse delta. Other releases are unverified (Q-INST-01). |
+| An entry's delta | `<get-rollback-information>` with `<rollback>` set to `n` (newer) and `<compare>` to `n+1` (older); `+` is what entry `n` added | **Verified on vSRX 24.4R2.21** against known diagnostics commits; the reverse sends the inverse delta. SRX4100 25.2R1-S1.4: pending (device read DR-1). Other releases are unverified (Q-INST-01); the direction guard (7.9) fails closed on a reply read the other way round |
 | Lock, load, unlock, discard | `<lock-configuration/>` and `<unlock-configuration/>` (the Junos XML operations PyEZ's `Config.lock` and `Config.unlock` send, **verified** PyEZ 2.8.3 source), `<load-configuration action="set" format="text">`, rollback 0 | **Verified** ([load-guide], [nc-sessions]; [netconf-pdf]: "A client application obtains the lock by emitting the <lock-configuration/> tag element", the equivalent of `configure exclusive`) |
 | Commit | `<commit-configuration>` with `<confirmed/>`, `<confirm-timeout>` and `<log>`, or `<log>` alone | **Verified** ([xml-confirm]); never `<check/>` |
 | Files | `file-list`, `file-show`, `file-change-permission` (files only), `file-delete`, `get-sha256-checksum-information` | SRX YANG 23.2R1 ([yang-file], **verified**); 24.4 **inferred**; behaviour Q-INST-01 |
@@ -1877,13 +1892,13 @@ that disagrees with the history; a half-finished install; commit comments with `
 | AC-006-02 | `render_cli_units`, `render_set_file`, `plan_to_json` and the op payload give identical set lines for every fixture; the group layout expands to the direct one; M6's primary path has the effect of deploy-lab's spike-verified steps | `test_install_render.py`: `NoDriftTests` |
 | AC-006-03 | Install then uninstall on a configuration model gives the original back, every fixture | `test_install_plan.py`: `InverseTests` |
 | AC-006-04 | `check_invariants` rejects writing in place, renaming over or deleting a configured path outside the copy-before-checksum-commit step; upgrades restore by copy, never delete | `test_install_plan.py`: `ConfiguredPathTests` |
-| AC-006-05 | Shared statements go only when the history and the workstation receipt agree (or, without history, both receipts) and are unchanged; an inflated device receipt removes nothing; S1 stays while other Python is configured or listed; S8 stays without `--remove-shared` and is refused with outbound-SSH clients; present-before statements never appear | `test_install_plan.py`: `OwnershipTests` |
+| AC-006-05 | Shared statements go only when the history and the workstation receipt agree (or, without history, both receipts) and are unchanged; an inflated device receipt removes nothing; S1 stays while other Python is configured or listed; S8 stays without `--remove-shared` and is refused with outbound-SSH clients; present-before statements never appear; a history that fails the direction guard credits nothing, so S1, S8 and S9 stay whatever the receipts say | `test_install_plan.py`: `OwnershipTests`; `test_install_direction_guard.py` |
 | AC-006-06 | Hostile inputs (user names with spaces, quotes, `;`, newlines, `root`; URLs with user info; non-hex hashes; bad ports; a foreign `cert_file`) refused before rendering; device text with braces, quotes or `{{ ... }}` never reaches a rendered line or the plan JSON, whose strings match a strict set without `{` or `}`; each refusal of 8.11 fires on its fixture with its code and override; an unreadable commit state refuses | `test_install_plan.py`: `ValidationTests`, `RefusalTests`; `test_install_render.py`: `JsonTokenTests` |
 | AC-006-07 | `lab_gate_matches` is exact after stripping, never matching empty or `None`; no name printed before the prompt; the executors take it only from device facts; nothing bypasses it; no terminal is exit 3; R-NOHOST without a host name | `test_install_plan.py`: `GateTests`; `test_install_workstation.py`: `GateTests` |
 | AC-006-08 | `render_settings` passes `parse_settings`: it binds the listen address with `tls_cert`, `tls_key`, `allowed_hosts = <address>:<port>` and `routing_instance = mgmt_junos` exactly when `management-instance` is set; no JET `routing-instance`; `lab-token`, `tunnel` (D27) and a bad address refused; the certificate is RSA-2048 with the address as subjectAltName, its key never on disk or in a log; no unit opens an SSH channel | `test_install_plan.py`: `SettingsTests`; `test_install_render.py`: `OpenUnitTests` |
 | AC-006-09 | Paste units: nothing commits after `commit confirmed`; a confirm alone with `exit`; configuration units open with `configure exclusive` and `run show system commit \| no-more`; no `commit check`, `load ... terminal` or `^D`; `show` carries `\| no-more` | `test_install_render.py`: `PasteUnitTests` |
 | AC-006-10 | Each warning and `DEVICE_STATUS` is one constant, verbatim in every rendering, executor output, bootstrap unit and the release-notes template | `test_install_render.py`: `WarningTests`; `test_release_check.py`: `ReleaseNotesTests` |
-| AC-006-11 | Bootstrap units never confirm; `own_bootstrap_pending` matches only the exact comment, nonce, user and delta, every near miss R-PENDING; the executor confirms only after the gate, never after a refusal | `test_install_plan.py`: `BootstrapTests`; `test_install_workstation.py`: `BootstrapTests` |
+| AC-006-11 | Bootstrap units never confirm; `own_bootstrap_pending` matches only the exact comment, nonce, user and delta, every near miss R-PENDING; the executor confirms only after the gate, never after a refusal; a delta read the other way round is R-PENDING | `test_install_plan.py`: `BootstrapTests`; `test_install_workstation.py`: `BootstrapTests`; `test_install_direction_guard.py` |
 | AC-006-12 | `STATE_DIR` and `SETTINGS_PATH` match `DEFAULT_CONFIG_PATH`; `DIAGNOSTIC_FILES` the bundle's `ALIASES` keys; `FEATURES` the header's | `test_install_plan.py`: `ConstantsTests`; `test_bundle.py`: `BundleFeatureTests` |
 | AC-006-13 | A dry run sends only 8.3's reads: no lock, load, commit, check, SCP or file write; `--device-diff` only after the gate, never checking or committing | `test_install_workstation.py`: `DryRunTests` |
 | AC-006-14 | Order: gate, bootstrap confirm, files verified, load; a candidate unlike the plan or a header outside the stage's hierarchies is discarded uncommitted (exit 6); Junos's diff printed and journaled | `test_install_workstation.py`: `ApplyOrderTests` |
@@ -2081,7 +2096,6 @@ through `ansible-playbook --syntax-check`; `git ls-remote` and shallow fetches f
 [commit-cmd]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/commit.html
 [commit-guide]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/junos-configuration-commit.html
 [show-system-commit]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-system-commit.html
-[show-rollback]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-system-rollback.html
 [rest-stmt]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/rest-edit-system-services.html
 [xml-confirm]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-xml-protocol/topics/task/junos-xml-protocol-configuration-committing-with-confirmation.html
 [nc-confirm]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/netconf/topics/task/netconf-configuration-committing-with-confirmation.html
