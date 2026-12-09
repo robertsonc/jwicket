@@ -184,9 +184,8 @@ class StoreBindingTests(unittest.TestCase):
         for name, lookup in lookups.items():
             for token in ("never-issued", "", None):
                 for client in (None, 123):
-                    with self.subTest(call=name, token=token, client=client):
-                        with self.assertRaises(TypeError):
-                            lookup(token, client=client)
+                    with self.subTest(call=name, token=token, client=client), self.assertRaises(TypeError):
+                        lookup(token, client=client)
         self.assertEqual((self.store.count(), self.refused), (1, []))
 
     def test_the_same_junos_user_signing_in_again_ends_the_earlier_session_from_anywhere(self) -> None:
