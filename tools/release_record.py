@@ -134,8 +134,9 @@ _H3 = re.compile(r"^### (.*?)[ \t]*$", re.MULTILINE)
 _CHANGELOG_NAME = re.compile(r"^(\S+)(?: \([^()]*\))?\Z")
 _TAG_PARTS = re.compile(r"^v([0-9]+)\.([0-9]+)\.([0-9]+)\.dev([0-9]+)\Z", re.ASCII)
 _RECORD_FILE = re.compile(r"^(v[0-9]+\.[0-9]+\.[0-9]+\.dev[0-9]+)\.sha256sums\Z", re.ASCII)
-# "What changed since <tag>", the tag with or without backticks; what it names must be the previous record.
-_WHAT_CHANGED = re.compile(r"what changed since\s+`?([^\s`]*)", re.IGNORECASE)
+# "What changed since <tag>", the tag with or without backticks, the words split by any whitespace (a
+# hard-wrapped line too); what it names must be the previous record.
+_WHAT_CHANGED = re.compile(r"what\s+changed\s+since\s+`?([^\s`]*)", re.IGNORECASE)
 # A Markdown link whose target is not an absolute https URL: it would not resolve on the release page.
 _RELATIVE_LINK = re.compile(r"\]\((?!https://)[^)]*\)")
 # 'gh --version' prints 'gh version <x.y.z> (<date>)' first (the format string 'gh version %s%s').

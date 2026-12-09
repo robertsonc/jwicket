@@ -181,6 +181,15 @@ class ReleaseNotesChangelogTests(NotesFixture):
         in_section = SECTION_DEV7.replace("- **A change.**", "- What changed since v0.1.0.dev3: **a change.**")
         with self.assertRaises(release_record.RecordError):
             self.render(text=dev7_changelog(in_section))
+        # Split over lines, as hard-wrapped text is, or by more than one space, it is still found.
+        for spaced in ("What changed\nsince v0.1.0.dev5", "What\nchanged since v0.1.0.dev5",
+                       "what  changed\tsince\n`v0.1.0.dev5`"):
+            with self.subTest(spaced=spaced):
+                with self.assertRaisesRegex(release_record.RecordError, r"since v0\.1\.0\.dev5"):
+                    release_record.check_what_changed(spaced, "v0.1.0.dev6")
+                wrapped = MINI_TEMPLATE.replace("## Known limitations", spaced + "\n\n## Known limitations")
+                with self.assertRaises(release_record.RecordError):
+                    self.render(template=wrapped)
         # Naming the previous record is what the heading does, so it is not stale.
         same = MINI_TEMPLATE.replace("## Known limitations", "What changed since v0.1.0.dev6.\n\n## Known limitations")
         self.assertIn("What changed since v0.1.0.dev6.", self.render(template=same))
@@ -297,7 +306,7 @@ class RepositoryChangelogTests(unittest.TestCase):
         self.assertEqual(values["CHANGES"], release_record.changelog_section(self.text, tag))
         self.assertEqual(values["PREVIOUS_TAG"], release_record.previous_record(tag, release_record.DEFAULT_RECORD_DIR))
         release_record.check_template_slots(self.template)
-        self.assertNotRegex(self.template, r"(?i)what changed since\s+`?v[0-9]")  # never hand-written again
+        self.assertNotRegex(self.template, r"(?i)what\s+changed\s+since\s+`?v[0-9]")  # never hand-written again
 
     def test_the_template_carries_the_standing_limitations(self) -> None:
         block = self.template[self.template.index("\n## Known limitations\n") : self.template.index("\n## Assets\n")]
