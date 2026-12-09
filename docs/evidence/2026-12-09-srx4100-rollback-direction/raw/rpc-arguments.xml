@@ -1,0 +1,24 @@
+$ show system rollback 10 compare 11 | display xml rpc
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <get-rollback-information>
+                <rollback>10</rollback>
+                <compare>11</compare>
+        </get-rollback-information>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+$ show system rollback 11 compare 10 | display xml rpc
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <get-rollback-information>
+                <rollback>11</rollback>
+                <compare>10</compare>
+        </get-rollback-information>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
