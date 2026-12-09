@@ -53,7 +53,8 @@ module = ["jnpr.*", "lxml.*", "jcs", "paramiko.*", "scp.*", "ncclient.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]
-# Unit-test coverage, measured by `make coverage`: the daemon and the tools, with branches.
+# Unit-test coverage, measured by `make coverage`: the daemon and the tools, with branches. These settings
+# need coverage 7.2 or later (exclude_also below) and, below Python 3.11, coverage[toml].
 branch = true
 source = ["src/jwicket", "tools"]
 

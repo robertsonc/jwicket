@@ -7,7 +7,8 @@
 PYTHON ?= python3
 RUFF ?= ruff
 MYPY ?= mypy
-# coverage is not in requirements-dev.txt yet (CONTRIBUTING.md): install it for PYTHON, or name another.
+# coverage is not in requirements-dev.txt yet (CONTRIBUTING.md): install coverage 7.2 or later for PYTHON,
+# with its toml extra below Python 3.11 (coverage[toml]), or name another.
 COVERAGE ?= $(PYTHON) -m coverage
 NODE ?= node
 ACTIONLINT ?= actionlint
@@ -61,9 +62,10 @@ coverage:
 	PYTHONPATH=src $(COVERAGE) run -m unittest discover -s tests
 	$(COVERAGE) report
 
-# The browser-module coverage table that ci.yml's coverage job reports (Node 22 or later, no packages).
-# A report, not a test result: V8's coverage instrumentation slows the code, so tests that hold a time
-# budget can fail here, and make ignores this command's exit status (`make test-js` is the test run).
+# The browser-module coverage table that ci.yml's coverage job reports (Node 22.5 or later, the first to
+# take --test-coverage-include; no packages). A report, not a test result: V8's coverage instrumentation
+# slows the code, so tests that hold a time budget can fail here, and make ignores this command's exit
+# status (`make test-js` is the test run). It ignores an older Node's refusal of the option too.
 coverage-js:
 	-$(NODE) --test --experimental-test-coverage --test-coverage-include='src/jwicket/static/**' tests/js/*.test.mjs
 
