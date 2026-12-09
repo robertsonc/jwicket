@@ -180,8 +180,9 @@ Pre-releases are lab-only and unsupported (owner decision,
    form `X.Y.Z.devN` ([`tests/test_version.py`](tests/test_version.py) requires them equal). In the
    same pull request, rename `## Unreleased` in [`CHANGELOG.md`](CHANGELOG.md) to
    `## vX.Y.Z.devN (<date>)`, check its `Changed` and `Known limitations` parts, and start a new
-   `## Unreleased`. The release notes copy that section; without it, or with the previous release
-   not yet recorded in `docs/releases/`, the workflow's `build` job fails
+   `## Unreleased`, empty or with only the two part headings; once it has text, the tests hold it
+   to the rules of a release section. The release notes copy the renamed section; without it, or
+   with the previous release not yet recorded in `docs/releases/`, the workflow's `build` job fails
    ([Spec 006, section 11.6](docs/specs/006-installation.md#116-release-notes)).
 2. **Before the tag**, the owner checks that the repository settings of Spec 006 section 11.2 are on
    (immutable releases; a tag ruleset letting only the owner create `v*` tags; branch protection with

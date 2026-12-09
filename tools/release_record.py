@@ -400,23 +400,43 @@ def check_no_relative_links(text: str, what: str) -> None:
                           "the release page would not resolve it")
 
 
+def check_section(body: str, name: str) -> str:
+    """A CHANGELOG.md section's body, checked: both ``CHANGELOG_PARTS`` with text, no relative link, nothing
+    that could be read as a placeholder. ``name`` is the tag, or ``Unreleased``, for the messages."""
+    parts = dict(_split(body, _H3)[1])
+    for part in CHANGELOG_PARTS:
+        if not parts.get(part, "").strip():
+            raise RecordError(f"the {name} section of CHANGELOG.md has no '### {part}' text")
+    if "@@" in body or "\r" in body:
+        raise RecordError(f"the {name} section of CHANGELOG.md contains '@@' or a carriage return")
+    check_no_relative_links(body, f"the {name} section of CHANGELOG.md")
+    return body
+
+
 def changelog_section(text: str, tag: str) -> str:
-    """The body of ``## <tag>`` in CHANGELOG.md, checked: both ``CHANGELOG_PARTS`` with text, no relative
-    link, nothing that could be read as a placeholder."""
+    """The body of ``## <tag>`` in CHANGELOG.md, checked by :func:`check_section`."""
     tag_key(tag)
     body = changelog_sections(text).get(tag)
     if body is None:
         raise RecordError(
             f"CHANGELOG.md has no '## {tag}' section; the version bump renames '## {CHANGELOG_UNRELEASED}' to it"
         )
-    parts = dict(_split(body, _H3)[1])
-    for name in CHANGELOG_PARTS:
-        if not parts.get(name, "").strip():
-            raise RecordError(f"the {tag} section of CHANGELOG.md has no '### {name}' text")
-    if "@@" in body or "\r" in body:
-        raise RecordError(f"the {tag} section of CHANGELOG.md contains '@@' or a carriage return")
-    check_no_relative_links(body, f"the {tag} section of CHANGELOG.md")
-    return body
+    return check_section(body, tag)
+
+
+def unreleased_section(text: str) -> Optional[str]:
+    """The body of ``## Unreleased``, or None when there is none or it holds no text yet.
+
+    The version bump renames Unreleased to the new tag and starts a new one, which is empty, or holds
+    only the part headings, until the next change; that passes. Once it holds any text it becomes the
+    next tag's section, so it is held to the same rules now (:func:`check_section`)."""
+    body = changelog_sections(text).get(CHANGELOG_UNRELEASED)
+    if body is None:
+        return None
+    head, parts = _split(body, _H3)
+    if not head.strip() and not any(part.strip() for _heading, part in parts):
+        return None
+    return check_section(body, CHANGELOG_UNRELEASED)
 
 
 def previous_changelog_tag(text: str, tag: str) -> Optional[str]:

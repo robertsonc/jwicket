@@ -13,7 +13,9 @@ the newest release record on `main` ([Spec 006, section 11.6](docs/specs/006-ins
 How to write a section:
 
 - The heading is the tag, with the tagged commit's date: `## v0.1.0.dev6 (2026-12-07)`. The
-  version-bump pull request renames `Unreleased` to the new tag and starts a new `Unreleased`.
+  version-bump pull request renames `Unreleased` to the new tag and starts a new `Unreleased`, empty
+  or with only the two part headings. Once `Unreleased` has text, the tests hold it to the rules of a
+  release section, both parts included.
 - `### Changed` lists what changed since the previous release in the shipped files (the daemon
   bundle, the installers, the container) and in how a release is built and checked.
   Documentation and lab records are not listed.

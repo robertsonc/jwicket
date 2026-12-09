@@ -222,6 +222,25 @@ class ReleaseNotesChangelogTests(NotesFixture):
         absolute = SECTION_DEV7.replace("`docs/install.md`", "[the guide](https://example.org/install)")
         self.assertIn("(https://example.org/install)", self.render(text=dev7_changelog(absolute)))
 
+    def test_a_fresh_unreleased_passes_until_it_has_text(self) -> None:
+        older = f"## {TAG} (2026-12-10)\n\n{SECTION_DEV7}"
+        # What the version bump leaves: a new Unreleased with nothing, or only the part headings, in it.
+        for fresh in ("## Unreleased", "## Unreleased\n\n### Changed\n\n### Known limitations\n"):
+            with self.subTest(fresh=fresh):
+                text = changelog(fresh, older)
+                self.assertIsNone(release_record.unreleased_section(text))
+                self.assertIn(SECTION_DEV7, self.render(text=text + "\n## v0.1.0.dev6\n\n" + SECTION_DEV7 + "\n"))
+        self.assertIsNone(release_record.unreleased_section(changelog(older)))
+        # With text it is checked as the next tag's section will be, and the message names Unreleased.
+        for partial in ("### Changed\n\n- A change.", "- A line before any part.", "### Known limitations\n\n- One."):
+            with self.subTest(partial=partial):
+                with self.assertRaisesRegex(release_record.RecordError, r"the Unreleased section of CHANGELOG\.md"):
+                    release_record.unreleased_section(changelog("## Unreleased\n\n" + partial, older))
+        linked = "## Unreleased\n\n" + SECTION_DEV7.replace("`docs/install.md`", "[the guide](docs/install.md)")
+        with self.assertRaisesRegex(release_record.RecordError, r"Unreleased"):
+            release_record.unreleased_section(changelog(linked, older))
+        self.assertEqual(release_record.unreleased_section(changelog("## Unreleased\n\n" + SECTION_DEV7)), SECTION_DEV7)
+
     def test_stray_and_repeated_headings_fail(self) -> None:
         stray = dev7_changelog().replace("## v0.1.0.dev6 (2026-12-07)", "## Notes\n\n## v0.1.0.dev6")
         repeated = dev7_changelog() + f"\n## {TAG}\n\n{SECTION_DEV7}\n"
@@ -295,10 +314,8 @@ class RepositoryChangelogTests(unittest.TestCase):
         self.assertEqual(tags, sorted(tags, key=release_record.tag_key, reverse=True))
         if release_record.CHANGELOG_UNRELEASED in names:
             self.assertEqual(names[0], release_record.CHANGELOG_UNRELEASED)
-            # Unreleased becomes the next tag's section, so it is held to the same rules now.
-            body = release_record.changelog_sections(self.text)[release_record.CHANGELOG_UNRELEASED]
-            renamed = release_record.changelog_section(f"## v99.0.0.dev1\n\n{body}\n", "v99.0.0.dev1")
-            self.assertEqual(renamed, body)
+            # Unreleased becomes the next tag's section: once it has text it is held to the same rules.
+            release_record.unreleased_section(self.text)
 
     def test_the_current_version_renders_from_this_checkout(self) -> None:
         tag = f"v{self.version}"
