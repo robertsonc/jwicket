@@ -2,15 +2,16 @@
 
 Stdlib only, Python 3.7 syntax, no network, no device. The spec is Proposed; these tests check what it states
 as true of the code today, its decision and acceptance tables, its mapping of Q-TLS-01's pass criteria, and the
-links to it from governance, ADR 0003 and Spec 006. Tests that need a real certificate make one with the
-``openssl`` command and skip when it is missing. They show what this machine's Python and OpenSSL do, not what
-the on-box ``ssl`` module does.
+links to it from governance, ADR 0003 and Spec 006, and the parity ledger row it covers. Tests that need a real
+certificate make one with the ``openssl`` command and skip when it is missing. They show what this machine's
+Python and OpenSSL do, not what the on-box ``ssl`` module does.
 """
 
 from __future__ import annotations
 
 import ast
 import contextlib
+import csv
 import hashlib
 import inspect
 import os
@@ -43,6 +44,7 @@ SPEC = ROOT / "docs" / "specs" / "008-tls-and-certificates.md"
 GOVERNANCE = ROOT / "docs" / "governance.md"
 ADR_0003 = ROOT / "docs" / "adr" / "0003-tls-off-loopback.md"
 SPEC_006 = ROOT / "docs" / "specs" / "006-installation.md"
+LEDGER = ROOT / "docs" / "parity" / "jweb-24.4.csv"
 SPEC_FILE = "008-tls-and-certificates.md"
 OPENSSL = shutil.which("openssl")
 CRYPTOGRAPHY = f.cryptography_works()
@@ -198,6 +200,21 @@ class SpecDocumentTests(unittest.TestCase):
         question = [line for line in text(SPEC_006).splitlines() if line.startswith("| 31 | ")]
         self.assertEqual(len(question), 1)
         self.assertIn(f"]({SPEC_FILE}#", question[0], "Spec 006 open question 31")
+
+    def test_the_ledger_row_it_covers_names_it(self) -> None:
+        # CONTRIBUTING step 4: a spec's pull request moves the rows it covers to `specified`.
+        with LEDGER.open(encoding="utf-8", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        covered = [row for row in rows if row["spec"] == "008"]
+        self.assertEqual([row["id"] for row in covered], ["GS-ACCESS-HTTPS"])
+        row = covered[0]
+        self.assertEqual(row["jwicket_status"], "specified")
+        self.assertIn("Spec 008 (Proposed, not accepted)", row["jwicket_notes"])
+        self.assertNotIn("tunnel", row["jwicket_notes"], "the SSH tunnel was withdrawn by governance D27")
+        table = table_rows(section(self.spec, "## 12. Acceptance tests"))
+        defined = {cells[0] for cells in table if AC_ID.fullmatch(cells[0])}
+        self.assertEqual(set(AC_ID.findall(row["jwicket_notes"])) - defined, set())
+        self.assertIn("`GS-ACCESS-HTTPS`", self.spec)
 
 
 class CodeFactTests(unittest.TestCase):

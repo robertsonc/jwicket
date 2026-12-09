@@ -423,7 +423,7 @@ A development server on synthetic fixtures with error injection and synthetic li
 | `specified` | Explain Junos in place: each Junos concept explained where it appears, with the matching command alongside (read-only) | [ADR 0010](docs/adr/0010-usable-without-knowing-junos.md); [Spec 005](docs/specs/005-explain-junos-in-place.md) (Draft) |
 | `planned` | Sessions and logs scoped to a logical or tenant system (root only today) | [Spec 004](docs/specs/004-live-sessions-and-logs.md) open questions |
 | `planned` | More device-side session filters and single-session lookup; device-side report summaries for the histogram; stream files, archived and binary logs; PCAP download | Spec 004 out-of-scope table, ledger |
-| `planned` | TLS certificate provisioning spec, then Q-TLS-01 on a lab vSRX | [governance, section 8](docs/governance.md#8-what-ships-next) |
+| `specified` | TLS certificate provisioning: where the certificate and key come from for each install method, the key rules and a fixed protocol policy; then Q-TLS-01 on the platform the owner names | [Spec 008](docs/specs/008-tls-and-certificates.md) (Proposed); [governance, section 8](docs/governance.md#8-what-ships-next) |
 | `planned` | The other J-Web dashboard widgets (alarms, resources, storage, interface and zone tops, NAT, IPsec) and the remaining read-only parity rows | [parity ledger](docs/parity/jweb-24.4.md) |
 
 ## Query language
@@ -506,7 +506,7 @@ See [GitHub Releases](https://github.com/robertsonc/jwicket/releases) for publis
 | G4 live writes | Spec 002 built, external penetration test passed, product sponsor named | Not reached |
 | G5 customer production | Signed package, support statement, HA and upgrade qualified | Not reached |
 
-**Parity ledger, 2026-11-24:** 881 J-Web 24.4 pages and operations tracked; 0 `implemented`, 0 `qualified`, 70 `specified`, 739 `planned`, 32 `replace` and 23 `out-of-scope` (each pending owner approval), 17 `unassessed` ([summary](docs/parity/jweb-24.4.md)). No row is `implemented` until its browser acceptance check passes, so no J-Web task is claimed at parity yet.
+**Parity ledger, 2026-12-09:** 881 J-Web 24.4 pages and operations tracked; 0 `implemented`, 0 `qualified`, 71 `specified`, 738 `planned`, 32 `replace` and 23 `out-of-scope` (each pending owner approval), 17 `unassessed` ([summary](docs/parity/jweb-24.4.md)). No row is `implemented` until its browser acceptance check passes, so no J-Web task is claimed at parity yet.
 
 **Next, in order** ([governance, section 8](docs/governance.md#8-what-ships-next)): browser acceptance of the Specs 001 and 004 views (AC-001-21, AC-004-20); finish the lab runs on the SRX4100 (Q-AUTH-01's SSH-key case, Q-RT-02's idle memory) and add a vSRX 24.4 cell with its own recorded replies (Q-REL-01 asks for three releases and two platforms); then TLS provisioning and the G1 security review.
 
@@ -529,6 +529,7 @@ The documentation map: which document answers which question.
 | Who decides, and what ships next? | [Governance and qualification roadmap](docs/governance.md) |
 | Why was each design decision made? | [Architecture decision records](docs/adr/README.md) |
 | How would it be tried on a lab vSRX? | [Lab deployment procedure](docs/deploy-lab.md) (lab only, never production) |
+| Where does the TLS certificate come from, and which TLS does J-Wicket offer? | [Spec 008: TLS and certificate provisioning](docs/specs/008-tls-and-certificates.md) (Proposed, not accepted) |
 | How do the lab installers work, and which one fits? | [Installation guide](docs/install.md) and [Spec 006: installation, upgrade and removal](docs/specs/006-installation.md) (lab-gated, unverified on a device) |
 | Where is a pre-release recorded, and how do I check it? | [Release records](docs/releases/README.md) |
 | How do I propose or extend a feature? | [Contributor guide](CONTRIBUTING.md) and [spec template](docs/specs/000-template.md) |

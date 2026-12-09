@@ -3,11 +3,11 @@
 | Field | Value |
 | --- | --- |
 | Status | **Proposed.** Written on 2026-12-09 for the owner to accept, amend or reject ([governance, 2.2](../governance.md#22-spec-reviews)). Nothing in it is accepted, and no gate counts it. It describes the TLS code as it is, checked against the code, and proposes changes; none of the proposed changes is built. Nothing qualified. |
-| Parity priority | `P0`. The nearest [parity ledger](../parity/jweb-24.4.csv) row is `GS-ACCESS-HTTPS` (`P0`: reach the UI over HTTPS and accept the self-signed certificate on first login); `DA-CERT-VIEW` (`P1`) would show J-Wicket's certificate only if it came from the Junos PKI store, source (c). TLS is part of roadmap phase 1 ([governance, section 7](../governance.md#7-roadmap)). This spec does not edit the ledger (open question 15) |
+| Parity priority | `P0`. This spec covers one [parity ledger](../parity/jweb-24.4.csv) row, `GS-ACCESS-HTTPS` (`P0`: reach the UI over HTTPS and accept the self-signed certificate on first login), which this change moves to `specified` ([CONTRIBUTING](../../CONTRIBUTING.md), step 4; open question 15). It does not cover `DA-CERT-VIEW` (`P1`), which would show J-Wicket's certificate only if it came from the Junos PKI store, source (c). TLS is part of roadmap phase 1 ([governance, section 7](../governance.md#7-roadmap)) |
 | Gate | G1. [Q-TLS-01](../governance.md#q-tls-01-on-box-tls) is a G1 test, and its last pass criterion, "one provisioning path is documented, and a spec chooses it", is this spec's to meet |
 | Decides scope | Project owner. It is about transport, so the security reviewer reviews it ([governance, 2.2](../governance.md#22-spec-reviews)). While D1 is deferred, the owner's dated self-review stands in, and the spec joins the review queue ([2.6](../governance.md#26-interim-sole-maintainer)) when the owner self-reviews it. This change adds no row to that queue |
 | Code | Daemon: [`web/server.py`](../../src/jwicket/web/server.py) (`make_tls_context`), [`settings.py`](../../src/jwicket/settings.py) (file trust), [`app.py`](../../src/jwicket/app.py) (`serve`), [`web/http.py`](../../src/jwicket/web/http.py) (HSTS, cookie names). Installers: [`transport.py`](../../tools/jwicket_install/transport.py) (`make_tls_pair`, `pinned_context`, `https_get`), [`plan.py`](../../tools/jwicket_install/plan.py) (the TLS constants, `shell_tls_lines`, `tls_renewal`, `certificate_expiry`), [`op_template.py`](../../tools/jwicket_install/op_template.py) (`_tls_pair`), [`reach.py`](../../tools/jwicket_install/reach.py). This spec changes no code |
-| Tests | [`test_spec_008_tls.py`](../../tests/test_spec_008_tls.py) checks the facts this spec states about the code, and the links to it. The other tests are named in section 12 |
+| Tests | [`test_spec_008_tls.py`](../../tests/test_spec_008_tls.py) checks the facts this spec states about the code, the links to it and the ledger row it covers. The other tests are named in section 12 |
 | Decisions it rests on | [ADR 0003](../adr/0003-tls-off-loopback.md) (Proposed, governance D11; its SSH-tunnel bullet superseded by D27); [ADR 0011](../adr/0011-owner-decisions-lab-gated-install.md) decision 4 (TLS by default, accepted 2026-11-25); [ADR 0012](../adr/0012-installer-design.md) decision 11; [ADR 0017](../adr/0017-sole-maintainer-interim.md) (the interim). Whether the protocol policy needs an ADR of its own is open question 13 |
 
 ## 1. Status
@@ -80,8 +80,9 @@ What is missing or wrong today:
 
 J-Web 24.4 is not a baseline here: J-Wicket does not use `system services web-management`
 ([architecture, section 14](../architecture.md#14-threat-model)), and its certificate is J-Wicket's
-own. The nearest ledger row, `GS-ACCESS-HTTPS`, still says in its note that J-Wicket is reached
-through an SSH tunnel (withdrawn by D27) and that no numbered spec covers on-box TLS (open question 15).
+own. The ledger row this spec covers, `GS-ACCESS-HTTPS`, said in its note that J-Wicket is reached
+through an SSH tunnel (withdrawn by D27) and that no numbered spec covers on-box TLS. This change
+moves the row to `specified` with spec `008` and corrects the note (open question 15).
 
 ## 3. Users and jobs
 
@@ -478,7 +479,7 @@ later code change built and reviewed, and Q-TLS-01 passed and certified on the c
 | 12 | Keep sending HSTS although it is inert for an IP-address host (proposed: keep)? | Owner | — |
 | 13 | Record the protocol policy (decision 4) as an amendment to ADR 0003's third bullet, or in a new ADR? | Owner | An ADR |
 | 14 | The external pages in Sources marked "not re-read" were cited from earlier reading, not opened for this draft. Re-read them before acceptance | Owner or reviewer | The re-read, dated |
-| 15 | The ledger row `GS-ACCESS-HTTPS` still describes plain HTTP through an SSH tunnel and says no numbered spec exists. Update its note and set its `spec` column to `008` when this spec is accepted, or now? | Owner | The parity ledger |
+| 15 | This change moves the ledger row `GS-ACCESS-HTTPS` to `specified` with spec `008` and corrects its note, as [CONTRIBUTING](../../CONTRIBUTING.md) step 4 asks of a spec's pull request. The ledger's `specified` means a Draft or Accepted spec covers the row, and this spec is Proposed. Keep the row at `specified` while the spec is Proposed, or return it to `planned` until the spec is accepted? If the owner rejects the spec, the row returns to `planned` | Owner | The parity ledger |
 | 16 | Should the expiry warning (6.6, UI-008-01) say who renews the pair? The daemon knows only `tls_cert` and `tls_key`. It could learn the source from a new setting, which would be a settings change for the owner (section 11), or from the device receipt (`install-receipt.json`), which the daemon does not read today and which is advisory only, because the daemon's account can write it (Spec 006 INV-11). Proposed: no; the warning says what to do, and 6.6's table says who does it | Owner | The later code change |
 
 ## Sources
