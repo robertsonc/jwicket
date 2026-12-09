@@ -248,19 +248,20 @@ process, to save a restart of a few seconds.
 **Expiry. Proposed, not built:** at start the daemon reads its certificate's notAfter once and keeps
 it. Because the pair is read only at start, that is the notAfter of the certificate it serves until
 the next restart; a new pair on disk does not clear the warning until a restart serves it. When
-notAfter is past or within 14 days at start, the daemon logs a warning, and it starts anyway. On every
-snapshot read it compares the kept notAfter with the read's clock (`App.wall_clock`) and, while
-notAfter is past or within 14 days, adds the warning to that read's warnings. A start-time entry
-alone would not do: `App.extra_warnings` is fixed when the app is built, `api.read_snapshot` copies
-it unchanged (verified in code), and a certificate lasts 90 days, so a daemon that started while the
-certificate was fresh would never warn. With the comparison on each read, a daemon that keeps running
-shows the warning from the day the 14-day window opens. Refusing to start would cut the only access
-path (D27), while the pinned fingerprint still identifies the server; C8 already compares the
-fingerprint and not the dates (verified in code). The daemon knows only the two file paths, not which
-source made the pair, so the warning cannot say who renews it (open question 16). Python's `ssl` has no public call that decodes a
-certificate file, so the later code change reads the `validity` field from the DER form itself
-([RFC 5280, 4.1][rfc5280]) rather than the private `ssl._ssl._test_decode_cert`. The same reader
-would let the op script record notAfter for (b) (open question 11).
+notAfter is past or within 14 days at start, the daemon logs a warning, and it starts anyway. On
+every snapshot read it compares the kept notAfter with the read's clock (`App.wall_clock`) and,
+while notAfter is past or within 14 days, adds the warning to that read's warnings. A start-time
+entry alone would not do: `App.extra_warnings` is fixed when the app is built, `api.read_snapshot`
+copies it unchanged (verified in code), and a certificate lasts 90 days, so a daemon that started
+while the certificate was fresh would never warn. With the comparison on each read, a daemon that
+keeps running shows the warning from the day the 14-day window opens. Refusing to start would cut
+the only access path (D27), while the pinned fingerprint still identifies the server; C8 already
+compares the fingerprint and not the dates (verified in code). The daemon knows only the two file
+paths, not which source made the pair, so the warning cannot say who renews it (open question 16).
+Python's `ssl` has no public call that decodes a certificate file, so the later code change reads
+the `validity` field from the DER form itself ([RFC 5280, 4.1][rfc5280]) rather than the private
+`ssl._ssl._test_decode_cert`. The same reader would let the op script record notAfter for (b) (open
+question 11).
 
 **Records.** The workstation record and the device receipt keep the certificate's SHA-256
 fingerprint, its notAfter and the SHA-256 of `tls.crt` as uploaded, never the key (`plan.Receipt`,

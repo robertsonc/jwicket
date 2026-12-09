@@ -421,9 +421,9 @@ A development server on synthetic fixtures with error injection and synthetic li
 | `specified` | Full keyboard reach and AA contrast checked across every view in both themes (UI-001-17; the text colours themselves are already measured) | Spec 001 |
 | `specified` | Site setup wizard, preview only: SOHO, dual-ISP branch with failover on ISP reachability, and branch with a site-to-site VPN to HQ, each as one explained proposal; never commits before G4 | [Spec 007](docs/specs/007-site-setup-wizard.md) (Draft) |
 | `specified` | Explain Junos in place: each Junos concept explained where it appears, with the matching command alongside (read-only) | [ADR 0010](docs/adr/0010-usable-without-knowing-junos.md); [Spec 005](docs/specs/005-explain-junos-in-place.md) (Draft) |
+| `specified` | TLS certificate provisioning: where the certificate and key come from for each install method, the key rules and a fixed protocol policy; then Q-TLS-01 on the platform the owner names | [Spec 008](docs/specs/008-tls-and-certificates.md) (Proposed); [governance, section 8](docs/governance.md#8-what-ships-next) |
 | `planned` | Sessions and logs scoped to a logical or tenant system (root only today) | [Spec 004](docs/specs/004-live-sessions-and-logs.md) open questions |
 | `planned` | More device-side session filters and single-session lookup; device-side report summaries for the histogram; stream files, archived and binary logs; PCAP download | Spec 004 out-of-scope table, ledger |
-| `specified` | TLS certificate provisioning: where the certificate and key come from for each install method, the key rules and a fixed protocol policy; then Q-TLS-01 on the platform the owner names | [Spec 008](docs/specs/008-tls-and-certificates.md) (Proposed); [governance, section 8](docs/governance.md#8-what-ships-next) |
 | `planned` | The other J-Web dashboard widgets (alarms, resources, storage, interface and zone tops, NAT, IPsec) and the remaining read-only parity rows | [parity ledger](docs/parity/jweb-24.4.md) |
 
 ## Query language
