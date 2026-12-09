@@ -97,7 +97,7 @@ python3 -m venv .venv
 make test                                      # unit and HTTP integration tests (unittest)
 make lint RUFF=.venv/bin/ruff                  # ruff check src tests tools deploy
 make typecheck MYPY=.venv/bin/mypy             # mypy --strict, Python 3.8 target (oldest mypy accepts)
-node --test tests/js/*.test.mjs                # query language and log parser (no packages)
+make test-js                                   # Node tests, then regexvm with modifier groups on
 make bundle                                    # build dist/jwicket.py, then self-test it isolated
 make bundle-check                              # fail if dist/jwicket.py differs from a fresh build
 make test PYTHON=python3.7                     # the floor interpreter, if you have it
@@ -106,7 +106,10 @@ make test PYTHON=python3.7                     # the floor interpreter, if you h
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same checks on every pull
 request: ruff and mypy; the tests and an isolated bundle self-test on Python 3.7, 3.9, 3.11 and 3.13;
 the Node tests; and a bundle job that builds twice, fails if the builds differ, and publishes the
-bundle with its SHA-256. The JS tests have no Makefile target; run the `node` command above.
+bundle with its SHA-256. `make test-js` runs the Node tests as the `js` job does: all of them, then
+`regexvm.test.mjs` again with `--js-regexp-modifiers` (Node 22 reads `(?i:...)` only with the flag)
+and `JWICKET_REQUIRE_REGEXP_MODIFIERS=1`, which fails the run instead of skipping the modifier-group
+cases.
 
 ### Installer, Ansible, container and workflow checks
 

@@ -7,6 +7,7 @@
 PYTHON ?= python3
 RUFF ?= ruff
 MYPY ?= mypy
+NODE ?= node
 ACTIONLINT ?= actionlint
 ANSIBLE_PLAYBOOK ?= ansible-playbook
 CLAB ?= containerlab
@@ -37,11 +38,18 @@ IDENTITY ?=
 NAMESPACE ?=
 VSRX_IMAGE ?=
 
-.PHONY: test lint typecheck bundle bundle-check dev clean wheel install-tool op-script lab-install lab-install-inputs \
+.PHONY: test test-js lint typecheck bundle bundle-check dev clean wheel install-tool op-script lab-install lab-install-inputs \
 	lab-up lab-down container-context release-check release-record reproduce install-test ansible-check actionlint
 
 test:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v
+
+# The browser-module tests (Node 22 or later, no packages), as the js jobs of ci.yml and release.yml run
+# them. The second run turns on modifier groups such as (?i:...), which Node 22 reads only with the flag;
+# with JWICKET_REQUIRE_REGEXP_MODIFIERS=1 an engine without them fails instead of skipping their cases.
+test-js:
+	$(NODE) --test tests/js/*.test.mjs
+	JWICKET_REQUIRE_REGEXP_MODIFIERS=1 $(NODE) --js-regexp-modifiers --test tests/js/regexvm.test.mjs
 
 lint:
 	$(RUFF) check src tests tools deploy

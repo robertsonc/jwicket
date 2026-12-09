@@ -102,6 +102,13 @@ jobs:
       - name: Query language and log parser tests (no packages)
         # Node 22 does not take a directory for --test; the shell expands the glob.
         run: node --test tests/js/*.test.mjs
+      - name: regexvm again with modifier groups on (Node 22 reads them only with the flag)
+        # Without --js-regexp-modifiers, Node 22 refuses (?i:...): the two modifier-group tests skip,
+        # modifier patterns drop out of the differential loops, and the ENGINE_QUIRKS.caseModifierGroups
+        # refusal never runs. With the variable set, an engine without modifier groups fails the step.
+        env:
+          JWICKET_REQUIRE_REGEXP_MODIFIERS: "1"
+        run: node --js-regexp-modifiers --test tests/js/regexvm.test.mjs
 
   bundle:
     name: bundle (dist/jwicket.py)

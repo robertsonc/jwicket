@@ -1,5 +1,7 @@
-// Unit tests for src/jwicket/static/js/regexvm.js. Run: node --test tests/js/ (and again with
-// node --js-regexp-modifiers --test tests/js/regexvm.test.mjs, so that the (?i:...) cases run too).
+// Unit tests for src/jwicket/static/js/regexvm.js. Run: make test-js. It runs node --test
+// tests/js/*.test.mjs, then JWICKET_REQUIRE_REGEXP_MODIFIERS=1 node --js-regexp-modifiers --test
+// tests/js/regexvm.test.mjs: Node 22 reads modifier groups such as (?i:...) only with the flag, and
+// the variable makes an engine without them fail the run instead of skipping their cases.
 //
 // 1. Differential: compileUserRegex(p, f).test(s) must equal new RegExp(p, f).test(s) for every
 //    pattern both accept: seeded random patterns over a small alphabet and every supported
@@ -24,6 +26,14 @@ const MODIFIERS = (() => {
     return false;
   }
 })();
+
+// CI's js jobs and make test-js set this for the run with --js-regexp-modifiers: there the two
+// modifier-group tests must run and the modifier patterns must stay in the differential loops.
+test('modifier groups are available where JWICKET_REQUIRE_REGEXP_MODIFIERS=1 requires them', () => {
+  if (process.env.JWICKET_REQUIRE_REGEXP_MODIFIERS === '1') {
+    assert.ok(MODIFIERS, 'this engine refuses (?i:a): run node with --js-regexp-modifiers (Node 22) or a newer Node');
+  }
+});
 
 function native(p, f) {
   try {
