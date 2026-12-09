@@ -229,9 +229,10 @@ const SAFE_FREE = /^[A-Za-z0-9._\-/*@]+$/;
 
 /**
  * Query text for a value: bare when the grammar reads it back unchanged, quoted otherwise. A bare word
- * holding "*" is a wildcard, so a value with a literal "*" is quoted and matches only itself. `wild`
- * keeps such a word bare: for values whose "*"s J-Wicket put there as wildcards (tokenTerm, for hidden
- * characters).
+ * holding "*" is a wildcard, so a value with a literal "*" is quoted: as free text or after a text key
+ * (policy, reason) it then matches only itself. An address key (src, dst, ip, natsrc, natdst) still
+ * reads an address such as 10.0.0.* as a prefix, quoted or not (query.js parseNet). `wild` keeps such
+ * a word bare: for values whose "*"s J-Wicket put there as wildcards (tokenTerm, for hidden characters).
  */
 export function quoteValue(v, keyed, wild = false) {
   const s = String(v);
@@ -2412,7 +2413,7 @@ class LogsView {
     if (tk.t === 'port' && !tk.q) value = value.replace(/^[/:]/, '');
     if (tk.t === 'str') value = value.replace(/^['"]|['"]$/g, '');
     // Invisible and direction-changing characters never go into the query: they match as a wildcard.
-    // Otherwise a "*" is the device's own and is matched literally (quoteValue).
+    // Otherwise a "*" is the device's own, and quoteValue quotes it so that it is not a wildcard.
     const wild = Boolean(this.lp.CONTROL_RE && this.lp.CONTROL_RE.test(value));
     if (wild) value = value.split('').map((c) => (this.lp.CONTROL_RE.test(c) ? '*' : c)).join('').replace(/\*+/g, '*');
     if (!value || value === '*') return null;

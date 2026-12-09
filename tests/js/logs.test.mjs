@@ -176,11 +176,10 @@ test('termText leaves a value bare only when the grammar reads it back unchanged
   assert.equal(q.parse(L.termText(null, '-x'), { view: 'logs' }).ast.type, 'term');
 });
 
-test('a literal "*" in a clicked value is quoted, so the filter matches that value only (UI-004-35)', () => {
+test('a literal "*" in a clicked value is quoted, so as free text or after a text key the filter matches that value only (UI-004-35)', () => {
   // A bare word holding "*" is a wildcard in the query language; the device's own "*" is not one.
   assert.equal(L.termText('policy', 'a*b'), 'policy:"a*b"');
   assert.equal(L.termText(null, 'a*b'), '"a*b"');
-  assert.equal(L.termText('src', '10.0.0.*'), 'src:"10.0.0.*"');
   assert.equal(L.quoteValue('*', true), '"*"');
   for (const key of [null, 'policy']) {
     for (const v of ['a*b', '*', '**', '*x', 'x*', '10.0.0.*']) {
@@ -206,6 +205,28 @@ test('a literal "*" in a clicked value is quoted, so the filter matches that val
   assert.deepEqual(hits(L.termText(null, 'a*b')), [0], '"a*b" is literal');
   assert.deepEqual(hits(L.termText('policy', 'a*b', true)), [0, 1], 'policy:a*b is a wildcard');
   assert.deepEqual(hits(L.termText(null, 'a*b', true)), [0, 1], 'a*b is a wildcard');
+});
+
+test('after an address key, an address with a literal "*" is quoted but still read as a prefix (query.js parseNet)', () => {
+  // quoteValue quotes it as for any key, but the address keys parse the quoted text as an address too,
+  // and parseNet reads 10.0.0.* as 10.0.0.0/24. Junos writes no "*" in an address (inferred, not checked
+  // on a device), so only a line like the second one below can lead to such a click.
+  assert.equal(L.termText('src', '10.0.0.*'), 'src:"10.0.0.*"');
+  assert.equal(L.termText('dst', '10.0.0.*'), 'dst:"10.0.0.*"');
+  const rows = [
+    '<14>1 2026-11-24T07:40:00.000Z fw RT_FLOW - RT_FLOW_SESSION_CLOSE [junos@2636.1.1.1.2.129 reason="TCP FIN" source-address="10.0.0.5" destination-address="10.0.0.5" session-id="1"]',
+    '<14>1 2026-11-24T07:40:01.000Z fw RT_FLOW - RT_FLOW_SESSION_CLOSE [junos@2636.1.1.1.2.129 reason="TCP FIN" source-address="10.0.0.*" destination-address="10.0.0.*" session-id="2"]',
+  ].map((line) => lp.parse(line));
+  const matches = (text) => {
+    const r = q.parse(text, { view: 'logs' });
+    assert.equal(r.error, null, text);
+    assert.equal(r.ast.values[0].kind, 'quoted', text);
+    const f = q.compile(r.ast, q.FIELDS.logs, {});
+    return rows.map((row) => f(row));
+  };
+  assert.deepEqual(matches(L.termText('src', '10.0.0.*')), [true, true], 'src:"10.0.0.*" is the prefix 10.0.0.0/24');
+  assert.deepEqual(matches(L.termText('dst', '10.0.0.*')), [true, true], 'dst:"10.0.0.*" is the prefix 10.0.0.0/24');
+  assert.deepEqual(matches(L.termText(null, '10.0.0.*')), [false, true], 'as free text it is literal');
 });
 
 // ---- line fields --------------------------------------------------------------------------------------
