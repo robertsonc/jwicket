@@ -250,6 +250,20 @@ def _embedded() -> Iterator[Tuple[str, ast.Module]]:
         yield path.name, ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
 
 
+_NOT_A_LITERAL = object()
+
+
+def _literal(node: Optional[ast.AST]) -> Any:
+    """The value of a literal node, else a marker. ``ast.literal_eval``, not ``ast.Constant``: Python 3.7
+    (the box's, and a CI job's) parses ``None`` as ``ast.NameConstant``, which is no ``ast.Constant`` there."""
+    if node is None:
+        return _NOT_A_LITERAL
+    try:
+        return ast.literal_eval(node)
+    except ValueError:
+        return _NOT_A_LITERAL
+
+
 def _process_uses(tree: ast.AST) -> List[str]:
     """Every import of a process-starting module, and every os function that starts or waits for a
     process, anywhere in the tree (inside functions too)."""
@@ -325,9 +339,7 @@ class NoProcessTests(unittest.TestCase):
                         self.assertNotEqual((node.module or "").split(".")[0], "ctypes")
                     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "CDLL":
                         first = node.args[0] if node.args else None
-                        self.assertIsInstance(first, ast.Constant, "CDLL(None): the C library already loaded")
-                        assert isinstance(first, ast.Constant)
-                        self.assertIsNone(first.value)
+                        self.assertIsNone(_literal(first), "CDLL(None): the C library already loaded")
 
     def test_the_build_refuses_a_module_level_subprocess_import(self) -> None:
         self.assertNotIn("subprocess", build_op.STDLIB_37)
