@@ -889,7 +889,9 @@ Juniper documents a packaged form with extra module files (`srcs`), which J-Wick
 - **Build line** (Spec 006 change D3). The header carries `features: result-files,build-line`; the
   daemon's start line ends ` version=<v> payload=<first 16 hex of payload_sha256>` (`payload=none`
   from `src/`), the audit `start` record carries `payload_sha256`, and `GET /api/session` returns
-  `build` (`null` from `src/`). The installers' health checks use these to prove the new build is
+  `build` (`null` from `src/`); the sign-in reply repeats the same `version` and `build`, so the
+  browser's About panel shows the pair of the process that accepted the sign-in, even when the page
+  was loaded from an earlier process. The installers' health checks use these to prove the new build is
   the one listening. Neither change relaxes a rule of `settings.py`. Neither D2 nor D3 was in the
   build that ran on the lab SRX4100, so neither has run on a device.
 
