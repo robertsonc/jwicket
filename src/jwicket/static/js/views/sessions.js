@@ -112,25 +112,27 @@ export function sessionReadProgress(elapsedMs, hasResults, previousFilters, hasP
 }
 
 /**
- * Where the read-progress text goes, so that a screen reader hears it once per read of a set of
- * device filters, not on every poll: `status` is the text for the role=status region, `quiet` the
- * text for the aria-live=off span next to it (only one of them is set; they show as one label).
+ * Where the read-progress text goes, so that a screen reader hears it once per run of reads of one
+ * set of device filters, not on every poll: `status` is the text for the role=status region, `quiet`
+ * the text for the aria-live=off span next to it (only one of them is set; they show as one label).
  *   progress   what sessionReadProgress() returned, or null
- *   key        the device filters of the read in flight
+ *   key        the device filters of the read in flight, or null when no read is in flight
  *   announced  this read already holds the announcement
- *   said       what was announced last (`${key}|${text}`), kept across reads
+ *   said       what was announced last ({ key, text }), or null
  * Returns { status, quiet, announced, said }: the new `announced` for this read, and the new `said`.
- * A retry of the same read, a routine refresh and every later render say nothing new.
+ * A retry of the same read, a routine refresh and every later render say nothing new. A read in
+ * flight for other device filters than `said` ends the run and clears it, so that going back to
+ * filters announced before is announced again (the view renders every read as it starts).
  */
 export function readProgressAnnouncement(progress, key, announced, said) {
-  if (!progress) return { status: '', quiet: '', announced: false, said };
-  const id = `${key}|${progress.text}`;
-  const live = id === said ? announced : progress.announce;
+  const kept = said && (key === null || key === said.key) ? said : null;
+  if (!progress) return { status: '', quiet: '', announced: false, said: kept };
+  const live = kept && kept.text === progress.text ? announced : progress.announce;
   return {
     status: live ? progress.text : '',
     quiet: live ? '' : progress.text,
     announced: live,
-    said: live ? id : said,
+    said: live ? { key, text: progress.text } : kept,
   };
 }
 
@@ -832,8 +834,8 @@ class SessionsView {
     this.sub = h('p', { class: 'view-sub' }, 'Reading the session table…');
     // While a read runs: what it reads and for how long, on a line that keeps its height when empty
     // (sessions.css), so a refresh does not move the strip and the table. The status region is
-    // always in the page and gets the text once per read of a set of device filters; routine
-    // refreshes, retries and the elapsed seconds are not live (readProgressAnnouncement).
+    // always in the page and gets the text once per run of reads of one set of device filters;
+    // routine refreshes, retries and the elapsed seconds are not live (readProgressAnnouncement).
     this.readProgressSay = h('span', { role: 'status' });
     this.readProgressQuiet = h('span', { 'aria-live': 'off' });
     this.readProgressTime = h('span', { class: 'num sx-rp-time', role: 'timer', 'aria-live': 'off' });

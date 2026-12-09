@@ -62,18 +62,18 @@ test('the first read is announced once, after a second, and its retries are not'
 });
 
 test('routine refreshes are never live, however long they take', () => {
-  const state = { said: '{}|Reading sessions from Junos…' };
+  const state = { said: { key: '{}', text: FIRST } };
   for (let poll = 0; poll < 3; poll += 1) {
     assert.deepEqual(renderRead(state, '{}', [0, 1_000, 26_000], true, false, true), [
       ['', ''], ['', ROUTINE], ['', ROUTINE], ['', ''],
     ]);
   }
   assert.deepEqual(renderRead(state, '{}', [31_000], false, false, true), [['', 'Refreshing…'], ['', '']]);
-  assert.equal(state.said, '{}|Reading sessions from Junos…');
+  assert.deepEqual(state.said, { key: '{}', text: FIRST });
 });
 
-test('a read for new device filters is announced once per filter set', () => {
-  const state = { said: '{}|Reading sessions from Junos…' };
+test('a read for new device filters is announced once per run of reads of those filters', () => {
+  const state = { said: { key: '{}', text: FIRST } };
   const k1 = '{"dport":"443"}';
   const k2 = '{"dport":"22"}';
   assert.deepEqual(renderRead(state, k1, [0, 1_500], true, true, true), [['', PREVIOUS], [PREVIOUS, ''], ['', '']]);
@@ -89,6 +89,24 @@ test('a read for new device filters is announced once per filter set', () => {
   assert.deepEqual(renderRead(state, k3, [0, 1_000], true, true, true), [['', PREVIOUS], [PREVIOUS, ''], ['', '']]);
 });
 
+test('going back to filters announced before, after reads of other filters, is announced again', () => {
+  const state = { said: { key: '{}', text: FIRST } };
+  const k1 = '{"dport":"443"}';
+  // A read for new filters, announced; it is superseded or fails, so the list is still for {}.
+  assert.deepEqual(renderRead(state, k1, [0, 1_000, 2_000], true, true, true), [
+    ['', PREVIOUS], [PREVIOUS, ''], [PREVIOUS, ''], ['', ''],
+  ]);
+  // The operator goes back to the list's own filters: a quick routine read ends the run of k1 reads.
+  assert.deepEqual(renderRead(state, '{}', [0], true, false, true), [['', ''], ['', '']]);
+  assert.equal(state.said, null);
+  // The same new filters again: a new read the operator started, announced again.
+  assert.deepEqual(renderRead(state, k1, [0, 1_000, 5_000], true, true, true), [
+    ['', PREVIOUS], [PREVIOUS, ''], [PREVIOUS, ''], ['', ''],
+  ]);
+  // With no read in flight, the memory stays.
+  assert.deepEqual(readProgressAnnouncement(null, null, false, state.said).said, { key: k1, text: PREVIOUS });
+});
+
 test('a read superseded by a refresh of the same filters keeps the announcement it already made', () => {
   const state = { said: null };
   const first = { key: '{}', announced: false };
@@ -97,7 +115,7 @@ test('a read superseded by a refresh of the same filters keeps the announcement 
   state.said = say.said;
   // The operator presses Refresh: a new read of the same filters, not announced again.
   say = readProgressAnnouncement(sessionReadProgress(1_000, false, true, false), '{}', false, state.said);
-  assert.deepEqual(say, { status: '', quiet: FIRST, announced: false, said: '{}|Reading sessions from Junos…' });
+  assert.deepEqual(say, { status: '', quiet: FIRST, announced: false, said: { key: '{}', text: FIRST } });
 });
 
 test('the read-progress line keeps its height and never wraps (no layout shift on refresh)', () => {
