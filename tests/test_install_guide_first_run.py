@@ -415,6 +415,13 @@ class StatusLineTests(unittest.TestCase):
         self.assertNotIn("Not yet run: upgrade", row)
         m3 = next(line for line in self.guide.splitlines() if line.startswith("| Linux where you cannot install"))
         self.assertIn("Has run (dev5 install, dev6 upgrade;", m3)
+        # The M3 section's own status line says the same as its table row: two runs, both recorded.
+        body = flat(section(self.guide, "M3: container image"))
+        self.assertNotIn("device once", body)
+        self.assertIn("run on a device twice, owner-verified", body)
+        for record in ("2026-12-07-srx4100-qa-sweep-m3", "2026-12-07-srx4100-dev6-upgrade-m3"):
+            with self.subTest(record=record):
+                self.assertIn(f"](evidence/{record}/README.md)", body)
 
     def test_file_copy_overwrite_follows_the_upgrade_records(self) -> None:
         upgrade = flat(section(self.guide, "Upgrade"))

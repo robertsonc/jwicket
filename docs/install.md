@@ -811,11 +811,14 @@ or device pull: use M1 for those. `upgrade.yml`, `uninstall.yml` and `status.yml
 
 ## M3: container image
 
-**Unverified on a device**: not certified (Q-INST-06), and run on a device once, owner-verified. CI's
+**Unverified on a device**: not certified (Q-INST-06), and run on a device twice, owner-verified. CI's
 container job builds the image. Built on
 a lab server from the attested `v0.1.0.dev5` wheel, it installed dev5 afresh on the lab SRX4100 from
 Docker Engine 29.0.4 on Linux ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
-2026-12-07). That run needed `-e USER=app`, which the image now sets itself.
+2026-12-07). That run needed `-e USER=app`, which the image now sets itself. Built the same way from
+the attested `v0.1.0.dev6` wheel, it then upgraded J-Wicket there from dev5 to dev6 with the container
+guide's `docker run`, unchanged and without `-e USER=app`
+([dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md), 2026-12-07).
 
 For a Linux workstation with Docker where you cannot install Python packages. The image wraps M1;
 [deploy/container/README.md](../deploy/container/README.md) is the full guide. From a checkout:
