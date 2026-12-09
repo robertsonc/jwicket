@@ -19,9 +19,9 @@
 // followed by the remaining fields. Copy line, the decoded panel and the tokenizer stay exact.
 //
 // Helpers that touch no DOM are exported for tests/js/logs.test.mjs: policySel, zoneOffset,
-// utcOffsetLabel, reportStart, bufferSince, hostOnly, quoteValue, termText, sessionIdOf, withEvent,
-// dedupeRead and countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared
-// with Sessions.
+// utcOffsetLabel, reportStart, bufferSince, hostOnly, quoteValue, termText, the link queries
+// (policyNameQuery, zonePairQuery, flowQuery, sessionTerms), sessionIdOf, withEvent, dedupeRead and
+// countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared with Sessions.
 
 import { csvCell, safeName } from '../format.js';
 import { Histogram, clock } from '../widgets/histogram.js';
@@ -244,6 +244,34 @@ export function quoteValue(v, keyed, wild = false) {
 /** "key:value" (or the bare value without a key), the value as quoteValue writes it. */
 export function termText(key, value, wild = false) {
   return key ? `${key}:${quoteValue(value, true, wild)}` : quoteValue(value, false, wild);
+}
+
+/** The Policies query of a flow's policy link: the policy name, as quoteValue writes it. */
+export function policyNameQuery(name) {
+  return `name:${quoteValue(name, true)}`;
+}
+
+/** The Policies query of "Policies for" a flow's zone pair. */
+export function zonePairQuery(from, to) {
+  return `from:${quoteValue(from, true)} to:${quoteValue(to, true)}`;
+}
+
+/** The Logs query of "Only this flow": the flow's source, destination and destination port. */
+export function flowQuery(fl) {
+  return [`src:${quoteValue(fl.src, true)}`, fl.dst ? `dst:${quoteValue(fl.dst, true)}` : null, fl.dport !== null ? `dport:${fl.dport}` : null].filter(Boolean).join(' ');
+}
+
+/** Sessions query for a flow: terms the device filters (src, sport, dst, dport, proto) plus the id. */
+export function sessionTerms(fl, sid) {
+  const proto = fl.protocol && !/\s/.test(fl.protocol) ? fl.protocol : fl.protocolId;
+  return [
+    fl.src ? `src:${quoteValue(fl.src, true)}` : null,
+    fl.sport !== null && fl.sport !== undefined ? `sport:${fl.sport}` : null,
+    fl.dst ? `dst:${quoteValue(fl.dst, true)}` : null,
+    fl.dport !== null && fl.dport !== undefined ? `dport:${fl.dport}` : null,
+    proto !== null && proto !== undefined ? `proto:${proto}` : null,
+    sid ? `id:${sid}` : null,
+  ].filter(Boolean).join(' ');
 }
 
 function escapeRe(s) {
@@ -3777,7 +3805,7 @@ class LogsView {
     const hp = (ip, port) => this.vis(ip ? `${ip.includes(':') ? `[${ip}]` : ip}${port !== null && port !== undefined ? `:${port}` : ''}` : '?');
     const zone = (z, key) => (z ? h('button', { class: 'zone lg-d-zone', type: 'button', title: `Filter ${key}:${this.lp.escapeControls(z)}`, on: { click: (e) => { const t = this.tokenTerm({ t: 'zone', v: z, k: key }); if (t) this.addTerm(t, e.altKey); } } }, this.vis(z)) : h('span', { class: 'faint' }, 'zone ?'));
     const policy = fl.policy
-      ? h('button', { class: 'policy-link', type: 'button', title: `Open policy ${this.lp.escapeControls(fl.policy)} in Policies`, on: { click: () => this.ctx.navigate('policies', { q: `name:${quoteValue(fl.policy, true)}`, sel: policySel(this.ctx.store.policyIndex(), fl.policy, fl.from, fl.to) }) } }, this.vis(fl.policy))
+      ? h('button', { class: 'policy-link', type: 'button', title: `Open policy ${this.lp.escapeControls(fl.policy)} in Policies`, on: { click: () => this.ctx.navigate('policies', { q: policyNameQuery(fl.policy), sel: policySel(this.ctx.store.policyIndex(), fl.policy, fl.from, fl.to) }) } }, this.vis(fl.policy))
       : h('span', { class: 'faint mono' }, 'no policy');
     // Deny lines keep the denied style and never get a close-reason badge.
     const verdict = row.fam === 'deny' ? h('span', { class: 'pill deny' }, 'denied') : row.fam === 'close' ? this.closePill(fl.reason) : h('span', { class: 'pill permit' }, 'permitted');
@@ -3875,7 +3903,7 @@ class LogsView {
     const filterBtn = row.sid
       ? h('button', { class: 'btn sm', type: 'button', on: { click: () => this.setQuery(`session:${row.sid}`) } }, icon('filter'), `Only session ${row.sid}`)
       : fl.src
-        ? h('button', { class: 'btn sm', type: 'button', on: { click: () => this.setQuery([`src:${quoteValue(fl.src, true)}`, fl.dst ? `dst:${quoteValue(fl.dst, true)}` : null, fl.dport !== null ? `dport:${fl.dport}` : null].filter(Boolean).join(' ')) } }, icon('filter'), 'Only this flow')
+        ? h('button', { class: 'btn sm', type: 'button', on: { click: () => this.setQuery(flowQuery(fl)) } }, icon('filter'), 'Only this flow')
         : null;
     return h(
       'section',
@@ -3886,19 +3914,6 @@ class LogsView {
       missing.length ? h('ul', { class: 'lg-d-missing' }, missing.map((m) => h('li', null, m))) : null,
       this.liveLinkEl,
     );
-  }
-
-  /** Sessions query for a flow: terms the device filters (src, sport, dst, dport, proto) plus the id. */
-  sessionTerms(fl, sid) {
-    const proto = fl.protocol && !/\s/.test(fl.protocol) ? fl.protocol : fl.protocolId;
-    return [
-      fl.src ? `src:${quoteValue(fl.src, true)}` : null,
-      fl.sport !== null && fl.sport !== undefined ? `sport:${fl.sport}` : null,
-      fl.dst ? `dst:${quoteValue(fl.dst, true)}` : null,
-      fl.dport !== null && fl.dport !== undefined ? `dport:${fl.dport}` : null,
-      proto !== null && proto !== undefined ? `proto:${proto}` : null,
-      sid ? `id:${sid}` : null,
-    ].filter(Boolean).join(' ');
   }
 
   /**
@@ -3918,7 +3933,7 @@ class LogsView {
     }
     el.hidden = false;
     const at = row.time !== null ? `${stampMs(row.time, hasMs(row.p)).slice(11)} ${this.zoneName || row.p.zoned ? this.zoneTag(row.p) : '(device clock)'}` : null;
-    const terms = this.sessionTerms(fl, null);
+    const terms = sessionTerms(fl, null);
     const go = (sel) => this.ctx.navigate('sessions', sel ? { q: terms, sel } : { q: terms });
     const btn = (label, sel) => h('button', { class: 'btn sm', type: 'button', title: `Sessions with ${terms}`, on: { click: () => go(sel) } }, icon('sessions'), label);
     if (row.fam === 'close') {
@@ -4014,7 +4029,7 @@ class LogsView {
       h(
         'div',
         { class: 'lg-d-acts' },
-        h('button', { class: 'btn sm', type: 'button', title: `The policies of zone pair ${pair}, in evaluation order`, on: { click: () => this.ctx.navigate('policies', { q: `from:${quoteValue(fl.from, true)} to:${quoteValue(fl.to, true)}` }) } }, icon('policies'), 'Policies for ', this.vis(pair)),
+        h('button', { class: 'btn sm', type: 'button', title: `The policies of zone pair ${pair}, in evaluation order`, on: { click: () => this.ctx.navigate('policies', { q: zonePairQuery(fl.from, fl.to) }) } }, icon('policies'), 'Policies for ', this.vis(pair)),
       ),
     );
     return h('section', { class: 'panel-section' }, h('h3', null, 'Test on the device'), body);

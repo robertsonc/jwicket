@@ -238,6 +238,59 @@ test('after an address key, an address with a literal "*" is quoted but still re
   assert.deepEqual(matches(L.termText(null, '10.0.0.*')), [false, true], 'as free text it is literal');
 });
 
+// ---- queries Logs builds for its links ----------------------------------------------------------------
+
+/** Which of `items` the query `text` matches, parsed and compiled in `view`'s grammar. */
+function matchesIn(view, text, items) {
+  const r = q.parse(text, { view });
+  assert.equal(r.error, null, `${text}: ${r.error && r.error.message}`);
+  const f = q.compile(r.ast, q.FIELDS[view], {});
+  return items.map((it) => f(it));
+}
+
+/** The terms of a parsed query, one per "key:value". */
+function termsOf(view, text) {
+  const r = q.parse(text, { view });
+  assert.equal(r.error, null, `${text}: ${r.error && r.error.message}`);
+  return r.ast.type === 'and' ? r.ast.items : [r.ast];
+}
+
+const POLICIES = [
+  { name: 'a*b', from: ['trust'], to: ['untrust'] },
+  { name: 'axxb', from: ['trust'], to: ['untrust'] },
+  { name: 'p1', from: ['z*1'], to: ['untrust'] },
+  { name: 'p2', from: ['zxx1'], to: ['untrust'] },
+];
+
+test('the Policies link of a flow quotes a policy name holding a literal "*", so Policies shows that policy only', () => {
+  assert.equal(L.policyNameQuery('allow-web'), 'name:allow-web');
+  assert.equal(L.policyNameQuery('a*b'), 'name:"a*b"');
+  assert.equal(L.policyNameQuery('web proxy'), 'name:"web proxy"');
+  assert.deepEqual(matchesIn('policies', L.policyNameQuery('a*b'), POLICIES), [true, false, false, false]);
+  assert.deepEqual(matchesIn('policies', 'name:a*b', POLICIES), [true, true, false, false], 'bare, it would be a wildcard');
+});
+
+test('"Policies for" a zone pair quotes a zone holding a literal "*" in the same way', () => {
+  assert.equal(L.zonePairQuery('trust', 'untrust'), 'from:trust to:untrust');
+  assert.equal(L.zonePairQuery('z*1', 'untrust'), 'from:"z*1" to:untrust');
+  assert.deepEqual(matchesIn('policies', L.zonePairQuery('trust', 'untrust'), POLICIES), [true, true, false, false]);
+  assert.deepEqual(matchesIn('policies', L.zonePairQuery('z*1', 'untrust'), POLICIES), [false, false, true, false]);
+});
+
+test('"Only this flow" and the Sessions link write each address as quoteValue does', () => {
+  assert.equal(L.flowQuery({ src: '10.0.0.1', dst: '10.0.0.2', dport: 443 }), 'src:10.0.0.1 dst:10.0.0.2 dport:443');
+  assert.equal(L.flowQuery({ src: '2001:db8::1', dst: null, dport: null }), 'src:2001:db8::1');
+  assert.equal(L.flowQuery({ src: 'a*b', dst: null, dport: null }), 'src:"a*b"');
+  const flow = { src: '10.0.0.1', sport: 40000, dst: '10.0.0.2', dport: 443, protocol: 'tcp', protocolId: 6 };
+  assert.equal(L.sessionTerms(flow, 77), 'src:10.0.0.1 sport:40000 dst:10.0.0.2 dport:443 proto:tcp id:77');
+  assert.equal(L.sessionTerms({ ...flow, protocol: 'ip in ip' }, null), 'src:10.0.0.1 sport:40000 dst:10.0.0.2 dport:443 proto:6');
+  assert.equal(L.sessionTerms({ src: 'a*b', dst: null }, null), 'src:"a*b"');
+  // Each reads back in the grammar of the view it opens, one keyed term per part.
+  assert.deepEqual(termsOf('logs', L.flowQuery(flow)).map((t) => t.key), ['src', 'dst', 'dport']);
+  assert.deepEqual(termsOf('sessions', L.sessionTerms(flow, 77)).map((t) => t.key), ['src', 'sport', 'dst', 'dport', 'proto', 'id']);
+  assert.equal(termsOf('sessions', L.sessionTerms({ src: 'a*b', dst: null }, null))[0].values[0].kind, 'quoted');
+});
+
 // ---- line fields --------------------------------------------------------------------------------------
 
 test('hostOnly drops the prefix length and the placeholders', () => {
