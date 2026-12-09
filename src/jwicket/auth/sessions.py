@@ -370,9 +370,12 @@ class SessionStore:
         peer than the session signed in from (``client``), None, and the session stays live, unless
         ``user_key`` is the session's own per-person key: the same Junos user, whose address changed,
         signing in again in that browser. That ends the earlier session from any peer. It takes that
-        account's password, which gives everything the session gives; at the default per-person
-        limit, two sign-ins by that account would end the session anyway. Sessions without a
-        per-person key (the lab token's) never match."""
+        account's password, which gives everything the session gives. While a slot is free, two
+        sign-ins by that account would end the session anyway at the default per-person limit; when
+        every slot is taken and the account holds fewer sessions than that limit, both are refused
+        (``SessionLimit``) and the session survives, so only this path, with the cookie and the
+        password, ends it and frees its slot for the new sign-in. Sessions without a per-person key
+        (the lab token's) never match."""
         self._presenting(client)  # a wrong client is an error whether or not the token matches
         if not token:
             return None

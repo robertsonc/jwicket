@@ -457,10 +457,13 @@ address changes mid-session (a VPN reconnect, a move to another network, a new a
 as `session_refused`, as a replay would be. That sign-in, in the same browser and as the same Junos
 user, ends the earlier session, so it does not linger and push the account's other session out at
 the per-person limit. Ending it that way takes the account's password, which already gives
-everything the session gives, and at the default per-person limit two sign-ins by that account would
-end it anyway. Otherwise (another account, another browser, or the lab token, whose sessions are not
-per person) the earlier session keeps its slot and its device session until its idle limit, or until
-the per-person limit replaces it.
+everything the session gives. While a session slot is free, two sign-ins by that account would end
+it anyway at the default per-person limit. When every slot is taken and the account holds fewer
+sessions than that limit, both are refused with 503 and the session survives; only this path, with
+the cookie and the password, ends it and gives its slot to the new sign-in. Otherwise (another
+account, another browser, or the lab token, whose sessions are not per person) the earlier session
+keeps its slot and its device session until its idle limit, or until the per-person limit replaces
+it.
 
 ### 3.5 How failures reach the screen
 
