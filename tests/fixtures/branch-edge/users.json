@@ -1,1 +1,1 @@
-{"users": ["admin", "auditor"]}
+{"users": ["admin", "auditor", "sessions-denied", "sessions-failed"]}

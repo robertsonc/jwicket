@@ -926,8 +926,9 @@ output styles, clusters and multi-SPU platforms are not recorded. Q-REL-01.
   a scalar. J-Wicket does not send `node primary` or `node local`, so cluster lists transfer both
   copies. The development server's `cluster-lsys` fixture serves a synthetic two-node table in that
   shape: each session on both nodes under the same id, the node1 copy with zero counters and no role
-  field. Whether a real XML reply keeps the same id on both nodes is **unknown** (the CLI sample
-  shows it for CLI text only).
+  field, except one profile whose copies carry `session-state` `Active` and `Backup` (J-Wicket's
+  inferred reading of that element), so both of the browser's paths show. Whether a real XML reply
+  keeps the same id on both nodes is **unknown** (the CLI sample shows it for CLI text only).
 - `parse_summary` sums each count over the SPUs of one node and takes the largest node's `active`,
   `max` and `matching` (each node holds a copy of every session), and lists the nodes in `nodes`.
   `failed` is not summed across nodes: on more than one node the top-level `failed` is `null` and
@@ -1096,7 +1097,10 @@ puts RT_FLOW there: **unknown** (Q-LOG-01). The operator-facing `where` text for
   until 2026-11-25 they used `TCP RST`, which is not in the table
   (`LiveModelTests.test_every_fixture_close_reason_is_documented`,
   `.test_devserver_sample_holds_only_documented_close_reasons`). Which reason a fixture session gets
-  is the fixture's choice, not device behaviour.
+  is the fixture's choice, not device behaviour. One reason outside the table, `SYNTHETIC
+  undocumented reason`, is kept apart in a profile's `close_undocumented` (`branch`, `branch-edge`)
+  so that the browser's verbatim path shows; `test_fixture_cases.py` checks that it is not one of the
+  28.
 - The browser ([`logparse.closeReason`](../../src/jwicket/static/js/logparse.js)) matches the 28
   strings case-insensitively and groups them, separated here by semicolons as above: normal (TCP
   FIN; response received), reset (TCP CLIENT RST; TCP SERVER RST), timeout (idle Timeout; aged out;
