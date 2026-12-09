@@ -90,9 +90,13 @@ export const view = {
 /**
  * The read-progress line for a read in flight: { text, elapsed, announce }, or null for nothing.
  * Client elapsed time only: the session endpoint does not stream progress.
- *   hasResults       the last read listed sessions (status ok)
- *   previousFilters  the last read was for other device filters than this one
- *   hasPayload       any read answered yet (a refused or count-unknown answer included)
+ *   hasResults       the answer held lists sessions (status ok)
+ *   previousFilters  the answer held is for other device filters than this read
+ *   hasPayload       an answer is held as the payload, a list or not: ok, refused over the listing
+ *                    cap, denied, unsupported, filter-rejected, or count unknown with no count. A
+ *                    failed read and a count that could not be read (count unknown, summary-failed)
+ *                    leave the payload as it was: after only such answers, a retry still says it
+ *                    is the first read.
  * `announce` marks the reads a screen reader is told about (readProgressAnnouncement): the first
  * read, and a read for new device filters, once it has taken a second. A quick read needs no
  * announcement, and by then the status region has been in the page before its text arrives.
@@ -106,7 +110,7 @@ export function sessionReadProgress(elapsedMs, hasResults, previousFilters, hasP
   }
   // A routine refresh: no line for a quick one, and never announced.
   if (seconds === 0) return null;
-  // The last answer was not a list (refused over the listing cap, count unknown): it is not the first read.
+  // The answer held is not a list (refused over the listing cap, denied, no count): not the first read.
   const text = hasResults ? 'Refreshing… showing the last successful read.' : 'Refreshing…';
   return { text, elapsed, announce: false };
 }

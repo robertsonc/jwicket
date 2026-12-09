@@ -24,7 +24,7 @@ test('session refresh suppresses quick flashes and identifies results for previo
 });
 
 test('a refresh after an answer that was not a list does not say it is the first read', () => {
-  // Refused over the listing cap, or count unknown: a payload exists, but not status ok.
+  // Refused over the listing cap, or count unknown with no count: a payload is held, but not a list.
   assert.equal(sessionReadProgress(999, false, false, true), null);
   assert.deepEqual(sessionReadProgress(30_200, false, false, true), { text: 'Refreshing…', elapsed: '30s elapsed', announce: false });
   assert.deepEqual(sessionReadProgress(0, false, true, true), { text: PREVIOUS, elapsed: '', announce: false });
