@@ -122,7 +122,8 @@ class SyntheticWalkTests(unittest.TestCase):
         self.assertEqual(fake.looked, ["/", "/jw-a", "/jw-b", "/jw-c"])
 
     def test_a_link_another_account_owns_is_refused(self) -> None:
-        for owner in (ME, OTHER):
+        # Only root's links are followed, so this account's link is refused too, unless it is root.
+        for owner in sorted({ME, OTHER} - {ROOT}):
             tree: Dict[str, Entry] = {"/": directory(), "/jw-etc": Link("/jw-real", uid=owner), "/jw-real": directory()}
             with self.subTest(owner=owner):
                 message = self.refused(tree, "/jw-etc/jwicket.ini")
