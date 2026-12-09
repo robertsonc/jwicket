@@ -231,13 +231,12 @@ const SAFE_FREE = /^[A-Za-z0-9._\-/*@]+$/;
  * Query text for a value: bare when the grammar reads it back unchanged, quoted otherwise. A bare word
  * holding "*" is a wildcard, so a value with a literal "*" is quoted and matches only itself. `wild`
  * keeps such a word bare: for values whose "*"s J-Wicket put there as wildcards (tokenTerm, for hidden
- * characters). A leading "-" or "!" would negate the term, a leading "/" can open a /regex/, and after
- * "key:" a leading ":" makes the whole term free text (an IPv6 address such as ::1): all are quoted.
+ * characters).
  */
 export function quoteValue(v, keyed, wild = false) {
   const s = String(v);
   const ok = keyed ? SAFE_VALUE : SAFE_FREE;
-  if (s && ok.test(s) && (wild || !s.includes('*')) && !/^[-!/:]/.test(s) && !/^(and|or|not)$/i.test(s)) return s;
+  if (s && ok.test(s) && (wild || !s.includes('*')) && !/^[-!]/.test(s) && !/^(and|or|not)$/i.test(s)) return s;
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
