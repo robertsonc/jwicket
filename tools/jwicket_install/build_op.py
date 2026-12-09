@@ -64,7 +64,8 @@ _LAZY_TOP_LEVEL: Tuple[str, ...] = ()
 # The standard-library modules an embedded module may import at module level, each of which Python 3.7 (the
 # box's) has: a newer one (graphlib, zoneinfo, tomllib) fails the build here rather than the run on a device.
 # Newer submodules of older packages are refused by name. On 3.10 and later the list is also checked
-# against sys.stdlib_module_names (a test).
+# against sys.stdlib_module_names (a test). subprocess is not on it: no embedded module starts a process
+# (the op script reads veriexec with sysctlbyname, op_template.read_veriexec_sysctl).
 STDLIB_37: FrozenSet[str] = frozenset(
     {
         "__future__",
@@ -103,7 +104,6 @@ STDLIB_37: FrozenSet[str] = frozenset(
         "stat",
         "string",
         "struct",
-        "subprocess",
         "sys",
         "tempfile",
         "textwrap",
