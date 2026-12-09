@@ -75,9 +75,18 @@ test('zoneOffset follows a DST change, both ways, to the second', () => {
   assert.equal(L.zoneOffset(Date.UTC(2026, 2, 29, 1, 0, 0), 'Europe/Paris'), 2 * HOUR);
   assert.equal(L.zoneOffset(Date.UTC(2026, 9, 25, 0, 59, 59), 'Europe/Paris'), 2 * HOUR);
   assert.equal(L.zoneOffset(Date.UTC(2026, 9, 25, 1, 0, 0), 'Europe/Paris'), 1 * HOUR);
-  // The cache is per quarter hour: asking for the later instant first does not change the earlier one.
-  assert.equal(L.zoneOffset(Date.UTC(2026, 9, 25, 1, 14, 59), 'Europe/Paris'), 1 * HOUR);
-  assert.equal(L.zoneOffset(Date.UTC(2026, 9, 25, 0, 45, 0), 'Europe/Paris'), 2 * HOUR);
+});
+
+test('zoneOffset caches per zone and quarter hour: asking for the later instant first does not change the earlier one', () => {
+  // America/New_York, 2026: summer time ends on 1 November at 06:00 UTC. No other test in this file asks
+  // for this zone, so the first two calls each fill a quarter-hour entry, the later instant first.
+  assert.equal(L.zoneOffset(Date.UTC(2026, 10, 1, 6, 30, 0), 'America/New_York'), -5 * HOUR);
+  assert.equal(L.zoneOffset(Date.UTC(2026, 10, 1, 5, 30, 0), 'America/New_York'), -4 * HOUR);
+  // Other instants in the same two quarter hours are answered from those entries.
+  assert.equal(L.zoneOffset(Date.UTC(2026, 10, 1, 6, 44, 59), 'America/New_York'), -5 * HOUR);
+  assert.equal(L.zoneOffset(Date.UTC(2026, 10, 1, 5, 44, 59), 'America/New_York'), -4 * HOUR);
+  // The entry is per zone: the one filled for New York does not answer for Paris.
+  assert.equal(L.zoneOffset(Date.UTC(2026, 10, 1, 5, 30, 0), 'Europe/Paris'), 1 * HOUR);
 });
 
 test('zoneOffset in half-hour and quarter-hour zones', () => {
