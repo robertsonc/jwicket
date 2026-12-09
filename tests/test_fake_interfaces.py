@@ -7,10 +7,12 @@ adapters. A fake that drifted from its interface would let a test pass on calls 
 does not take.
 
 Two checks hold them together. mypy, in CI's lint job, checks the fakes structurally: pyproject.toml
-puts the fake modules in its run, and their harnesses pass each fake where its interface is expected.
-These tests run wherever the unit tests do, Python 3.7 included, where the interfaces are plain
-classes (transport.py): every method an interface declares exists on each fake and on the production
-class, with the same parameter names, kinds and defaults. Parameter types are left to mypy.
+puts the fake modules in its run, and their harnesses pass each fake where its interface is expected
+(the op script's harness types its clock as ``transport.Clock`` before passing it on). These tests run
+wherever the unit tests do, Python 3.7 included, where the interfaces are plain classes
+(transport.py): every method an interface declares exists on each fake and on the production class,
+with the same parameter names and kinds, and the same default value where a parameter has one.
+Parameter types are left to mypy.
 """
 
 from __future__ import annotations
@@ -46,10 +48,24 @@ def declared_methods(interface: type) -> List[str]:
     )
 
 
-def shape(function: Any) -> List[Tuple[str, Any, bool]]:
-    """``(name, kind, has a default)`` for each parameter: what a call relies on, without the types."""
+def shape(function: Any) -> List[Tuple[str, Any, Any]]:
+    """``(name, kind, default)`` for each parameter, the default being ``inspect.Parameter.empty`` when
+    there is none: what a call relies on, without the types."""
     parameters = inspect.signature(function).parameters.values()
-    return [(p.name, p.kind, p.default is not inspect.Parameter.empty) for p in parameters]
+    return [(p.name, p.kind, p.default) for p in parameters]
+
+
+def mismatches(interface: type, cls: type) -> List[Tuple[str, str]]:
+    """``(method, problem)`` for each method ``interface`` declares that ``cls`` lacks or takes differently."""
+    found: List[Tuple[str, str]] = []
+    for method in declared_methods(interface):
+        expected = shape(vars(interface)[method])
+        implementation = getattr(cls, method, None)
+        if not inspect.isfunction(implementation):
+            found.append((method, f"{cls.__qualname__} has no method {method}"))
+        elif shape(implementation) != expected:
+            found.append((method, f"{cls.__qualname__}.{method} takes {shape(implementation)}, not {expected}"))
+    return found
 
 
 class FakeInterfaceTests(unittest.TestCase):
@@ -60,21 +76,31 @@ class FakeInterfaceTests(unittest.TestCase):
 
     def test_each_fake_and_the_production_class_take_the_interfaces_calls(self) -> None:
         for interface, classes in IMPLEMENTATIONS:
-            for method in declared_methods(interface):
-                expected = shape(vars(interface)[method])
-                for cls in classes:
-                    where = f"{cls.__module__}.{cls.__qualname__}"
-                    with self.subTest(interface=interface.__name__, cls=where, method=method):
-                        found = getattr(cls, method, None)
-                        self.assertTrue(inspect.isfunction(found), f"{cls.__qualname__} has no method {method}")
-                        self.assertEqual(shape(found), expected)
+            for cls in classes:
+                where = f"{cls.__module__}.{cls.__qualname__}"
+                with self.subTest(interface=interface.__name__, cls=where):
+                    self.assertEqual(mismatches(interface, cls), [])
 
     def test_a_drifted_fake_is_caught(self) -> None:
+        # The check above, run against an Ssh fake that drifted three ways: put lost its mode parameter,
+        # get gained a default, and veriexec is gone. close still matches, so it is not reported.
         class DriftedSsh:
             def put(self, data: bytes, path: str) -> None: ...
 
-        self.assertNotEqual(shape(DriftedSsh.put), shape(transport.Ssh.put))
-        self.assertIsNone(getattr(DriftedSsh, "veriexec", None))
+            def get(self, path: str, local_path: str = "") -> None: ...
+
+            def close(self) -> None: ...
+
+        found = mismatches(transport.Ssh, DriftedSsh)
+        self.assertEqual([method for method, _ in found], ["get", "put", "veriexec"])
+        self.assertIn("DriftedSsh has no method veriexec", dict(found)["veriexec"])
+
+    def test_a_different_default_value_is_caught(self) -> None:
+        def interface_call(self: Any, seconds: float = 1.0) -> None: ...
+
+        def drifted_call(self: Any, seconds: float = 2.0) -> None: ...
+
+        self.assertNotEqual(shape(drifted_call), shape(interface_call))
 
     def test_mypy_checks_the_fake_modules(self) -> None:
         # Without this, the structural check mypy makes would end silently if a module left its run.

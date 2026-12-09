@@ -989,11 +989,13 @@ class Harness:
             overrides=self.overrides,
         )
         self.files = FakeLocalFiles(self.box)
+        # Typed before it goes into the Any-valued kwargs, so that mypy checks FakeClock against Clock.
+        clock: transport.Clock = self.box.clock
         kwargs: Dict[str, Any] = {
             "jcs_module": self.jcs,
             "pyez": (lambda: FakeDevice(self.box), FakeConfig, FakeErrors),
             "account": op_template.Account(UID, USER, HOME),
-            "clock": self.box.clock,
+            "clock": clock,
             "out": self.out,
             "files": self.files,
             "sysctl": lambda: self.sysctl,
