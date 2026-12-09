@@ -2407,10 +2407,17 @@ function signInUnavailableText(data) {
     }
     return `${text} Ask a colleague to sign out, or try again later.`;
   }
-  // The 503 tells a client without a session only that the management service did not answer, not
-  // whether it refused or timed out, so the advice names a common cause without claiming it.
   const base = String(d.error || 'Sign-in is not available right now.').trim();
-  return `${base} If this persists, an administrator can check that NETCONF is enabled: show configuration system services netconf.`;
+  if (d.reason === 'unavailable') {
+    // The management service did not answer. The 503 does not tell a client without a session whether
+    // it refused or timed out, so the advice names a common cause without claiming it.
+    return `${base} If this persists, an administrator can check that NETCONF is enabled: show configuration system services netconf.`;
+  }
+  // A 503 without a reason is a sign-in that failed on the device in another way (kind `failed` or
+  // `session-lost`, for example ConnectNotMasterError): the management service answered, so the
+  // NETCONF advice would name the wrong cause. Claim no cause and no timing; the server logs the
+  // device's own text at INFO ("sign-in from ... refused").
+  return `${base} If this persists, an administrator can find the reason in the J-Wicket diagnostic log.`;
 }
 
 let signingOut = false;

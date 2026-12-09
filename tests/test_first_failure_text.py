@@ -27,7 +27,7 @@ from jwicket import resources
 from jwicket.auth.backends import ROOT_REFUSED, NetconfBackend, validate_username
 from jwicket.auth.throttle import LoginThrottle
 from jwicket.devserver import FixtureBackend
-from jwicket.junos.errors import LoginRejected, LoginUnavailable
+from jwicket.junos.errors import LoginRejected, LoginUnavailable, SessionLost, classify
 from jwicket.logs import AuditTrail
 from jwicket.resources import STATIC_DIR
 from jwicket.web.http import CSP
@@ -125,6 +125,23 @@ class RootSignInHttpTests(LiveCase):
         self.assertEqual(body["reason"], "unavailable")
         self.assertNotIn("retry-after", reply.headers)
 
+    def test_other_device_failures_at_sign_in_are_503_without_a_reason(self) -> None:
+        # The browser gives its NETCONF advice only for reason "unavailable"; these got an answer from
+        # the management service, so they carry no reason and get the neutral line.
+        for err in (
+            classify(type("ConnectNotMasterError", (Exception,), {})("not master")),
+            classify(type("ProbeError", (Exception,), {})("probe")),
+            SessionLost("closed after connect"),
+        ):
+            def factory(_user: str, err: Exception = err) -> Any:
+                raise err
+
+            with self.subTest(kind=getattr(err, "kind", "")):
+                self.app.backend = StaticBackend(factory)
+                reply = self.srv.post_json("/api/login", {"username": "alice", "password": "x"})
+                self.assertEqual(reply.status, 503)
+                self.assertEqual(set(reply.json()), {"error"})
+
 
 class HostRefusedTextTests(LiveCase):
     server_options: ClassVar[Dict[str, Any]] = {"allowed_hosts": ("fw.example.test:8443", "192.0.2.10:9443")}
@@ -156,6 +173,21 @@ class FirstFailureStaticTests(unittest.TestCase):
         advice = "If this persists, an administrator can check that NETCONF is enabled: "
         self.assertIn(advice + "show configuration system services netconf.", main)
         self.assertNotIn("try again in a minute", main)
+
+    def test_netconf_advice_only_for_a_503_with_reason_unavailable(self) -> None:
+        # login() answers 503 for every device failure but a rejected sign-in. Only LoginUnavailable
+        # (the management service did not answer) carries reason "unavailable"; a `failed` or
+        # `session-lost` sign-in (ConnectNotMasterError, say) got an answer, so NETCONF is not the cause.
+        main = strip_js_comments(static_text("js/main.js"))
+        start = main.index("function signInUnavailableText(")
+        body = main[start : main.index("\n}\n", start)]
+        gate = "if (d.reason === 'unavailable') {"
+        self.assertEqual(body.count("NETCONF"), 1)
+        branch = body[body.index(gate) : body.index("\n  }\n", body.index(gate))]
+        self.assertIn("check that NETCONF is enabled", branch)
+        rest = body[body.index("\n  }\n", body.index(gate)) :]
+        self.assertIn("an administrator can find the reason in the J-Wicket diagnostic log.", rest)
+        self.assertNotIn("try again", rest)
 
     def test_no_tunnel_access_advice_in_api_or_dom(self) -> None:
         for name in ("js/api.js", "js/dom.js"):
