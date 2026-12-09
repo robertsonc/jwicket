@@ -47,16 +47,23 @@ What it writes, in the new directory given with ``--out`` (created 0700, files 0
 overwritten): one file per reply, named as in tests/fixtures/install/README.md, holding the whole
 ``<rpc-reply>`` as ncclient received it, after redaction; and ``SOURCE.md``, one row per request (file,
 request, arguments, account class, Junos release, date) and the exact request XML. Redaction masks the
-text of every element named in ``state.SECRET_LEAVES`` (the parser's own list), crypt-style hashes
-(``$9$``, ``$6$`` and the like) and the user part of URLs, then parses the result and refuses to
-write a reply in which any of them is left. Identifiers (host name, serial numbers, addresses, account
-names) are kept as the device sent them: review the files before committing any.
+text of every element named in ``state.SECRET_LEAVES`` (the parser's own list); in configuration text
+(the rollback deltas' ``<configuration-output>``, a command's ``<output>``), the value of every statement
+named there and every value on a line Junos marks ``## SECRET-DATA``; Junos ``$8$`` and ``$9$`` secrets
+and crypt-style hashes (``$6$`` and the like); and the user part of URLs. It then parses the result and
+refuses to write a reply in which any of them is left. Identifiers (host name, serial numbers,
+addresses, account names) are kept as the device sent them: review the files before committing any.
+
+The rollback deltas are the one reply no select-only filter bounds: they hold whatever history entry n
+changed. ``--rollback-sequence`` has no default, so the operator chooses an entry whose change they know,
+and the owner reads both deltas line by line, for secrets in a form the tool does not know as well as
+for identifiers, before a set is committed.
 
 Run it (the installer's virtual environment has PyEZ; ``make install-tool`` makes it)::
 
     ~/.local/share/jwicket-install/bin/python tools/lab/record_install_replies.py \\
         --host <lab device> --user <account> --account-class super-user \\
-        --host-key SHA256:<fingerprint> --out <new directory>
+        --host-key SHA256:<fingerprint> --rollback-sequence <n> --out <new directory>
 
 Exit 0 when every request was answered and written (an error reply is an answer, and is recorded);
 1 when the host key did not match, NETCONF did not open, or a reply was not recorded or not written; 2
@@ -260,10 +267,83 @@ SECRET_ELEMENT_RE = re.compile(
     r"(?P<attrs>(?:\s[^<>]*)?)(?<!/)>(?P<body>.*?)</(?P=tag)\s*>",
     re.DOTALL,
 )
-# Junos $9$ secrets and crypt-style hashes ($1$, $5$, $6$, bcrypt, yescrypt, sha1).
-HASH_RE = re.compile(r"\$(?:1|5|6|7|9|y|2[abxy]?|sha1|md5)\$[^\s<\"']*")
+# Junos $8$ (master-password) and $9$ secrets and crypt-style hashes ($1$, $5$, $6$, bcrypt, yescrypt, sha1).
+HASH_RE = re.compile(r"\$(?:1|5|6|7|8|9|y|2[abxy]?|sha1|md5)\$[^\s<\"']*")
 # The user (and password) part of a URL: scheme://user:password@host.
 USERINFO_RE = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)([^/@\s<>\"']+)@")
+
+# Elements whose content is configuration or CLI text, not XML: the rollback deltas (<configuration-output>
+# inside <rollback-information>, which workstation.Executor._delta reads with transport.output_text) and a
+# command's <output>. A secret there is a statement in the text, which SECRET_ELEMENT_RE never sees.
+TEXT_TAGS = ("rollback-information", "configuration-output", "output")
+TEXT_ELEMENT_RE = re.compile(
+    r"<(?P<tag>(?:[A-Za-z_][\w.-]*:)?(?:" + "|".join(TEXT_TAGS) + r"))"
+    r"(?P<attrs>(?:\s[^<>]*)?)(?<!/)>(?P<body>.*?)</(?P=tag)\s*>",
+    re.DOTALL,
+)
+# A value in configuration text: a quoted string (its quotes raw or entity-encoded) or one word. In the
+# reply as received a word stops at markup and takes a whole entity (the ';' of '&amp;' does not end it);
+# in parsed text there is neither.
+_QUOTED = r'"[^"\n]*"|&quot;(?:(?!&quot;)[^\n])*?&quot;'
+_RAW_VALUE = _QUOTED + r'|(?:[^\s;{}\[\]<"&]|&(?:#[0-9]+|#x[0-9A-Fa-f]+|[A-Za-z]+);)+'
+_PARSED_VALUE = _QUOTED + r'|[^\s;{}\[\]"]+'
+_MASKED_VALUES = (REDACTED, f'"{REDACTED}"', f"&quot;{REDACTED}&quot;")
+
+
+class _TextRules:
+    """Masking for configuration text, in Junos's own text form (``show | compare``):
+
+    * on a line Junos marks ``## SECRET-DATA``, every quoted string and the value before the ``;``;
+    * after a statement named in ``state.SECRET_LEAVES`` (``community``, ``secret``, ``authentication-key``
+      and the rest), its value, on any line and in an ``[edit ...]`` header. An SNMP community name is a
+      secret in clear text with no marker (inferred from Junos's configuration form; Q-INST-01). This errs
+      toward masking: a BGP ``community`` name, or the key id after ``authentication-key``, is masked too.
+    """
+
+    def __init__(self, value: str) -> None:
+        self.statement = re.compile(
+            r"(?<![\w-])(?:" + _SECRET_NAMES + r")[ \t]+(?:(?:ascii-text|hexadecimal)[ \t]+)?"
+            r"(?P<value>" + value + r")"
+        )
+        self.quoted = re.compile(r"(?P<value>" + _QUOTED + r")")
+        self.last = re.compile(r"(?P<value>" + value + r")[ \t]*;[ \t]*\Z")
+        self.secret_data = re.compile(r"^(?P<line>[^\n]*?)(?P<mark>[ \t]*##[ \t]*SECRET-DATA[ \t\r]*)$", re.MULTILINE)
+
+    def mask(self, text: str) -> Tuple[str, int, int]:
+        """(the text, the number of values masked, the ``## SECRET-DATA`` lines with no value to mask)."""
+        masked = 0
+        bare = 0
+
+        def value(match: re.Match[str]) -> str:
+            nonlocal masked
+            found = match.group("value")
+            if found in _MASKED_VALUES:
+                return match.group(0)
+            masked += 1
+            if found.startswith("&quot;"):
+                replacement = f"&quot;{REDACTED}&quot;"
+            elif found.startswith('"'):
+                replacement = f'"{REDACTED}"'
+            else:
+                replacement = REDACTED
+            start = match.start("value") - match.start()
+            return match.group(0)[:start] + replacement + match.group(0)[start + len(found) :]
+
+        def secret_line(match: re.Match[str]) -> str:
+            nonlocal bare
+            line, quoted = self.quoted.subn(value, match.group("line"))
+            line, last = self.last.subn(value, line)
+            if not quoted and not last:
+                bare += 1
+            return line + match.group("mark")
+
+        text = self.secret_data.sub(secret_line, text)
+        text = self.statement.sub(value, text)
+        return text, masked, bare
+
+
+_RAW_TEXT_RULES = _TextRules(_RAW_VALUE)
+_PARSED_TEXT_RULES = _TextRules(_PARSED_VALUE)
 
 
 @dataclass(frozen=True)
@@ -272,10 +352,11 @@ class Redaction:
     elements: int = 0
     hashes: int = 0
     userinfo: int = 0
+    statements: int = 0
 
     @property
     def total(self) -> int:
-        return self.elements + self.hashes + self.userinfo
+        return self.elements + self.hashes + self.userinfo + self.statements
 
 
 def _local(tag: object) -> str:
@@ -288,9 +369,10 @@ def _userinfo_left(value: str) -> bool:
 
 def redact(raw: str) -> Redaction:
     """Mask secret material in one reply, keeping every other byte; raise RedactionError when the result
-    does not parse (4 MB cap, no DTD: state.parse_xml) or still holds a secret leaf's text, a hash or URL
-    user information anywhere a parser would see it."""
+    does not parse (4 MB cap, no DTD: state.parse_xml) or still holds a secret leaf's text, a secret
+    statement's value in configuration text, a hash or URL user information anywhere a parser would see it."""
     elements = 0
+    statements = 0
 
     def mask(match: re.Match[str]) -> str:
         nonlocal elements
@@ -299,7 +381,15 @@ def redact(raw: str) -> Redaction:
         elements += 1
         return f"<{match.group('tag')}{match.group('attrs')}>{REDACTED}</{match.group('tag')}>"
 
+    def mask_text(match: re.Match[str]) -> str:
+        nonlocal statements
+        body, masked, _ = _RAW_TEXT_RULES.mask(match.group("body"))
+        statements += masked
+        whole, start, end = match.group(0), match.start("body") - match.start(), match.end("body") - match.start()
+        return whole[:start] + body + whole[end:]
+
     text = SECRET_ELEMENT_RE.sub(mask, raw)
+    text = TEXT_ELEMENT_RE.sub(mask_text, text)
     text, hashes = HASH_RE.subn(REDACTED, text)
     text, userinfo = USERINFO_RE.subn(rf"\g<1>{REDACTED}@", text)
     try:
@@ -310,10 +400,14 @@ def redact(raw: str) -> Redaction:
         name = _local(node.tag)
         if name in state.SECRET_LEAVES and (len(node) or (node.text or "").strip() not in ("", REDACTED)):
             raise RedactionError(f"a {name} element is left unmasked")
+        if name in TEXT_TAGS:
+            _, left, bare = _PARSED_TEXT_RULES.mask("".join(node.itertext()))
+            if left or bare:
+                raise RedactionError(f"a secret in the configuration text of a {name} element is left unmasked")
         for value in (node.text, node.tail, *node.attrib.values()):
             if value and (HASH_RE.search(value) or _userinfo_left(value)):
                 raise RedactionError("a hash or URL user information is left unmasked")
-    return Redaction(text, elements, hashes, userinfo)
+    return Redaction(text, elements, hashes, userinfo, statements)
 
 
 # --- sending ------------------------------------------------------------------------------------------
@@ -574,10 +668,15 @@ def source_text(rows: Sequence[Row], account_class: str, release: Optional[str],
         "",
         "Redaction: the text of "
         f"{sum(r.elements for r in redactions)} element(s) named in `jwicket_install.state.SECRET_LEAVES`, "
-        f"{sum(r.hashes for r in redactions)} hash(es) (Junos type 9 secrets and crypt-style hashes) and "
-        f"{sum(r.userinfo for r in redactions)} URL user part(s) were replaced with `{REDACTED}`. Identifiers "
-        "(host name, serial numbers, addresses, account names) are as the device sent them: review them before "
-        "committing these files.",
+        f"{sum(r.statements for r in redactions)} value(s) in configuration text (of a statement named there, "
+        "such as an SNMP community name, or on a line Junos marks `## SECRET-DATA`), "
+        f"{sum(r.hashes for r in redactions)} hash(es) (Junos type 8 and 9 secrets and crypt-style hashes) and "
+        f"{sum(r.userinfo for r in redactions)} URL user part(s) were replaced with `{REDACTED}`. The masking in "
+        "configuration text errs toward masking (a BGP community name is masked too). The two rollback deltas "
+        "are not bounded by a select-only filter: they hold whatever the history entry changed, so read them line "
+        "by line for secrets in a form the tool does not know before committing them. Identifiers (host name, "
+        "serial numbers, addresses, account names) are as the device sent them: review them before committing "
+        "these files.",
         "",
         "## Requests as sent",
         "",
@@ -682,7 +781,11 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--role", default=None, help="with --env-file: <ROLE> of JWICKET_<ROLE>_USERNAME, e.g. root")
     ap.add_argument("--account-class", required=True, help="the account's login class, recorded in SOURCE.md")
     ap.add_argument(
-        "--rollback-sequence", type=int, default=0, help=f"the history entry n whose delta is read (0..{MAX_SEQUENCE})"
+        "--rollback-sequence",
+        type=int,
+        required=True,
+        help=f"the history entry n whose delta is read both ways (0..{MAX_SEQUENCE}); no filter bounds a delta, "
+        "so choose an entry whose change you know",
     )
     ap.add_argument("--out", type=Path, required=True, help="a new directory for the replies and SOURCE.md")
     return ap

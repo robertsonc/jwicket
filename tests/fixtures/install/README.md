@@ -35,11 +35,16 @@ filter, or a write. A set holds:
 
 - one file per reply, named as in the table below (`rollback-<a>-compare-<b>.xml` for the two rollback
   reads, `jet-application-status.xml` and `jet-status-command.xml` for the status), each the whole
-  `<rpc-reply>` with secret material replaced by `REDACTED`;
+  `<rpc-reply>` with the secret forms the tool knows replaced by `REDACTED`: the text of elements named
+  in `state.SECRET_LEAVES`; in configuration text, the value of a statement named there (an SNMP
+  community name, for example) and every value on a line Junos marks `## SECRET-DATA`; Junos `$8$` and
+  `$9$` secrets and crypt-style hashes; and the user part of URLs;
 - `SOURCE.md`, which the tool writes: one row per request (file, request, arguments, account class,
   Junos release, date) and the exact request XML.
 
 The tool keeps identifiers (host name, serial numbers, addresses, account names) as the device sent them.
+The two rollback deltas are the one reply no select-only filter bounds: they hold whatever the chosen
+history entry changed, so the owner reads them line by line for secrets in a form the tool does not know.
 The owner reviews a set, and redacts what should not be published, before it is committed here. Running
 the tool against the lab device is a device read the owner approves first; until a set is committed,
 every reply in this directory is synthetic.

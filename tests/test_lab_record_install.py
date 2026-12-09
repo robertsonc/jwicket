@@ -45,6 +45,29 @@ KEY_B = ("ssh-ed25519", b"\x00\x00\x00\x0bssh-ed25519\x00\x00\x00\x20" + bytes(r
 PASSWORD = "fixture-only-password"
 GENERIC = '<rpc-reply xmlns:junos="http://xml.juniper.net/junos/24.4R2/junos"><output>synthetic</output></rpc-reply>'
 SECRETS = ("FIXTURE-PLACEHOLDER-NOT-A-SECRET", "FIXTURE-PLACEHOLDER-HASH", "fixture-pass", "fixture-user", "$9$", "$6$")
+# A synthetic rollback delta in Junos's text form (shape inferred: Q-INST-01): an SNMP community name, which
+# Junos keeps in clear text and does not mark, a $8$ and a $9$ value and a bare value on lines Junos marks
+# ## SECRET-DATA, and a line naming "password" that is not a secret.
+DELTA = (
+    '<rpc-reply xmlns:junos="http://xml.juniper.net/junos/24.4R2/junos"><rollback-information>'
+    "<configuration-information><configuration-output>"
+    "[edit snmp]\n"
+    "+   community FixtureCommunity {\n"
+    "+       authorization read-only;\n"
+    "+   }\n"
+    '[edit snmp community "fixture two words"]\n'
+    "-    authorization read-write;\n"
+    "[edit system tacplus-server 192.0.2.5]\n"
+    '+    secret "$8$aes256-gcm$hmac-sha2-256$100$FIXTURE8"; ## SECRET-DATA\n'
+    "[edit system ntp]\n"
+    '+    authentication-key 1 type md5 value "$9$FIXTURE9"; ## SECRET-DATA\n'
+    "[edit protocols ospf area 0.0.0.0 interface ge-0/0/1.0 authentication]\n"
+    "+      simple-password fixture-plain; ## SECRET-DATA\n"
+    "[edit system]\n"
+    "+   authentication-order [ radius password ];\n"
+    "</configuration-output></configuration-information></rollback-information></rpc-reply>\n"
+)
+DELTA_SECRETS = ("FixtureCommunity", "fixture two words", "$8$", "FIXTURE8", "$9$", "FIXTURE9", "fixture-plain")
 
 
 def load_script() -> Any:
@@ -349,6 +372,15 @@ class RefusalTests(TempDir):
                 pyez.send(bad)
         self.assertEqual(conn.sent, [])
 
+    def test_the_rollback_sequence_has_no_default(self) -> None:
+        argv = ["--host-key", hostkeys.fingerprint(KEY_A), "--account-class", "super-user", "--user", "labadmin",
+                "--out", str(self.out)]  # fmt: skip
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as raised:
+            r.parser().parse_args(argv)
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("--rollback-sequence", err.getvalue())
+        self.assertFalse(self.out.exists())
+
     def test_no_option_adds_a_request(self) -> None:
         options = {o for action in r.parser()._actions for o in action.option_strings}
         self.assertEqual(
@@ -461,6 +493,25 @@ class RecordTests(TempDir):
         self.assertIn("the text of 2 element(s) named in", source)
         self.assertIn("1 URL user part(s)", source)
 
+    def test_a_rollback_delta_is_written_without_its_secrets(self) -> None:
+        replies = fixture_replies()
+        for request in r.rollback_requests(0):
+            replies[request.xml()] = DELTA
+        rows = self.run_record(FakeConn(replies))
+        for request in r.rollback_requests(0):
+            text = (self.out / request.file).read_text(encoding="utf-8")
+            for secret in DELTA_SECRETS:
+                self.assertNotIn(secret, text, request.file)
+            self.assertIn("+   community REDACTED {", text)
+            row = next(x for x in rows if x.request == request)
+            self.assertTrue(row.written)
+            self.assertEqual(row.redaction.statements, 6)
+        source = (self.out / "SOURCE.md").read_text(encoding="utf-8")
+        self.assertIn("12 value(s) in configuration text", source)
+        self.assertIn("read them line by line", source)
+        rollback_rows = [row for row in source_rows(source) if row[0].startswith("`rollback-")]
+        self.assertEqual([row[6] for row in rollback_rows], ["6", "6"])
+
     def test_a_failed_read_is_a_row_and_no_file(self) -> None:
         missing = r.FIXED_REQUESTS[7]
         rows = self.run_record(FakeConn(fixture_replies(), fail=[missing.xml()]))
@@ -528,22 +579,63 @@ class RedactionTests(unittest.TestCase):
             "</file></application></extension-service></extensions>\n"
             "  </system></configuration>\n"
             "  <commit-information><commit-history><comment>key $9$abc.DEF/ghi-jkl rotated</comment>"
+            "<comment>master $8$aes256-gcm$hmac-sha2-256$100$FIXTURE8 set</comment>"
             '<log note="$1$salt$hash">x</log></commit-history></commit-information>\n'
             "</rpc-reply>\n"
         )
         result = r.redact(reply)
-        for secret in (*SECRETS, "abc.DEF/ghi-jkl", "$1$salt$hash"):
+        for secret in (*SECRETS, "abc.DEF/ghi-jkl", "$1$salt$hash", "$8$", "FIXTURE8"):
             self.assertNotIn(secret, result.text)
-        self.assertEqual((result.elements, result.hashes, result.userinfo), (2, 2, 1))
+        self.assertEqual((result.elements, result.hashes, result.userinfo, result.statements), (2, 3, 1, 0))
         for kept in (
             "<name>sd-cloud</name>", "<services>netconf</services>", "<name>admin</name>",
             "<encrypted-password>REDACTED</encrypted-password>", '<authentication junos:group="g">',
             "https://REDACTED@mirror.example.net/other_app.py", "<comment>key REDACTED rotated</comment>",
+            "<comment>master REDACTED set</comment>",
             '<log note="REDACTED">x</log>', 'xmlns:junos="http://xml.juniper.net/junos/24.4R2/junos"',
         ):  # fmt: skip
             self.assertIn(kept, result.text)
         state.parse_xml(result.text)
         self.assertEqual(len(result.text.splitlines()), len(reply.splitlines()))
+
+    def test_a_rollback_delta_is_masked_line_by_line(self) -> None:
+        result = r.redact(DELTA)
+        for secret in DELTA_SECRETS:
+            self.assertNotIn(secret, result.text)
+        self.assertEqual((result.elements, result.hashes, result.userinfo, result.statements), (0, 0, 0, 6))
+        for kept in (
+            "[edit snmp]\n+   community REDACTED {\n+       authorization read-only;\n",
+            '[edit snmp community "REDACTED"]\n',
+            '+    secret "REDACTED"; ## SECRET-DATA\n',
+            '+    authentication-key REDACTED type md5 value "REDACTED"; ## SECRET-DATA\n',
+            "+      simple-password REDACTED; ## SECRET-DATA\n",
+            "+   authentication-order [ radius password ];\n",
+        ):
+            self.assertIn(kept, result.text)
+        self.assertEqual(len(result.text.splitlines()), len(DELTA.splitlines()))
+        self.assertEqual(r.redact(result.text).text, result.text)
+        tags = ("configuration-output", "output", "rollback-information")  # as workstation.Executor._delta reads it
+        self.assertIn("[edit snmp]", transport.output_text(result.text, tags) or "")
+        command = r.redact("<rpc-reply><output>community FixtureCommunity;\n&quot;x&quot;</output></rpc-reply>")
+        self.assertEqual(command.text, "<rpc-reply><output>community REDACTED;\n&quot;x&quot;</output></rpc-reply>")
+        encoded = r.redact(
+            "<rpc-reply><configuration-output>+   community a&amp;b {\n"
+            "+   secret &#34;$8$x&#34;; ## SECRET-DATA\n</configuration-output></rpc-reply>"
+        )  # an entity inside a word or for the quotes: the whole value is masked
+        self.assertEqual(
+            encoded.text,
+            "<rpc-reply><configuration-output>+   community REDACTED {\n"
+            "+   secret REDACTED; ## SECRET-DATA\n</configuration-output></rpc-reply>",
+        )
+
+    def test_configuration_text_that_cannot_be_masked_raises(self) -> None:
+        for body in (
+            "+   communit&#121; FixtureCommunity {\n",  # an entity hides the statement name
+            "+   unknown-statement ## SECRET-DATA\n",  # a marked line with no value the tool can find
+        ):
+            reply = f"<rpc-reply><configuration-output>{body}</configuration-output></rpc-reply>"
+            with self.subTest(body=body), self.assertRaises(r.RedactionError):
+                r.redact(reply)
 
     def test_every_other_byte_is_kept(self) -> None:
         for path in sorted(BASE.glob("*.xml")):
@@ -584,8 +676,7 @@ class RedactionTests(unittest.TestCase):
 
 class CredentialTests(TempDir):
     def args(self, *extra: str) -> Any:
-        base = ["--host-key", hostkeys.fingerprint(KEY_A), "--account-class", "super-user", "--out", str(self.out)]
-        return r.parser().parse_args([*base, *extra])
+        return r.parser().parse_args([*self.args_list(), *extra])
 
     def env_file(self, mode: int, text: str = "") -> Path:
         path = self.tmp / "jwicket-env"
@@ -606,7 +697,8 @@ class CredentialTests(TempDir):
             self.assertEqual(raised.exception.code, 2)
 
     def args_list(self) -> List[str]:
-        return ["--host-key", hostkeys.fingerprint(KEY_A), "--account-class", "super-user", "--out", str(self.out)]
+        return ["--host-key", hostkeys.fingerprint(KEY_A), "--account-class", "super-user", "--rollback-sequence", "0",
+                "--out", str(self.out)]  # fmt: skip
 
     def test_a_private_env_file_gives_the_account(self) -> None:
         values: Dict[str, str] = {}
@@ -684,7 +776,7 @@ class HostKeyTests(TempDir):
 
         out, err = io.StringIO(), io.StringIO()
         argv = ["--host", "192.0.2.10", "--user", "labadmin", "--host-key", pin, "--account-class", "super-user",
-                "--out", str(self.out), *extra]  # fmt: skip
+                "--rollback-sequence", "0", "--out", str(self.out), *extra]  # fmt: skip
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = r.main(argv, fetch=fetch, channel_factory=factory)
         self.seen = seen
