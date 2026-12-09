@@ -1629,11 +1629,16 @@ Junos (`junos/errors.py`, `auth/backends.py`). On a first sign-in, check in this
 - **`root`.** The web sign-in refuses the account `root` whatever the password, by design. Sign in
   with a named account ([Sign-in accounts](#sign-in-accounts)).
 - **An account that has only an SSH key.** J-Wicket signs you in with a NETCONF session to the
-  device's own loopback address that carries the password you typed and nothing else: no key file,
-  no agent and no key of J-Wicket's own account (`look_for_keys=False`, `junos/session.py`). So an
-  account whose only authentication is an SSH key, as an installer account often is, cannot sign in
-  (**inferred** from the code; not recorded on a device). Give the account a password
-  ([Sign-in accounts](#sign-in-accounts)), or sign in with one that has a password.
+  device's own loopback address and asks PyEZ to offer only the password you typed: no key file,
+  `look_for_keys=False` and `ssh_config=/dev/null` (`junos/session.py`). Whether the on-box PyEZ
+  honours that, so that no key of J-Wicket's own account is offered, is the open SSH-key case of
+  [Q-AUTH-01](governance.md#q-auth-01-per-operator-netconf-to-loopback) (**unverified** on a device).
+  If it does, an account whose only authentication is an SSH key, as an installer account often is,
+  cannot sign in (**inferred** from the code; not recorded on a device). Sign in with your own
+  operator account, one that has a password ([Sign-in accounts](#sign-in-accounts)). Do not add a
+  password to the installer account just to sign in to J-Wicket: it is a super-user-class account,
+  and the password would also let anyone who has it log in to the device over SSH as that account,
+  unless the device turns SSH password login off (**inferred**).
 - **A typo** in the user name or the password. A user name with a character a Junos name does not
   use, or longer than 64 characters, is refused before Junos sees it, with the same message.
 - **A remote account** (RADIUS or TACACS+): its server refused it (not yet tested;

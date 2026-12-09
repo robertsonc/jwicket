@@ -149,6 +149,22 @@ class BrowserAndSignInTests(unittest.TestCase):
         self.assertIn("`look_for_keys=False`", body)
         self.assertIn("look_for_keys=False", source("junos/session.py"))
 
+    def test_key_only_bullet_states_intent_and_status(self) -> None:
+        session = source("junos/session.py")
+        for words in ("look_for_keys=False", "ssh_config=os.devnull", "Q-AUTH-01"):
+            self.assertIn(words, session)
+        bullet = flat(section(self.part, LoginRejected("x").public)).split("**An account that has only an SSH key.**")
+        self.assertEqual(len(bullet), 2, "no key-only bullet")
+        body = bullet[1].split("**A typo**", 1)[0]
+        # What J-Wicket asks PyEZ for, and that the on-box PyEZ honouring it is still open.
+        for words in ("asks PyEZ to offer only the password you typed", "`ssh_config=/dev/null`", "Q-AUTH-01"):
+            self.assertIn(words, body)
+        self.assertIn("(**unverified** on a device)", body)
+        # The remedy is the operator's own account, never a password on the installer account.
+        self.assertIn("Sign in with your own operator account", body)
+        self.assertIn("Do not add a password to the installer account", body)
+        self.assertNotIn("Give the account a password", body)
+
     def test_the_421_body_is_what_the_server_sends(self) -> None:
         self.assertIn('Response.error(421, "unexpected Host header")', source("web/server.py"))
         body = Response.error(421, "unexpected Host header").body.decode("ascii").strip()
