@@ -1,0 +1,19 @@
+<!-- SYNTHETIC: written by hand for J-Wicket's tests on 2026-12-08, not read from a device. A hostile
+     on-box report reply: values with quotes, a backslash, a line break, markup, spreadsheet formulas,
+     a value that ends like a missing closing quote, a tab, text mixed between
+     elements, and a text entry that starts with a formula. -->
+<rpc-reply>
+<security-log-report-in-detail xmlns="http://xml.juniper.net/junos/25.2R0/junos-rtlogd">
+<entry>
+<policy-name>=HYPERLINK("http://example.invalid/","x")</policy-name>
+<username>@cmd|' /C calc'!A0</username>
+<application>&lt;script&gt;alert(1)&lt;/script&gt;</application>
+<reason>a "quoted" \ back
+slash</reason>
+<roles>tail key=</roles>
+<hostname>bell&#x9;tab</hostname>
+loose text
+</entry>
+<entry>=1+2 a text entry that starts with a formula</entry>
+</security-log-report-in-detail>
+</rpc-reply>

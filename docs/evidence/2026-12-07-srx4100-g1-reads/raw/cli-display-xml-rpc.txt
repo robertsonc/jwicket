@@ -1,0 +1,46 @@
+### show log messages | display xml rpc
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <get-log>
+                <filename>messages</filename>
+        </get-log>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+### show security log report in-detail session-all count 5 | display xml rpc
+
+error: syntax error, expecting <command>: session-all
+### show security log report in-detail all count 5 | display xml rpc
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <get-sec-log-report-detail-all>
+                <count>5</count>
+        </get-sec-log-report-detail-all>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+### show security log report in-detail session-deny count 5 start-time "2026-12-07 00:00:00" | display xml rpc
+
+error: syntax error, expecting <command>: session-deny
+### show security log report in-detail ?
+
+error: syntax error, expecting <command>: ?
+
+### show security log report in-detail <words> count 5 | display xml rpc: the RPC each CLI spelling maps to
+session all      <get-sec-log-report-detail-session-all>
+session close    <get-sec-log-report-detail-session-close>
+session create   <get-sec-log-report-detail-session-create>
+session deny     <get-sec-log-report-detail-session-deny>
+session          error: syntax error, expecting <command>: count
+screen           <get-sec-log-report-detail-screen>
+idp              error: syntax error, expecting <command>: count
+idp all          <get-sec-log-report-detail-idp-all>
+utm              error: syntax error, expecting <command>: count
+utm all          <get-sec-log-report-detail-utm-all>
+ipsec-vpn        <get-sec-log-report-detail-ipsec-vpn>
+threat           <get-sec-log-report-detail-threat>
+all              <get-sec-log-report-detail-all>

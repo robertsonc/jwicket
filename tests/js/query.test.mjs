@@ -637,6 +637,27 @@ test('time terms set report start/stop and the buffer "since", and stay in the b
   assert.equal(q.toQueryString(b.browser), 'time>=2026-11-24T07:50:00Z family:deny');
 });
 
+test('a report age bound is sent on the device wall clock when opts.wall is given', () => {
+  // The device reads start-time in its local time, as it writes its records (SRX4100, 25.2R1-S1.4).
+  const now = Date.UTC(2026, 11, 8, 18, 3, 22);
+  const realNow = Date.now;
+  Date.now = () => now;
+  try {
+    const cst = (ms) => ms - 6 * 3600000;
+    const local = q.plan(ok('age<15m policy:x'), 'logs:report', { wall: cst });
+    assert.equal(local.device.start, '2026-12-08T11:48:22');
+    assert.equal(local.device.expression, 'policy-name=x');
+    assert.equal(q.toQueryString(local.browser), 'age<15m');
+    // Without a mapping (UTC device, or a zone J-Wicket cannot convert): as before.
+    assert.equal(q.plan(ok('age<15m'), 'logs:report').device.start, '2026-12-08T17:48:22');
+    // time bounds are already in the clock the times are shown in: not mapped.
+    const t = q.plan(ok('time>=2026-12-08T11:21'), 'logs:report', { wall: cst });
+    assert.equal(t.device.start, '2026-12-08T11:21:00');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test('policies have no device filtering', () => {
   const p = q.plan(ok('action:deny zone:dmz'), 'policies');
   assert.deepEqual(p.device, {});

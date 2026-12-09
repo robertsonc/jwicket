@@ -372,10 +372,11 @@ class ReadmeTests(unittest.TestCase):
             self.assertNotIn("--privileged", block)
             self.assertNotIn(":latest", block)
 
-    def test_it_states_the_access_modes_and_the_devices_state_directory(self) -> None:
+    def test_it_states_the_access_mode_and_the_devices_state_directory(self) -> None:
         prose = " ".join(self.text.split())
         self.assertIn("--access tls", self.text)
-        self.assertIn("--access tunnel", self.text)
+        self.assertIn("`--access tunnel` (withdrawn)", self.text)
+        self.assertIn("D27", self.text)
         self.assertIn("--listen-address", self.text)
         self.assertIn("--lab-hardware", self.text)
         self.assertIn("administratively prohibited", self.text)
@@ -611,7 +612,7 @@ class EntrypointTests(unittest.TestCase):
         self.assertIn(f"owned by uid {owner}", str(caught.exception))
 
     def test_open_is_refused_with_the_way_that_works(self) -> None:
-        """open forwards nothing (R3); its C8 read would test the container's network; tunnel runs ssh -L outside."""
+        """open forwards nothing (R3); its C8 read would test the container's network (no tunnel, D27)."""
         for mounted in (True, False):
             self.write_mountinfo(mount_line(str(self.state)) if mounted else "")
             for argv in (["open", "--host", "lab-vsrx-1", "--user", "labadmin"], ["-v", "open"], ["open"]):
@@ -621,8 +622,9 @@ class EntrypointTests(unittest.TestCase):
             self.run_main(["open", "--host", "lab-vsrx-1"])
         text = "\n".join(logs.output)
         self.assertIn("https://<listen address>:<port>/", text)
-        self.assertIn("ssh -L 127.0.0.1:<port>:127.0.0.1:<port>", text)
-        self.assertIn("refused on a lab SRX4100", text)
+        self.assertNotIn("ssh -L", text)
+        self.assertIn("refused", text)
+        self.assertIn("D27", text)
         code, fake = self.run_main(["open", "--help"])  # help still reaches the installer
         self.assertEqual(code, 0)
         self.assertEqual(len(fake.calls), 1)
@@ -646,7 +648,7 @@ class EntrypointTests(unittest.TestCase):
             "--lab-hardware",
         ]
         self.assertEqual(ep.guarded_options(argv), [])  # none of them writes on its own
-        for extra in ([], ["--apply"], ["--access", "tunnel"]):
+        for extra in ([], ["--apply"], ["--access", "tls"]):
             with self.subTest(extra=extra):
                 code, fake = self.run_main([*argv, *extra])
                 self.assertEqual(code, 0)

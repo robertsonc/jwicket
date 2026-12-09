@@ -39,13 +39,12 @@ from jwicket.junos.errors import (
     LoginRejected,
     LoginUnavailable,
     RpcDenied,
-    RpcTimeout,
     RpcUnsupported,
     SessionLost,
 )
 from jwicket.junos.inventory import SCHEMA, build_inventory, configuration_root, scope_summaries, unselectable_warnings
-from jwicket.junos.xmlutil import local
-from jwicket.junos.session import open_config
+from jwicket.junos.xmlutil import Element, local
+from jwicket.junos.session import MNHA_FILTER, DeviceSession, open_config
 from jwicket.logs import AuditTrail
 from jwicket.web.http import Request, Response, clear_cookie, session_cookie
 from jwicket.web.server import Router
@@ -539,11 +538,46 @@ MINIMAL_MANAGEMENT = {
     "status": "unsupported",
     "message": "Central management was not read: the device rejected the configuration filter that includes it.",
 }
-MINIMAL_HA_NOTE = "Multinode HA settings were not read (the device rejected the full configuration filter)."
 MINIMAL_CLOCK = {
     "status": "unsupported",
     "message": "The time zone was not read: the device rejected the configuration filter that includes it.",
 }
+
+
+def _read_ha(device: DeviceSession, config: Optional[Element], minimal: bool) -> Json:
+    """One operational cluster read; at most one narrow MNHA read after inventory fallback."""
+    try:
+        cluster = facts.cluster(device.rpc("get-chassis-cluster-status"))
+    except SessionLost:
+        raise
+    except RpcUnsupported as err:
+        if "chassis cluster is not enabled" in str(err).lower():
+            cluster = facts.standalone()
+        else:
+            cluster = {**_panel_error(err, "chassis cluster status"), "mode": "unknown"}
+    except JunosError as err:
+        cluster = {**_panel_error(err, "chassis cluster status"), "mode": "unknown"}
+
+    if cluster.get("mode") == "chassis-cluster":
+        return cluster
+    if minimal:
+        try:
+            config = configuration_root(device.get_configuration(MNHA_FILTER))
+        except SessionLost:
+            raise
+        except JunosError as err:
+            return {**_panel_error(err, "Multinode HA configuration"), "mode": "unknown"}
+
+    configured = facts.mnha_peer_configured(config)
+    if configured is True:
+        return {"status": "ok", "mode": "mnha",
+                "message": "Multinode High Availability is configured. Peer health was not checked."}
+    if configured is False or cluster.get("status") != "ok":
+        return cluster
+    message = "No active Multinode HA peer was visible. The configuration may be absent or restricted."
+    if cluster.get("message"):
+        message = f"{cluster['message']} {message}"
+    return {"status": "ok", "mode": "unknown", "message": message}
 
 
 def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
@@ -551,7 +585,6 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
     warnings: List[str] = list(app.extra_warnings)
     read_at = app.wall_clock()
     device: Json
-    ha: Json
     management: Json = {"status": "failed", "message": "Not read."}
     config_status: Json
     clock: Json
@@ -573,21 +606,9 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
             raise
         except JunosError as err:
             config_status = _panel_error(err, "inventory configuration read")
-        try:
-            ha = facts.cluster(sess.device.rpc("get-chassis-cluster-status"))
-        except SessionLost:
-            raise
-        except RpcUnsupported:
-            ha = facts.standalone()
-        except (RpcDenied, RpcTimeout) as err:
-            ha = _panel_error(err, "chassis cluster status")
-        except JunosError as err:
-            LOG.info("chassis cluster status: %s: %s", err.kind, str(err)[:MAX_ERROR_TEXT])
-            # The standalone error wording is not documented, so any other error from the cluster
-            # status RPC means "not a chassis cluster as far as this read can tell", said plainly.
-            ha = {**facts.standalone(), "message": f"Chassis cluster status was not available ({err.public})."}
+        minimal = config_status.get("filter") == "minimal"
+        ha = _read_ha(sess.device, config_root, minimal)
 
-    minimal = config_status.get("filter") == "minimal"
     if config_root is None:
         # Central management and the time zone are read from the configuration, so they share its
         # fate. J-Wicket never assumes UTC when the configuration was not read.
@@ -611,12 +632,6 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
                 f"Either nothing is configured, or {sess.user}'s login class cannot view it (Junos may leave "
                 "it out rather than refuse)."
             )
-        if ha.get("mode") == "standalone":
-            if minimal:
-                note = ha.get("message")
-                ha = {**ha, "message": f"{note} {MINIMAL_HA_NOTE}" if note else MINIMAL_HA_NOTE}
-            elif facts.mnha_configured(config_root):
-                ha = {"status": "ok", "mode": "mnha", "message": "Multinode High Availability is configured."}
         warnings.extend(unselectable_warnings(inventories))
 
     if config_root is not None and scope not in inventories:
@@ -800,14 +815,29 @@ def healthz(_req: Request) -> Response:
     return Response.json(200, {"status": "ok"})
 
 
+def signed_in_guard(app: App) -> Callable[[Request], Optional[Response]]:
+    """The router's default check for every route not added as public: no live session, the 401.
+    It leaves the idle clock alone (``touch=False``); the handler's own check refreshes it as usual."""
+
+    def guard(req: Request) -> Optional[Response]:
+        if app.sessions.get(req.cookie(), touch=False) is not None:
+            return None
+        return signin_required(app, req)
+
+    return guard
+
+
 def build_router(app: App) -> Router:
-    router = Router()
-    router.add("GET", "/", lambda _r: serve_asset("index.html"))
-    router.add_prefix("GET", "/static/", lambda _r, rest: serve_asset(rest))
-    router.add("GET", "/healthz", healthz)
-    router.add("GET", "/api/session", lambda r: get_session(app, r))
-    router.add("POST", "/api/login", lambda r: login(app, r))
-    router.add("POST", "/api/logout", lambda r: logout(app, r))
+    """Every route needs a signed-in session unless added with ``public=True`` (architecture section
+    15, gap 4). The public ones are the page and its assets, the health probe, and the three session
+    endpoints, which answer without a session by design."""
+    router = Router(guard=signed_in_guard(app))
+    router.add("GET", "/", lambda _r: serve_asset("index.html"), public=True)
+    router.add_prefix("GET", "/static/", lambda _r, rest: serve_asset(rest), public=True)
+    router.add("GET", "/healthz", healthz, public=True)
+    router.add("GET", "/api/session", lambda r: get_session(app, r), public=True)
+    router.add("POST", "/api/login", lambda r: login(app, r), public=True)
+    router.add("POST", "/api/logout", lambda r: logout(app, r), public=True)
     add_read_route(router, "/api/inventory", app, inventory)
     add_read_route(router, "/api/export", app, export)
     from jwicket import live  # live imports helpers from this module, so import it late
@@ -817,4 +847,6 @@ def build_router(app: App) -> Router:
 
 
 # Re-exported for tests that want to assert error mapping without reaching into junos.errors.
-__all__ = ["App", "RpcDenied", "build_router", "bundle_payload_sha256", "read_snapshot", "signin_required"]
+__all__ = [
+    "App", "RpcDenied", "build_router", "bundle_payload_sha256", "read_snapshot", "signed_in_guard", "signin_required",
+]

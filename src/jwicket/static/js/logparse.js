@@ -7,6 +7,7 @@
 //   * BSD (default syslog): "Mon DD HH:MM:SS[.mmm][ YYYY] HOST proc[pid]: [%FAC-n-]TAG: text", tag and
 //     pid optional, one or two spaces after the time; plus lines with no "proc:" part.
 //   * Security log buffer lines as J-Wicket's API renders them: "YYYY-MM-DD.HH:MM:SS proc[pid]: TAG: text".
+//   * Header-less structured data, 'k="v" k2="v2"': on-box report entries read from child elements.
 // RT_FLOW bodies in BSD text are positional and change between releases: the documented prefix
 // (5-tuple, service, NAT tuple, rule types/names, protocol, policy, zones, session id, counters) is
 // parsed and the rest is kept as text. Structured-data keys always win over positional guesses.
@@ -272,11 +273,13 @@ function readStructured(line, p, out, bare) {
         vs = p;
         let buf = '';
         let closed = -1;
+        let escaped = false;
         while (p < n) {
           const c = line[p];
           if (c === '\\' && p + 1 < n) {
             buf += line[p + 1];
             p += 2;
+            escaped = true;
             continue;
           }
           if (c === '"') {
@@ -285,9 +288,11 @@ function readStructured(line, p, out, bare) {
           }
           buf += c;
           p += 1;
+          escaped = false;
         }
-        // A missing closing quote shows up as `value next-key=` before the quote we found.
-        const miss = closed >= 0 ? /\s([A-Za-z][\w.-]*)=$/.exec(buf) : null;
+        // A missing closing quote shows up as `value next-key=` before the quote we found (an escaped
+        // final "=", as J-Wicket writes on-box report entries, is part of the value).
+        const miss = closed >= 0 && !escaped ? /\s([A-Za-z][\w.-]*)=$/.exec(buf) : null;
         if (miss) {
           const cut = vs + miss.index;
           value = line.slice(vs, cut).replace(/\\(.)/g, '$1');
@@ -779,6 +784,12 @@ function analyze(line, now) {
     span(10, 'host', 'host', m[10]);
     hdr.host = withSpace(I(10));
     msgStart = m[0].length;
+  } else if (/^[A-Za-z_][\w.-]*="/.test(line)) {
+    // Bare structured data with no header: an on-box report entry made of child elements, which the
+    // server writes as key="value" pairs in document order (Spec 004, on-box report row).
+    r.format = 'fields';
+    msgStart = readStructured(line, 0, state, true);
+    if (line[msgStart] === ' ') msgStart += 1;
   }
 
   hdr.body = msgStart;
@@ -1492,4 +1503,15 @@ export function isSelfRead(parsed, user) {
   if (p.tag !== 'UI_NETCONF_CMD') return false;
   const who = (p.fields && p.fields.username) || (/User '([^']*)' used NETCONF client/.exec(p.message || '') || [])[1];
   return who === user;
+}
+
+/**
+ * The CLI command that reads one on-box report type, for hints that send the operator to the device.
+ * The RPC names hyphenate every type (get-sec-log-report-detail-session-all), but the CLI spells the
+ * compound ones as two words: `show security log report in-detail session all`, `idp all`, `utm all`;
+ * `ipsec-vpn` keeps its hyphen. Recorded with `| display xml rpc` on SRX4100 25.2R1-S1.4, where
+ * `in-detail session-all` is a syntax error (docs/evidence/2026-12-07-srx4100-g1-reads/).
+ */
+export function reportCommand(type) {
+  return `show security log report in-detail ${String(type).replace(/^(session|idp|utm)-/, '$1 ')}`;
 }

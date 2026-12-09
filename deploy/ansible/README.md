@@ -102,9 +102,9 @@ host names; labels that differ from the host names keep the screen from giving t
 | `ansible_host` | inventory | The device's IPv4 address or DNS name, passed as `--host` (defaults to the inventory name); `jwicket-install` takes no IPv6 address, so the play refuses one |
 | `jwicket_user` | inventory | The device account, passed as `--user`; super-user class, not `root` |
 | `jwicket_ssh_port` | inventory, optional | The device's SSH port, passed as `--port` (default 22); NETCONF runs on it too |
-| `jwicket_access` | inventory, optional | `tls` (`jwicket-install`'s default) or `tunnel`, passed as `--access`; see [Access](#access) |
-| `jwicket_listen_address` | inventory, optional | `tls` only: the IPv4 address J-Wicket listens on, passed as `--listen-address`; defaults to `ansible_host` when that is an IPv4 address, else required |
-| `jwicket_daemon_port` | inventory, optional | J-Wicket's port, 1024 to 65535, passed as `--daemon-port` (default 9443 with `tls`, 8443 with `tunnel`); never J-Web's or REST's port (R-PORT) |
+| `jwicket_access` | inventory, optional | `tls`, the only mode, passed as `--access`; see [Access](#access) |
+| `jwicket_listen_address` | inventory, optional | The IPv4 address J-Wicket listens on, passed as `--listen-address`; defaults to `ansible_host` when that is an IPv4 address, else required |
+| `jwicket_daemon_port` | inventory, optional | J-Wicket's port, 1024 to 65535, passed as `--daemon-port` (default 9443); never J-Web's or REST's port (R-PORT) |
 | `jwicket_lab_hardware` | inventory or `-e`, optional | `true` passes `--lab-hardware` and adds the `lab only` pause (install, upgrade and uninstall); see [Lab hardware](#lab-hardware) |
 | `jwicket_release` | `-e` | The pre-release tag, such as `v0.1.0.dev1` (install and upgrade) |
 | `jwicket_apply` | `-e` | `true` to pass the gate and change the device; anything else is a dry run. Refused with `--check` |
@@ -132,14 +132,12 @@ choice on.
   G1 or a security review. The same listener settings ran on a lab SRX4100 (25.2R1-S1.4) by hand, with
   a key made on the box (**verified**, [lab evidence][srx4100]); the installer's certificate and copy
   are **unverified**.
-- **`tunnel`.** J-Wicket stays on the device's `127.0.0.1`, reached through `ssh -L` (the installer
-  prints the line). On that SRX4100 SSH refused the forward (`administratively prohibited`), and
-  `set system services ssh tcp-forwarding` is a syntax error on 25.2R1-S1.4 (**verified**,
-  [lab evidence][srx4100]), so the installer warns. Whether a vSRX allows it is **unknown**. C8 is then
-  recorded "not available".
+- **`tunnel` (withdrawn).** A loopback listener reached through `ssh -L` was withdrawn by the owner on
+  2026-12-08 ([governance D27](../../docs/governance.md#25-decisions-pending)): SSH forwarding can be
+  locked down, and the lab SRX4100 refused it. The play refuses `jwicket_access=tunnel`.
 
-The play refuses `jwicket_listen_address` with `tunnel`, and stops a `tls` host whose `ansible_host`
-is a name and that has no `jwicket_listen_address`, before anything runs.
+The play stops a host whose `ansible_host` is a name and that has no `jwicket_listen_address`, before
+anything runs.
 
 ## The state directory (R-STATEDIR)
 

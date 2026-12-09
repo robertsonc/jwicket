@@ -28,9 +28,8 @@ with ``lab_hardware_prompt``, ``lab_hardware_answer``, ``state_dir_root_step``, 
 paths);
 ``payload_lines(payload, keys, *, user, bundle_sha256, op_sha256=None)`` (set lines from the payload's
 statement table; the no-drift test compares them with ``plan.stage_lines``);
-``render_tunnel(user, port, *, host=None, ssh_port=22) -> str`` (explicit 127.0.0.1 bind, INV-10; --access
-tunnel only); ``render_open(plan, *, cert_sha256=None) -> Tuple[str, ...]`` (how to reach the UI: the URL
-and the certificate fingerprint to compare with --access tls, the tunnel line with --access tunnel);
+``render_open(plan, *, cert_sha256=None) -> Tuple[str, ...]`` (how to reach the UI: the URL and the
+certificate fingerprint to compare; the 'ssh -L' tunnel was withdrawn, governance D27);
 ``render_signin_accounts() -> Tuple[str, ...]`` (after an install with the netconf backend: example Junos
 statements an administrator types to add sign-in accounts; no installer creates one or sees a password);
 ``units_to_text(units) -> str``; ``set_lines_of_units(units) -> Tuple[str, ...]``.
@@ -127,29 +126,6 @@ def set_lines_of_units(units: Sequence[PasteUnit]) -> Tuple[str, ...]:
         if unit.where == "file" and unit.filename and unit.filename.endswith(".set"):
             out.extend(line for line in unit.lines if line.startswith(("set ", "delete ")))
     return tuple(out)
-
-
-# ------------------------------------------------------------------------------------------------
-# Tunnel
-# ------------------------------------------------------------------------------------------------
-
-
-def render_tunnel(user: str, port: int, *, host: Optional[str] = None, ssh_port: int = 22) -> str:
-    """'ssh -L 127.0.0.1:<port>:127.0.0.1:<port> <u>@<device>': the explicit bind keeps the forward off
-    the workstation's LAN whatever GatewayPorts says ([ssh1], verified). The host is printed only after
-    the gate; before it, the placeholder <device> stands."""
-    p.validate_user(user)
-    if not isinstance(port, int) or isinstance(port, bool) or not 1024 <= port <= 65535:
-        raise p.InputError(f"port {port!r} is outside 1024..65535")
-    if not isinstance(ssh_port, int) or isinstance(ssh_port, bool) or not 1 <= ssh_port <= 65535:
-        raise p.InputError(f"SSH port {ssh_port!r} is outside 1..65535")
-    target = "<device>"
-    if host is not None:
-        if p.HOSTNAME_RE.match(host) is None and re.match(r"^[0-9.]{7,15}\Z", host) is None:
-            raise p.InputError("host is not a plain host name or IPv4 address")
-        target = host
-    port_option = f" -p {ssh_port}" if ssh_port != 22 else ""
-    return f"ssh{port_option} -L {p.LOOPBACK}:{port}:{p.LOOPBACK}:{port} {user}@{target}"
 
 
 # ------------------------------------------------------------------------------------------------
@@ -256,7 +232,7 @@ def _check_prose(stage: Stage, plan_user: str, port: int, fingerprint_hint: str 
                     + (f" and \"build\": \"{check.expect['build']}\"" if check.expect.get("build") else "")
                 )
             else:
-                out.append("    " + p.TUNNEL_C8_REASON)
+                out.append("    " + p.TUNNEL_WITHDRAWN)
         elif check.id == "C10":
             out.append("    expect 'show | compare rollback 1' to show only the change of unit B")
         elif check.id == "C11":
@@ -626,21 +602,13 @@ def render_cli_units(
         )
         number += 1
         ws = [p.WS_SETTINGS_CHMOD, p.cli_scp("jwicket.ini", user, p.SETTINGS_PATH)]
-        if any(f.content == "lab-token" and f.action == "write" for f in plan.files):
-            ws += [
-                p.WS_TOKEN_CREATE,
-                p.WS_TOKEN_CHMOD,
-                p.cli_scp("lab-token", user, p.LAB_TOKEN_PATH),
-                p.WS_TOKEN_REMOVE,
-            ]
         units.append(
             _unit(
                 str(number),
                 "copy the settings (workstation)",
                 "workstation",
                 ws,
-                status="scp -O verified (spike); the lab-token lines from deploy-lab's variant (not in the recorded "
-                "results)",
+                status="scp -O verified (spike)",
             )
         )
         number += 1
@@ -752,31 +720,16 @@ def render_cli_units(
         )
         model = None if model is None else p.apply_lines(model, p.stage_lines(stage, layout))
         number += 1
-    if tls:
-        units.append(
-            _unit(
-                str(number),
-                "open the UI in a browser (workstation)",
-                "workstation",
-                (str(plan.url),),
-                after=render_open(plan, cert_sha256=cert_sha)[1:],
-                status="HTTPS on the management address verified on SRX4100 25.2R1-S1.4 (TLS 1.2 and 1.3)",
-            )
+    units.append(
+        _unit(
+            str(number),
+            "open the UI in a browser (workstation)",
+            "workstation",
+            (str(plan.url),),
+            after=render_open(plan, cert_sha256=cert_sha)[1:],
+            status="HTTPS on the management address verified on SRX4100 25.2R1-S1.4 (TLS 1.2 and 1.3)",
         )
-    else:
-        units.append(
-            _unit(
-                str(number),
-                "open the UI through an SSH tunnel (workstation)",
-                "workstation",
-                (render_tunnel(user, plan.options.port, ssh_port=plan.options.ssh_port),),
-                after=(
-                    f"Then browse to http://127.0.0.1:{plan.options.port}/ while the SSH session stays open.",
-                    p.TUNNEL_WARNING,
-                ),
-                status="explicit 127.0.0.1 bind (INV-10); SSH forwarding refused on SRX4100 25.2R1-S1.4 (verified)",
-            )
-        )
+    )
     return tuple(units)
 
 
@@ -795,17 +748,12 @@ def _fingerprint_hint(plan: InstallPlan) -> str:
 
 def render_open(plan: InstallPlan, *, cert_sha256: Optional[str] = None) -> Tuple[str, ...]:
     """How the operator reaches the UI after a run: --access tls, the URL and the certificate fingerprint to
-    compare (the run's own, or the one the M6 openssl unit printed); --access tunnel, the 'ssh -L' line."""
-    if plan.options.tls:
-        fingerprint = p.fingerprint_display(cert_sha256) if cert_sha256 is not None else _fingerprint_hint(plan)
-        return (
-            str(plan.url),
-            f"Browse to {plan.url} from a host on the management network. The browser warns about a self-signed "
-            f"certificate: accept it only if its SHA-256 fingerprint is {fingerprint}.",
-        )
+    compare (the run's own, or the one the M6 openssl unit printed)."""
+    fingerprint = p.fingerprint_display(cert_sha256) if cert_sha256 is not None else _fingerprint_hint(plan)
     return (
-        render_tunnel(plan.options.user, plan.options.port, ssh_port=plan.options.ssh_port),
-        f"Then browse to http://127.0.0.1:{plan.options.port}/ while the SSH session stays open.",
+        str(plan.url),
+        f"Browse to {plan.url} from a host on the management network. The browser warns about a self-signed "
+        f"certificate: accept it only if its SHA-256 fingerprint is {fingerprint}.",
     )
 
 
@@ -1117,26 +1065,17 @@ def render_plan_text(plan: InstallPlan, prior: PriorState, *, status: bool = Tru
         out.extend(f"  {kept_line(key)}" for key in plan.present_before)
     options = plan.options
     where = f" in routing instance {plan.routing_instance}" if plan.routing_instance else ""
-    if options.tls:
-        listener = (
-            f"HTTPS on {p.host_port(options.bind_address, options.port)}{where}, reachable by anything that "
-            "reaches that address"
-        )
-    else:
-        listener = f"{p.LOOPBACK}:{options.port} only, through an SSH tunnel"
+    listener = (
+        f"HTTPS on {p.host_port(options.bind_address, options.port)}{where}, reachable by anything that "
+        "reaches that address"
+    )
     if any(s.name == "runtime" and not s.already_committed for s in plan.stages):
         out.append("")
-        if options.tls:
-            out.append(
-                f"The runtime commit starts J-Wicket, listening with TLS on "
-                f"{p.host_port(options.bind_address, options.port)}{where}: browse to {plan.url} and compare "
-                "the certificate's SHA-256 fingerprint with the one the installer prints."
-            )
-        else:
-            out.append(
-                f"The runtime commit starts J-Wicket, listening on {p.LOOPBACK}:{options.port} only (reach it "
-                "through an SSH tunnel; 'jwicket-install open' prints the 'ssh -L' line)."
-            )
+        out.append(
+            f"The runtime commit starts J-Wicket, listening with TLS on "
+            f"{p.host_port(options.bind_address, options.port)}{where}: browse to {plan.url} and compare "
+            "the certificate's SHA-256 fingerprint with the one the installer prints."
+        )
     out.append("")
     # OPX-11: what this plan's stages do, not only whether the statement was there before someone else.
     adds_s1 = any(s.key == "S1" for stage in plan.stages for s in stage.add) or (

@@ -48,3 +48,9 @@ Raw observations: [restricted operator](operator.jsonl) and [session boundary](s
 ## Exclusions and approval
 
 This records one distributed, read-only candidate on one platform, release, and access profile for [Alpha Exit](../../governance.md#alpha-exit). It does not prove SSH forwarding, HA, remote AAA, a Junos upgrade, sustained-load budgets, production readiness, live configuration writes, or G1. The owner decision and named-tester approval remain separate. The four-node QA baseline and physical SRX4100 were not changed by this run.
+
+The separate [documented rollback PR](https://github.com/robertsonc/jwicket/pull/74) records the
+exact baseline comparison and limits that procedure to a disposable lab. For Alpha Exit, review
+that procedure and this candidate record together. Still pending: the owner's verification and
+named-tester decision, and a link to the accepted evidence and limitations in the release notes.
+Do not infer an automatic uninstall pass from manual baseline restoration.

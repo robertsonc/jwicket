@@ -141,31 +141,60 @@ def _shutdown(sock: socket.socket) -> None:
         socket.socket.shutdown(sock, socket.SHUT_RDWR)
 
 
+Guard = Callable[[Request], Optional[Response]]
+PrefixRoute = Callable[[Request, str], Response]
+
+
 class Router:
-    """Exact-path routes, plus prefix routes whose handler receives the remainder of the path."""
+    """Exact-path routes, plus prefix routes whose handler receives the remainder of the path.
 
-    def __init__(self) -> None:
-        self._routes: Dict[Tuple[str, str], Route] = {}
-        self._prefixes: List[Tuple[str, str, Callable[[Request, str], Response]]] = []
+    Every route needs a signed-in session unless it is added with ``public=True``. Before a protected
+    route's handler runs, ``guard`` is called: it returns None to let the request through, or the
+    response to send instead (the 401). Handlers keep their own session checks; the guard is the
+    default that a new route gets when its handler forgets one. A router built without a guard
+    refuses every protected route (500) rather than serving it unchecked.
+    """
 
-    def add(self, method: str, path: str, handler: Route) -> None:
-        self._routes[(method, path)] = handler
+    def __init__(self, guard: Optional[Guard] = None) -> None:
+        self._guard = guard
+        self._routes: Dict[Tuple[str, str], Tuple[Route, bool]] = {}
+        self._prefixes: List[Tuple[str, str, PrefixRoute, bool]] = []
 
-    def add_prefix(self, method: str, prefix: str, handler: Callable[[Request, str], Response]) -> None:
-        self._prefixes.append((method, prefix, handler))
+    def add(self, method: str, path: str, handler: Route, *, public: bool = False) -> None:
+        self._routes[(method, path)] = (handler, public)
+
+    def add_prefix(self, method: str, prefix: str, handler: PrefixRoute, *, public: bool = False) -> None:
+        self._prefixes.append((method, prefix, handler, public))
+
+    def routes(self) -> List[Tuple[str, str, bool, bool]]:
+        """Every route as ``(method, path or prefix, is_prefix, public)``, for tests that walk them."""
+        out = [(m, p, False, pub) for (m, p), (_h, pub) in self._routes.items()]
+        out += [(m, pre, True, pub) for (m, pre, _h, pub) in self._prefixes]
+        return sorted(out)
 
     def allowed(self, path: str) -> List[str]:
         methods = {m for (m, p) in self._routes if p == path}
-        methods |= {m for (m, pre, _h) in self._prefixes if path.startswith(pre)}
+        methods |= {m for (m, pre, _h, _pub) in self._prefixes if path.startswith(pre)}
         return sorted(methods)
 
+    def _admit(self, req: Request, public: bool) -> Optional[Response]:
+        if public:
+            return None
+        if self._guard is None:
+            LOG.error("route %s %s needs sign-in but the router has no guard; refused", req.method, req.path)
+            return Response.error(500, "internal error")
+        return self._guard(req)
+
     def dispatch(self, req: Request) -> Response:
-        handler = self._routes.get((req.method, req.path))
-        if handler is not None:
-            return handler(req)
-        for method, prefix, prefix_handler in self._prefixes:
+        found = self._routes.get((req.method, req.path))
+        if found is not None:
+            handler, public = found
+            refused = self._admit(req, public)
+            return refused if refused is not None else handler(req)
+        for method, prefix, prefix_handler, public in self._prefixes:
             if method == req.method and req.path.startswith(prefix):
-                return prefix_handler(req, req.path[len(prefix):])
+                refused = self._admit(req, public)
+                return refused if refused is not None else prefix_handler(req, req.path[len(prefix):])
         methods = self.allowed(req.path)
         if methods:
             resp = Response.error(405, "method not allowed")

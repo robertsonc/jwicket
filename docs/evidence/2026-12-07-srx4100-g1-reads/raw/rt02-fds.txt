@@ -1,0 +1,7 @@
+desk UTC 2026-12-08T03:51:18Z
+### fstat -p 16726
+USER     CMD          PID   FD MOUNT      INUM MODE         SZ|DV R/W
+### procstat -f 16726 (stderr of procstat shown)
+rc=0
+### id
+uid=2014(jwicket) gid=20 groups=20,0(wheel),10(field)
