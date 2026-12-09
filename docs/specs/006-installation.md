@@ -33,7 +33,7 @@ they contradict it: TLS access, no directory creation, Python 3.7, hardware atte
 | Release workflow | In this change. Tags `v0.1.0.dev1` to `v0.1.0.dev4` pushed; dev2 to dev4 published as lab pre-releases (2026-11-25 to 2026-11-27), dev1 left a draft | AC-006-39 to AC-006-41 |
 | Cut (4.1) | Setup mode D1, `serve` mirror, ZTP renderer | AC-006-27 rewritten; AC-006-33, AC-006-36 withdrawn |
 | Adaptive preflight (7.12, [ADR 0015](../adr/0015-verified-installer-profiles.md)) | Design accepted by the owner on 2026-11-26; security review pending (D1); **not built** | AC-006-45 to AC-006-50 (not met) |
-| On a device | **M1 only, on one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified.** On 2026-11-28 dev4's preview authenticated, read the device and refused before any write, as designed ([record](../evidence/2026-11-28-srx4100-dev4-preflight/README.md)). On 2026-12-06 M1 uninstalled and reinstalled dev4 twice with every health check passing ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)). On 2026-12-07 it re-ran with nothing to change, rendered a `tunnel` plan, uninstalled, failed an induced health check and reverted, then reinstalled, with the configuration ending as before ([record](../evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). Not yet run: upgrade, `tunnel` applied, any other method, any vSRX. Before that, the spike verified `scp -O`, the four extension-service statements, start at commit, respawn and the CLI start of a non-daemonized app, with its own daemon on one vSRX ([spike evidence](../evidence/2026-11-23-vsrx-spike/README.md)). The bundle then ran by hand on a lab SRX4100, 25.2R1-S1.4: the diagnostic and runtime statements, `commit confirmed 5` confirmed after a check, TLS on fxp0 in `mgmt_junos` ([srx4100]; section 14) | Q-INST-06 |
+| On a device | **M1 and its container M3, on one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified.** On 2026-11-28 dev4's preview authenticated, read the device and refused before any write, as designed ([record](../evidence/2026-11-28-srx4100-dev4-preflight/README.md)). On 2026-12-06 M1 uninstalled and reinstalled dev4 twice with every health check passing ([record](../evidence/2026-11-30-srx4100-dev4-status-replies/README.md)). On 2026-12-07 it re-ran with nothing to change, rendered a `tunnel` plan, uninstalled, failed an induced health check and reverted, then reinstalled, with the configuration ending as before ([record](../evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)). The same day M1 upgraded dev4 to dev5 at the third attempt, after two that failed safely ([record](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md)); M3 installed dev5 afresh ([record](../evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)) and upgraded it to dev6 ([record](../evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). Check C8 passed in M1's and M3's runs. Not yet run: `tunnel` applied, any other method, any vSRX. Before that, the spike verified `scp -O`, the four extension-service statements, start at commit, respawn and the CLI start of a non-daemonized app, with its own daemon on one vSRX ([spike evidence](../evidence/2026-11-23-vsrx-spike/README.md)). The bundle then ran by hand on a lab SRX4100, 25.2R1-S1.4: the diagnostic and runtime statements, `commit confirmed 5` confirmed after a check, TLS on fxp0 in `mgmt_junos` ([srx4100]; section 14) | Q-INST-06 |
 
 A passing unit test shows what the installer sends and how it reacts to fakes; it proves nothing
 about a device. Where a fake encodes a reply shape or an argument name, AC-006-29 ties it to the SRX
@@ -1515,8 +1515,12 @@ R-UPGRADE-NOCHECKSUM):
    the output names both files and the restart command. After a session drop, the committed checksum
    is read before the matching bytes are restored, and the previous build is then restarted the same
    way (whether a new build had started is not known; restarting the previous one is harmless).
-6. Whether `file-copy` or `file-rename` onto an existing file overwrites, refuses or prompts is
-   **unknown**: [file-rename] and [file-copy] are silent (Q-INST-01). If the device refuses, the
+6. [file-rename] and [file-copy] do not say whether either, onto an existing file, overwrites it,
+   refuses or prompts (Q-INST-01). On the lab SRX4100, 25.2R1-S1.4, `file-copy` overwrote it in the
+   dev5 and dev6 upgrades (owner-verified, not certified;
+   [dev5](../evidence/2026-12-07-srx4100-dev5-upgrade/README.md),
+   [dev6](../evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)); elsewhere, and for
+   `file-rename`, it is **unknown**. If the device refuses, the
    upgrade stops before its commit (exit 4) with the box consistent (the old daemon; at worst new
    diagnostic copies with confirmed checksums) and says to uninstall and install. `jwicket.py` is
    never deleted to make room (INV-06).
@@ -1780,7 +1784,7 @@ fixture.
 | Restart (upgrade, 9.4) | `extension-service-daemonize-restart` (`application-name`) | SRX YANG 23.2R1 ([yang-request], **verified**); the CLI form's RPC and its effect **verified** on SRX4100 25.2R1-S1.4, and through NETCONF twice (a recovery and the passing upgrade, whose reply text was the CLI's) |
 | SCP | `scp -t <path>` over the own client (`scp` 0.16.2) | **Verified** (source); `scp -O` by the spike |
 | Shell | `sysctl security.mac.veriexec.state` only | The spike's exact command; `loaded active enforce` on SRX4100 |
-| Health (C8, `tls`) | HTTPS `GET /api/session` to the listen address, the certificate pinned | Not a Junos RPC; **unverified** |
+| Health (C8, `tls`) | HTTPS `GET /api/session` to the listen address, the certificate pinned | Not a Junos RPC; passed on SRX4100 25.2R1-S1.4 in M1's and M3's runs (owner-verified, not certified) |
 
 Never sent: `commit check` or `<check/>`, `<validate>`, `request-shell-execute` (an undocumented
 shell over NETCONF), `kill-session`, `request system storage cleanup`, `request system software add`,
@@ -1869,12 +1873,14 @@ Every claim is labelled where it is made; these are the ones a lab run must sett
 | `commit confirmed 5`, a check, then the confirm; an unconfirmed commit rolls back by itself | **Verified on SRX4100** (CLI) | 13.4 |
 | Python 3.7.10 with `jnpr.junos`, `lxml`, `ncclient`, `paramiko`, `ssl`; veriexec `loaded active enforce` | **Verified on SRX4100** | Q-RT-01 (passed there) |
 | TLS on fxp0 in `mgmt_junos` by `routing_instance`; the JET `routing-instance` ineffective; SSH forwarding refused | **Verified on SRX4100** | Q-NET-01, Q-NET-03, Q-TLS-01 |
-| The installer's certificate, upload and C8; `checksum sha-256` on JET files; every installer RPC; the bootstrap | **Unverified** | Q-INST-01, Q-INST-02, Q-INST-06 |
+| The installer's certificate, upload and C8 | Passed on SRX4100 in M1's and M3's runs (owner-verified, not certified) | Q-INST-06 |
+| `checksum sha-256` on JET files; every installer RPC; the bootstrap | **Unverified** | Q-INST-01, Q-INST-02, Q-INST-06 |
 | The file and commit-information RPCs behave as the YANG says | **Verified** to exist (YANG 23.2R1) | Q-INST-01 for 24.4 |
 | `checksum sha-256` accepted at the JET hierarchy; enforced at start and respawn | **Verified** (schema 23.2R1), **inferred** for 24.4 / **unknown** | Q-INST-02 |
 | A super-user account cannot create `/var/db/jwicket`; root can make it and `chown` it to the account | **Verified on SRX4100** | 9.3 |
 | Root's exact `mkdir -m 700 ... && chown` gives `drwx------` | **Inferred** (deploy-lab step 3; the run recorded the chown, not the command line) | 9.3 |
-| Owner and mode after SCP, `file copy`, refresh-from; overwriting by `file-copy` or `file-rename` | **Unknown** | Q-INST-01 |
+| Owner and mode after SCP, `file copy`, refresh-from; overwriting by `file-rename` | **Unknown** | Q-INST-01 |
+| Overwriting by `file-copy` | **Verified on SRX4100** 25.2R1-S1.4 (the dev5 and dev6 upgrades, owner-verified, not certified); elsewhere **unknown** | Q-INST-01 |
 | A missing JET file fails the commit | **Inferred** (YANG `optional`) | Q-INST-03 |
 | A checksum-only commit, and its rollback, restart the running daemon | **False on SRX4100** 25.2R1-S1.4 (neither did); vSRX **unknown** (T6 recorded a restart for a change it did not name) | Q-INST-03 |
 | `restart-daemonize-app` restarts the daemon from the file on disk | **Verified on SRX4100** (one run); vSRX **unverified** | Q-INST-03 |

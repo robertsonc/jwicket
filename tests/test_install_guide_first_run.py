@@ -346,6 +346,34 @@ class StatusLineTests(unittest.TestCase):
         row = "| The installer's certificate made in memory, its upload by SCP, check C8 | **Unverified** |"
         self.assertNotIn(row, self.guide)
 
+    def test_spec_006_agrees_on_c8_and_the_runs(self) -> None:
+        # The guide's table points at Spec 006 section 14 for the full list, so the two must agree.
+        spec = SPEC.read_text(encoding="utf-8")
+        self.assertIn("| The installer's certificate, upload and C8 | Passed on SRX4100 in M1's and M3's runs", spec)
+        self.assertNotIn("| The installer's certificate, upload and C8; `checksum sha-256`", spec)
+        guide_row = "| The installer's certificate made in memory, its upload by SCP, check C8 | Passed on SRX4100"
+        self.assertIn(guide_row, self.guide)
+        row = next(line for line in spec.splitlines() if line.startswith("| On a device |"))
+        self.assertIn("**M1 and its container M3, on one lab SRX4100", row)
+        self.assertNotIn("Not yet run: upgrade", row)
+        m3 = next(line for line in self.guide.splitlines() if line.startswith("| Linux where you cannot install"))
+        self.assertIn("Has run (dev5 install, dev6 upgrade;", m3)
+
+    def test_file_copy_overwrite_follows_the_upgrade_records(self) -> None:
+        upgrade = flat(section(self.guide, "Upgrade"))
+        self.assertNotIn("Whether copying onto an existing file overwrites it is **unknown**", upgrade)
+        self.assertIn("onto an existing file overwrote it", upgrade)
+        self.assertIn("| `file copy` onto an existing file overwrites it | **Verified on SRX4100**", self.guide)
+        self.assertNotIn("; `file copy` onto an existing file | **Unknown** |", self.guide)
+        spec = SPEC.read_text(encoding="utf-8")
+        self.assertIn("| Overwriting by `file-copy` | **Verified on SRX4100** 25.2R1-S1.4", spec)
+        # The records the claim rests on say the copied files held the new bytes.
+        evidence = ROOT / "docs" / "evidence"
+        dev5 = flat((evidence / "2026-12-07-srx4100-dev5-upgrade" / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("`jwicket_probe.py` and `jwicket_selftest.py` are dev5", dev5)
+        dev6 = flat((evidence / "2026-12-07-srx4100-dev6-upgrade-m3" / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("All three app files and their `checksum sha-256` statements hold dev6's", dev6)
+
     def test_upgrade_says_the_installer_restarts_jwicket(self) -> None:
         upgrade = flat(section(self.guide, "Upgrade"))
         self.assertNotIn("commits the new checksum, which restarts J-Wicket", upgrade)

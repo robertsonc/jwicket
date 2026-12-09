@@ -87,7 +87,7 @@ means tested only against fake devices so far.
 | macOS | M1, with `jwicket-install guide` | As Linux | Python 3.9.2 or later: the `python3` of Apple's command line tools (3.9.6) should qualify (**inferred**) | `shasum -a 256 -c` replaces `sha256sum -c`. [M3](#m3-container-image) is not advised: how Docker Desktop mounts the SSH agent is **unknown** |
 | Windows 10 or 11 with WSL2 | M1 inside WSL2 (Ubuntu), with `jwicket-install guide` | As Linux | Ubuntu's Python, `python3-venv`, `curl` | Run `ssh` and the installer inside WSL: it keeps its own `known_hosts`. A VPN or WSL's own network may not reach the management network (**inferred**): check `ssh <user>@<device>` from WSL first |
 | Windows 10 or 11 without WSL | [M4](#m4-on-box-op-script-run-locally), the on-box op script | **Never run** | An SSH client with `scp`: the OpenSSH client that Windows 10 and 11 include (`ssh`, `scp`, `ssh-keygen`), or PuTTY with `pscp`; and a browser | The most manual path: two shell sessions on the SRX and four paste units. M1 to M3 **do not run** on Windows itself (the installer checks its record files with `os.geteuid`, which Windows Python lacks, and stops). To use M1, install WSL2 (`wsl --install`, which needs administrator rights and a restart), then take the row above. For M4 from Windows, all **inferred** until a Windows run is recorded ([M4, unit 0](#m4-on-box-op-script-run-locally)): check `ssh -V`; before OpenSSH 9.0, `scp` may not know `-O`, so drop it; with PuTTY, use `pscp -scp`; paste one unit at a time and check the prompt; checksums are compared on the box with `file checksum sha-256`, so no Windows hashing tool is needed |
-| Linux where you cannot install Python packages | M3, the container image | Has run once (dev5, Docker Engine on Linux) | Docker, a checkout of this repository, `make` | You build the image yourself: none is published |
+| Linux where you cannot install Python packages | M3, the container image | Has run (dev5 install, dev6 upgrade; Docker Engine on Linux) | Docker, a checkout of this repository, `make` | You build the image yourself: none is published |
 | Any computer, when you only want to use the Junos CLI | M4 | **Never run** | An SSH client | As Windows without WSL |
 | A tablet or phone | Not supported | | | Install from a computer. Once installed, J-Wicket's UI works in a browser |
 
@@ -1276,9 +1276,13 @@ NETCONF RPC), which did restart it there (owner-verified, not certified:
 [dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). On a vSRX the spike saw a
 change to the application's statements restart it (**verified**, spike). If a check fails, the old
 bytes are copied back before the deadline, Junos rolls the checksum back, and the installer restarts
-the previous build once it has seen both. Whether copying onto an existing file overwrites it is
-**unknown** (Q-INST-01): if the device refuses, the upgrade stops before its commit (exit 4) with the
-old daemon still running; uninstall, then install. The TLS pair is kept when this workstation's
+the previous build once it has seen both. On the lab SRX4100, `file copy` (the installer's
+`file-copy` RPC) onto an existing file overwrote it: the copies onto the two diagnostic names and onto
+`jwicket.py`, and the copy of `jwicket-prev.py` back onto `jwicket.py`, each left the copied bytes,
+as the installer's SHA-256 check after every copy and the records' file reads show (owner-verified,
+not certified: the same two records). Elsewhere it is **unknown** (Q-INST-01): if the device refuses,
+the upgrade stops before its commit (exit 4) with the old daemon still running; uninstall, then
+install. The TLS pair is kept when this workstation's
 record names it ([The access mode](#the-access-mode)).
 A run that rewrites `jwicket.ini` or the TLS pair without a runtime stage says so: the running daemon
 reads them only when it starts, so restart it (`kill <pid>` in the shell; it came back by itself after
@@ -1724,7 +1728,8 @@ The ones an operator meets first:
 | NETCONF answers on the SSH port once `netconf ssh` is set | **Verified** (Juniper's NETCONF guide); not yet on 24.4 | Q-INST-05 |
 | The NETCONF reply of `request extension-service start` carries the JSON | **Unknown** (the CLI output is **verified on SRX4100**; the NETCONF reply is not) | Q-INST-05 |
 | The installer's certificate made in memory, its upload by SCP, check C8 | Passed on SRX4100 in M1's and M3's runs (owner-verified, not certified) | Q-INST-06 |
-| Owner and mode after SCP and `file copy`; `file copy` onto an existing file | **Unknown** | Q-INST-01 |
+| Owner and mode after SCP and `file copy` | **Unknown** | Q-INST-01 |
+| `file copy` onto an existing file overwrites it | **Verified on SRX4100** (owner-verified, not certified: the dev5 and dev6 upgrade records); elsewhere **unknown** | Q-INST-01 |
 | `checksum sha-256` enforced at start and respawn | **Unknown** | Q-INST-02 |
 | Closing a CLI session rolls a pending bootstrap back early; another session's commit confirms it | **Unknown**; **inferred** | Q-INST-03 |
 | Configuration-group inheritance for these hierarchies (`--layout group`) | **Inferred** | Q-INST-04 |
