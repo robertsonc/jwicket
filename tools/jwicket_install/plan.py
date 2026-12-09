@@ -3483,38 +3483,87 @@ def history_mismatch_line(why: str) -> str:
     return HISTORY_MISMATCH.replace("<why>", why)
 
 
-def _guarded(pairs: FrozenSet[Pair]) -> List[Pair]:
-    """The pairs the direction guard compares: statements this installer writes (S1 to S14 and
-    apply-groups, in either layout). The select-only read holds all of them (state.WALKED, groups jwicket,
-    apply-groups); nothing else is sure to be read, so nothing else is compared."""
-    return sorted(p for p in pairs if statement_key_of(p[0]) is not None)
+# What the direction guard compares: every pair at or under a statement path (S1 to S14) or a stanza this
+# installer deletes whole, in either layout, and the top-level 'apply-groups jwicket'. The select-only read
+# walks each of those subtrees whole (state.WALKED, groups jwicket), so a child such as 'netconf ssh port'
+# is compared too: whether a presence statement is configured depends on its children.
+_GUARDED_PATHS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    *((spec.key, spec.path) for spec in STATEMENT_TABLE),
+    *STANZA_KEYS.items(),
+)
+# The select-only read keeps a value only for state.KEEP_VALUE_LEAVES; any other value becomes
+# 'h:<16 hex>' (state._token_hash), so the read cannot show whether it equals a value in a delta.
+_HASHED_VALUE = "h:"
+
+
+def _guard_of(pair: Pair) -> Optional[Tuple[str, str]]:
+    """The J-Wicket key and path, as the pair names it (the group prefix included), under which the
+    direction guard compares ``pair``, or None when it does not compare it."""
+    key, value = pair
+    if key == "apply-groups":
+        return (APPLY_KEY, key) if value == GROUP_NAME else None
+    tokens = tuple(key.split(" "))
+    lead: Tuple[str, ...] = ()
+    if tokens[: len(GROUP_PREFIX)] == GROUP_PREFIX:
+        lead, tokens = GROUP_PREFIX, tokens[len(GROUP_PREFIX) :]
+    for name, path in _GUARDED_PATHS:
+        if tokens[: len(path)] == path:
+            return name, " ".join((*lead, *path))
+    return None
+
+
+def _guarded_change(delta: PatchDelta) -> Tuple[List[Tuple[Pair, str]], List[Tuple[Pair, str]]]:
+    """The compared pairs a delta adds and removes, each with how to name it. A pair on both sides is no
+    change: Junos may render a leaf-list whole ('- apply-groups [ a ]; + apply-groups [ a b ];')."""
+
+    def named(pairs: FrozenSet[Pair]) -> List[Tuple[Pair, str]]:
+        out: List[Tuple[Pair, str]] = []
+        for pair in sorted(pairs):
+            guard = _guard_of(pair)
+            if guard is not None:
+                name, path = guard
+                exact = pair[0] == path
+                out.append((pair, f"{name} ({path})" if exact else f"a statement under {name} ({path})"))
+        return out
+
+    return named(delta.added - delta.removed), named(delta.removed - delta.added)
 
 
 def _changes_guarded(delta: PatchDelta) -> bool:
-    return bool(_guarded(delta.added) or _guarded(delta.removed))
+    added, removed = _guarded_change(delta)
+    return bool(added or removed)
 
 
-def _configured(committed: StatementSet, pair: Pair) -> bool:
-    """That value is configured, or, for a presence leaf, anything at or under it (has_effective's rule)."""
-    key, value = pair
-    return pair in committed.pairs or (value == "" and bool(committed.under(key)))
+def _may_hold(committed: StatementSet, pair: Pair) -> bool:
+    """``committed`` may hold ``pair`` although it does not hold it exactly: a value the read hashed sits
+    at the pair's key, or at a key the pair's own key extends (the patch keeps such a leaf's value in its
+    path, _split_leaf)."""
+    key = pair[0]
+    return any(v.startswith(_HASHED_VALUE) and (k == key or key.startswith(k + " ")) for k, v in committed.pairs)
 
 
 def delta_disagreement(delta: PatchDelta, committed: StatementSet) -> Optional[str]:
     """Why a commit's delta (patch form, '+' what that commit added) contradicts ``committed``, the raw
     select-only read of the committed configuration (PriorState.direct), or None. The caller passes the
-    newest change to these statements: after it, every '+' statement is configured and no '-' statement
-    is. Only the guarded statements are compared. A delta that does not parse disagrees. The text names
-    only J-Wicket's own statement keys and paths (statement_key_of matched them exactly), never a device
-    value."""
+    newest change to these statements, so every pair it adds is configured exactly and no pair it removes
+    is. Only the guarded pairs are compared (_GUARDED_PATHS). Uncertainty disagrees: a delta that does not
+    parse, an added pair the read holds only as a hash, and a removed pair the read may hold as a hash. A
+    presence statement counts by its exact pair, so 'ssh;' is not configured when 'ssh { port 830; }' is.
+    The text names only J-Wicket's own keys and paths, never a device value."""
     if delta.problems:
         return "its delta does not parse"
-    for pair in _guarded(delta.added):
-        if not _configured(committed, pair):
-            return f"its delta adds {statement_key_of(pair[0])} ({pair[0]}), which is not configured"
-    for pair in _guarded(delta.removed):
-        if _configured(committed, pair):
-            return f"its delta removes {statement_key_of(pair[0])} ({pair[0]}), which is still configured"
+    added, removed = _guarded_change(delta)
+    for pair, what in added:
+        if pair in committed.pairs:
+            continue
+        if _may_hold(committed, pair):
+            return f"its delta adds {what}, whose value the read keeps only as a hash, so it cannot be compared"
+        return f"its delta adds {what}, which is not configured"
+    for pair, what in removed:
+        if pair in committed.pairs:
+            return f"its delta removes {what}, which is still configured"
+        if _may_hold(committed, pair):
+            return f"its delta removes {what}, whose value the read keeps only as a hash, so it cannot be compared"
     return None
 
 

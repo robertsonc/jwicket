@@ -890,9 +890,13 @@ characters, with no quote or backslash, because 24.2R1 and later can require one
 - **Direction guard** on (1): which way round `get-rollback-information` answers is **verified** on
   vSRX 24.4R2.21 only (section 12), and a delta read the other way round is the inverse of its
   commit. So (1) counts only when the newest commit in the history, by anyone, whose delta changes a
-  statement the installer writes (S1 to S14 or `apply-groups`, either layout) agrees with the
-  committed configuration the preflight read (the raw select-only view): every `+` statement
-  configured, no `-` statement configured. The executors read the deltas of any commit newer than
+  statement the installer writes (anything at or under S1 to S14 or a J-Wicket stanza, and
+  `apply-groups jwicket`, either layout) agrees with the committed configuration the preflight read
+  (the raw select-only view, which walks each of those subtrees whole): every pair it adds is
+  configured exactly and no pair it removes is. A value on both sides (a leaf-list printed whole) is
+  unchanged. A presence statement counts by its own pair, so `ssh;` is not configured when
+  `ssh { port 830; }` is, and a value the read keeps only as a hash cannot be compared, so it
+  disagrees. The executors read the deltas of any commit newer than
   the installer's last change for this, with the same read. Nothing changed those statements after
   that commit, so a disagreement is taken to mean the direction (**inferred**). When it disagrees,
   or cannot be checked (a delta not read or that does not parse, or no installer commit changes such

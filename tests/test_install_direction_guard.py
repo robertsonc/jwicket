@@ -90,8 +90,57 @@ class DeltaDisagreementTests(unittest.TestCase):
         why = self.check("[edit system scripts op]\n+    allow-url-for-python;\n")
         self.assertEqual(why, "its delta adds S9 (system scripts op allow-url-for-python), which is not configured")
 
-    def test_a_presence_leaf_with_children_counts_as_configured(self) -> None:
-        self.assertIsNone(self.check("[edit system services netconf]\n+    ssh;\n"))
+    def test_a_presence_statement_is_compared_with_its_children(self) -> None:
+        """'ssh;' becoming 'ssh { port 830; }': the read holds the child, not the bare presence pair, so the
+        forward delta agrees and the same delta read the other way round does not."""
+        forward = "[edit system services netconf]\n-    ssh;\n+    ssh {\n+        port 830;\n+    }\n"
+        self.assertIsNone(self.check(forward))
+        self.assertEqual(
+            self.check(fakes_junos.invert_patch(forward)),
+            "its delta adds S8 (system services netconf ssh), which is not configured",
+        )
+        self.assertIsNotNone(self.check("[edit system services netconf]\n+    ssh;\n"))
+        self.assertEqual(
+            self.check("[edit system services netconf ssh]\n-    port 830;\n"),
+            "its delta removes a statement under S8 (system services netconf ssh), which is still configured",
+        )
+
+    def test_a_leaf_list_rendered_whole_changes_only_what_differs(self) -> None:
+        """Junos may print apply-groups whole; a value on both sides is unchanged, and only 'apply-groups
+        jwicket' is J-Wicket's."""
+        committed = plan.StatementSet.of({("apply-groups", "global"), ("apply-groups", plan.GROUP_NAME)})
+        install = "[edit]\n-  apply-groups global;\n+  apply-groups [ global jwicket ];\n"
+        self.assertIsNone(plan.delta_disagreement(plan.parse_patch(install), committed))
+        self.assertEqual(
+            plan.delta_disagreement(plan.parse_patch(fakes_junos.invert_patch(install)), committed),
+            "its delta removes G-APPLY (apply-groups), which is still configured",
+        )
+        other = "[edit]\n-  apply-groups [ global jwicket ];\n+  apply-groups [ global jwicket ops ];\n"
+        for text in (other, fakes_junos.invert_patch(other), "[edit]\n+  apply-groups ops;\n"):
+            with self.subTest(text=text):
+                self.assertIsNone(plan.delta_disagreement(plan.parse_patch(text), committed))
+
+    def test_a_value_the_read_keeps_only_as_a_hash_never_agrees(self) -> None:
+        """A child the read hashes (state.KEEP_VALUE_LEAVES) cannot be compared, so it fails closed either way,
+        and the reason names only J-Wicket's own path."""
+        daemon = " ".join(plan.STANZA_KEYS["F-DAEMON"])
+        committed = plan.StatementSet.of({(daemon + " arguments", "h:0123456789abcdef")})
+        header = f"[edit {daemon}]\n"
+        for text in (header + '+    arguments "--zz9";\n', header + '-    arguments "--zz9";\n'):
+            with self.subTest(text=text):
+                why = plan.delta_disagreement(plan.parse_patch(text), committed)
+                self.assertEqual(
+                    why,
+                    f"its delta {'adds' if text.startswith(header + '+') else 'removes'} a statement under "
+                    f"F-DAEMON ({daemon}), whose value the read keeps only as a hash, so it cannot be compared",
+                )
+                self.assertNotIn("zz9", str(why))
+        # With nothing at that key, a removal agrees and an addition does not.
+        self.assertIsNone(self.check(header + '-    arguments "--zz9";\n'))
+        self.assertEqual(
+            self.check(header + '+    arguments "--zz9";\n'),
+            f"its delta adds a statement under F-DAEMON ({daemon}), which is not configured",
+        )
 
     def test_a_value_change_is_compared_by_value(self) -> None:
         path = "[edit system extensions extension-service application file jwicket.py checksum]\n"
@@ -172,6 +221,25 @@ class OwnershipGuardTests(unittest.TestCase):
         # A newer delta that does not parse fails closed too.
         broken = self.evidence({**deltas, 0: "+ not a patch"}, prior)
         self.assertIn("does not parse", str(broken.mismatch))
+
+    def test_a_change_under_a_presence_statement_is_compared_in_the_history(self) -> None:
+        """An installer entry turning 'ssh;' into 'ssh { port 830; }' decides the direction by the child: forward
+        it agrees, read the other way round it does not (the bare 'ssh;' it would add is not configured)."""
+        ssh = "system services netconf ssh"
+        direct = plan.StatementSet.of({p for p in self.prior.direct.pairs if p[0] != ssh} | {(ssh + " port", "830")})
+        comment = "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f runtime confirmed"
+        entry = plan.CommitEntry(0, s.USER, "netconf", comment, None, "")
+        shifted = tuple(dataclasses.replace(e, sequence=e.sequence + 1) for e in self.prior.history)
+        prior = dataclasses.replace(
+            self.prior, history=(entry, *shifted), direct=direct, effective=plan.expand_groups(direct)
+        )
+        forward = {k + 1: v for k, v in self.deltas.items()}
+        forward[0] = "[edit system services netconf]\n-    ssh;\n+    ssh {\n+        port 830;\n+    }\n"
+        self.assertIsNone(self.evidence(forward, prior).mismatch)
+        backward = self.evidence(inverted(forward), prior)
+        self.assertIn("history entry 0, the newest change to a J-Wicket statement", str(backward.mismatch))
+        self.assertIn("adds S8 (system services netconf ssh), which is not configured", str(backward.mismatch))
+        self.assertEqual(backward.keys, frozenset())
 
     def test_a_history_of_confirming_commits_only_cannot_be_checked(self) -> None:
         empty = {k: "" for k in self.deltas}
