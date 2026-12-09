@@ -341,8 +341,16 @@ class NoProcessTests(unittest.TestCase):
                         first = node.args[0] if node.args else None
                         self.assertIsNone(_literal(first), "CDLL(None): the C library already loaded")
 
-    def test_the_build_refuses_a_module_level_subprocess_import(self) -> None:
-        self.assertNotIn("subprocess", build_op.STDLIB_37)
+    def test_the_build_refuses_an_import_of_a_process_module(self) -> None:
+        self.assertLessEqual(PROCESS_MODULES, build_op.NO_PROCESS)
+        self.assertFalse(build_op.NO_PROCESS & build_op.STDLIB_37)
+        cases = (
+            ("subprocess", "\nimport subprocess\n"),
+            ("subprocess", "\ndef _later() -> None:\n    import subprocess\n"),
+            ("pty", "\nimport pty as _pty\n"),
+            ("multiprocessing.pool", "\ndef _later() -> None:\n    from multiprocessing.pool import Pool\n"),
+            ("concurrent.futures", "\nfrom concurrent.futures import ProcessPoolExecutor\n"),
+        )
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp) / "jwicket_install"
             package.mkdir()
@@ -350,9 +358,14 @@ class NoProcessTests(unittest.TestCase):
                 shutil.copyfile(str(PACKAGE / f"{stem}.py"), str(package / f"{stem}.py"))
             build_op.collect_modules(package)  # the copy builds as it is
             source = (package / "op_template.py").read_text(encoding="utf-8")
-            (package / "op_template.py").write_text(source + "\nimport subprocess\n", encoding="utf-8")
-            with self.assertRaisesRegex(build_op.BuildError, "imports subprocess at module level"):
-                build_op.collect_modules(package)
+            for name, extra in cases:
+                with self.subTest(module=name, lazy="def " in extra):
+                    (package / "op_template.py").write_text(source + extra, encoding="utf-8")
+                    with self.assertRaises(build_op.BuildError) as caught:
+                        build_op.collect_modules(package)
+                    message = str(caught.exception)
+                    self.assertIn(f"imports {name}, a module that can start a process", message)
+                    self.assertNotIn("standard library", message, "subprocess is in Python 3.7's standard library")
 
 
 if __name__ == "__main__":
