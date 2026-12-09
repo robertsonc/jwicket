@@ -1,8 +1,10 @@
 """tools/lab/record_install_replies.py (Q-INST-01) against a fake NETCONF session. Nothing here talks to a device.
 
 * ``RequestTests``: the closed list of requests is the installer's reads (the preflight's and the later
-  steps' status read) plus the reversed rollback read, every one a read of ``INSTALL_RPCS``, with
-  get-configuration only under ``transport.CONFIG_FILTER``.
+  steps' status read) plus the rollback read in the other order, which the installer never sends, every
+  one a read of ``INSTALL_RPCS``, with get-configuration only under ``transport.CONFIG_FILTER``. The
+  installer's rollback order is checked against what the installers' own ``_delta`` sends
+  (``workstation.Executor`` and ``op_template.OpExecutor``), so the recorder cannot drift from it.
 * ``RefusalTests``: file-show, a get-configuration without that filter, every write RPC and any other
   request raise before anything is sent, both before a run and in the channel itself.
 * ``RecordTests``: what a run sends (only the fixed reads), what it writes (the layout, file modes,
@@ -41,7 +43,7 @@ from unittest import mock
 import install_support  # puts tools/ on sys.path
 from install_support import BASE, REPO, SCENARIOS
 
-from jwicket_install import hostkeys, plan, state, transport
+from jwicket_install import hostkeys, op_template, plan, state, transport, workstation
 
 SCRIPT = REPO / "tools" / "lab" / "record_install_replies.py"
 REQUIRE_PYEZ = os.environ.get("JWICKET_REQUIRE_PYEZ") == "1"
@@ -190,6 +192,43 @@ def clock() -> Callable[[], str]:
     return now
 
 
+class ReadCapture:
+    """The session method the installers' ``_delta`` calls, ``read``: each call is checked as the installer's
+    sessions check it and kept with its arguments in the order given. It answers with no reply."""
+
+    def __init__(self) -> None:
+        self.reads: List[Tuple[str, Tuple[Tuple[str, Any], ...]]] = []
+
+    def read(self, name: str, **args: Any) -> None:
+        transport.check_rpc(name, args, "read")
+        self.reads.append((name, tuple(args.items())))
+
+
+# A part of an installer's executor that its _delta never uses.
+UNUSED: Any = None
+
+
+def workstation_executor(nc: Any) -> workstation.Executor:
+    """A real workstation executor whose NETCONF session is ``nc``, the one part its ``_delta`` uses."""
+    executor = workstation.Executor(
+        transport.Target("192.0.2.10", "labadmin"), UNUSED, UNUSED, UNUSED, UNUSED, workstation.RunOptions()
+    )
+    executor.link = workstation.Link(UNUSED, nc, KEY_A, (), "/run/ssh_config")
+    return executor
+
+
+def installer_rollback_reads(sequence: int) -> Dict[str, List[Tuple[str, Tuple[Tuple[str, Any], ...]]]]:
+    """What each installer's own ``_delta`` sends for history entry ``sequence``: the workstation executor's
+    over NETCONF and the op script's on the box, each a real executor given only the session ``_delta`` uses."""
+    session = ReadCapture()
+    workstation_executor(session)._delta(sequence)
+    box = ReadCapture()
+    account = op_template.Account(0, "labadmin", None)
+    onbox = op_template.OpExecutor(op_template.Payload(UNUSED, "", None, None), box, UNUSED, UNUSED, account)
+    onbox._delta(sequence)
+    return {"workstation.Executor": session.reads, "op_template.OpExecutor": box.reads}
+
+
 class TempDir(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -267,15 +306,36 @@ class RequestTests(unittest.TestCase):
             self.assertNotIn(plan.TLS_KEY_PATH, request.xml())
 
     def test_rollback_in_both_argument_orders(self) -> None:
-        installer, reversed_ = r.rollback_requests(3)
-        self.assertEqual(installer.args, (("rollback", "4"), ("compare", "3")))
-        self.assertEqual(reversed_.args, (("rollback", "3"), ("compare", "4")))
-        self.assertEqual((installer.file, reversed_.file), ("rollback-4-compare-3.xml", "rollback-3-compare-4.xml"))
-        self.assertEqual(r.requests_for(3)[-2:], (installer, reversed_))
-        self.assertEqual(r.rollback_requests(transport.MAX_ROLLBACK - 1)[0].args[0], ("rollback", "49"))
+        installer, other = r.rollback_requests(3)
+        self.assertEqual(installer.args, (("rollback", "3"), ("compare", "4")))
+        self.assertEqual(other.args, (("rollback", "4"), ("compare", "3")))
+        self.assertEqual((installer.file, other.file), ("rollback-3-compare-4.xml", "rollback-4-compare-3.xml"))
+        self.assertEqual((installer.note, other.note), (r.INSTALLER_ORDER, r.OTHER_ORDER))
+        self.assertEqual(r.requests_for(3)[-2:], (installer, other))
+        oldest = r.rollback_requests(transport.MAX_ROLLBACK - 1)
+        self.assertEqual([q.args for q in oldest], [(("rollback", "48"), ("compare", "49")),
+                                                    (("rollback", "49"), ("compare", "48"))])  # fmt: skip
         for bad in (-1, transport.MAX_ROLLBACK, True, "1"):
             with self.subTest(sequence=bad), self.assertRaises(r.Refused):
                 r.rollback_requests(bad)
+
+    def test_the_installers_order_is_read_from_their_own_code(self) -> None:
+        """The recorder's first rollback request is the one read each installer's _delta sends, and its
+        second is that read with the two values swapped. Past the oldest entry the recorder reads, the
+        installers read nothing either."""
+        for sequence in (0, 3, r.MAX_SEQUENCE):
+            installer, other = r.rollback_requests(sequence)
+            for name, reads in installer_rollback_reads(sequence).items():
+                with self.subTest(installer=name, sequence=sequence):
+                    self.assertEqual(reads, [(installer.rpc, installer.args)])
+            values = dict(installer.args)
+            swapped = (("rollback", values["compare"]), ("compare", values["rollback"]))
+            self.assertEqual((other.rpc, other.args), (installer.rpc, swapped))
+        for name, reads in installer_rollback_reads(r.MAX_SEQUENCE + 1).items():
+            with self.subTest(installer=name, sequence=r.MAX_SEQUENCE + 1):
+                self.assertEqual(reads, [])
+        with self.assertRaises(r.Refused):
+            r.rollback_requests(r.MAX_SEQUENCE + 1)
 
     def test_the_allowed_set_is_closed(self) -> None:
         self.assertEqual(len(r.ALLOWED_REQUESTS), len(r.FIXED_REQUESTS) + 2 * transport.MAX_ROLLBACK)
@@ -348,8 +408,14 @@ class RefusalTests(TempDir):
             r.Request("jet-status-command.xml", "command", body="show configuration"),
             r.Request("jet-status-command.xml", "command", body="request system reboot"),
             r.Request("../escape.xml", fixed[0].rpc),
+            r.Request("rollback-49-compare-50.xml", "get-rollback-information",
+                      (("rollback", "49"), ("compare", "50"))),
             r.Request("rollback-50-compare-49.xml", "get-rollback-information",
                       (("rollback", "50"), ("compare", "49"))),
+            r.Request("rollback-3-compare-4.xml", "get-rollback-information",
+                      (("rollback", "4"), ("compare", "3"))),  # one order's file name with the other's arguments
+            r.Request("rollback-3-compare-5.xml", "get-rollback-information",
+                      (("rollback", "3"), ("compare", "5"))),  # entries that are not adjacent
             r.Request("jet-application-status.xml", "jet-application-status", (("application-name", "other.py"),)),
         ):  # fmt: skip
             with self.subTest(request=request):
@@ -485,8 +551,10 @@ class RecordTests(TempDir):
         self.assertIn("path `/var/db/jwicket`", by_file["`file-list-var-db-jwicket.xml`"][2])
         self.assertIn('database="committed", inherit="inherit"', by_file["`config-inherited.xml`"][2])
         self.assertIn("transport.CONFIG_FILTER", by_file["`config-raw.xml`"][2])
-        self.assertIn("rollback `2`, compare `1` (the installer's order)", by_file["`rollback-2-compare-1.xml`"][2])
-        self.assertIn("rollback `1`, compare `2` (reversed", by_file["`rollback-1-compare-2.xml`"][2])
+        self.assertEqual(by_file["`rollback-1-compare-2.xml`"][2], f"rollback `1`, compare `2` ({r.INSTALLER_ORDER})")
+        self.assertEqual(by_file["`rollback-2-compare-1.xml`"][2], f"rollback `2`, compare `1` ({r.OTHER_ORDER})")
+        self.assertIn(f"Rollback n, compare n+1 is {r.INSTALLER_ORDER}, which gave what entry n added as `+`", text)
+        self.assertIn(f"Rollback n+1, compare n is {r.OTHER_ORDER}", text)
         self.assertIn("Status: recorded by the tool, not reviewed.", text)
 
     def test_secrets_never_reach_the_files(self) -> None:
@@ -971,7 +1039,7 @@ class PyezEquivalenceTests(unittest.TestCase):
         )  # fmt: skip
         nc.open()
         # The calls of workstation.Executor._preflight, _delta and transport.read_jet_status, in the recorder's
-        # order, then the reversed rollback read, which only the recorder sends.
+        # order, then the rollback read in the other order, which only the recorder sends.
         for name in ("get-software-information", "get-chassis-cluster-status", "get-chassis-inventory"):
             nc.read(name)
         nc.read("get-flow-session-information", summary=True)
@@ -984,8 +1052,8 @@ class PyezEquivalenceTests(unittest.TestCase):
             nc.read("get-sha256-checksum-information", path=path)
         transport.read_jet_status(nc.read)
         nc.read("command")
+        workstation_executor(nc)._delta(sequence)  # the installer's own rollback read, through PyEZ
         nc.read("get-rollback-information", rollback=str(sequence + 1), compare=str(sequence))
-        nc.read("get-rollback-information", rollback=str(sequence), compare=str(sequence + 1))
         requests = r.requests_for(sequence)
         self.assertEqual(len(device.sent), len(requests))
         for built, request in zip(device.sent, requests):

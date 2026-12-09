@@ -10,7 +10,7 @@ What it sends, and nothing else: the closed tuple ``FIXED_REQUESTS``, built once
 constants, plus ``get-rollback-information`` for one chosen history entry ``n`` in both argument orders
 (``rollback_requests``). These are the preflight's reads (``workstation.Executor._preflight`` and
 ``_delta``), the extension-service status read of the steps after it, and one extra rollback read that
-the installer does not send:
+the installer never sends:
 
 * the facts reads: ``get-software-information`` (also the Junos release for SOURCE.md),
   ``get-chassis-cluster-status``, ``get-chassis-inventory`` and the flow-session summary;
@@ -24,10 +24,13 @@ the installer does not send:
   (``transport.read_jet_status``: the health checks, upgrade, restart, status and uninstall):
   ``jet-application-status`` and the installer's fixed fallback, the ``command`` RPC with
   ``transport.JET_STATUS_COMMAND``;
-* ``get-rollback-information`` with ``rollback`` n+1 and ``compare`` n (the installer's order: the
-  older configuration is the base), then with ``rollback`` n and ``compare`` n+1 (reversed, an extra
-  read the installer never sends). The two replies show which argument Junos takes as the base (the
-  direction check).
+* ``get-rollback-information`` with ``rollback`` n and ``compare`` n+1, the installer's order
+  (``workstation.Executor._delta``; ``op_template.OpExecutor._delta`` sends the same on the box). It
+  gave what entry n added as ``+`` on vSRX 24.4R2.21 over NETCONF and on SRX4100 25.2R1-S1.4 through
+  the CLI (docs/evidence/2026-12-09-srx4100-rollback-direction). Then the other order, ``rollback``
+  n+1 and ``compare`` n: the extra read the installer never sends, kept for the direction check. Side
+  by side, the two replies show which order gives entry n's own change over NETCONF on the release
+  recorded.
 
 ``check_request`` is the one choke point. It runs on every request before any connection is made, and
 again in ``PyezChannel.send`` before the request leaves. It refuses ``file-show`` (it reads any file the
@@ -51,13 +54,14 @@ Trust and credentials, as ``tools/lab/signin_matrix.py`` and the installer do th
 What it writes, in the new directory given with ``--out`` (created 0700, files 0600, never
 overwritten): one file per reply, named as in tests/fixtures/install/README.md, holding the whole
 ``<rpc-reply>`` as ncclient received it, after redaction; and ``SOURCE.md``, one row per request (file,
-request, arguments, account class, Junos release, date) and the exact request XML. Redaction masks the
-text of every element named in ``state.SECRET_LEAVES`` (the parser's own list); in configuration text
-(the rollback deltas' ``<configuration-output>``, a command's ``<output>``), the value of every statement
-named there and every value on a line Junos marks ``## SECRET-DATA``; Junos ``$8$`` and ``$9$`` secrets
-and crypt-style hashes (``$6$`` and the like); and the user part of URLs. It then parses the result and
-refuses to write a reply in which any of them is left. Identifiers (host name, serial numbers,
-addresses, account names) are kept as the device sent them: review the files before committing any.
+request, arguments, account class, Junos release, date), which rollback read is the installer's order,
+and the exact request XML. Redaction masks the text of every element named in ``state.SECRET_LEAVES``
+(the parser's own list); in configuration text (the rollback deltas' ``<configuration-output>``, a
+command's ``<output>``), the value of every statement named there and every value on a line Junos marks
+``## SECRET-DATA``; Junos ``$8$`` and ``$9$`` secrets and crypt-style hashes (``$6$`` and the like); and
+the user part of URLs. It then parses the result and refuses to write a reply in which any of them is
+left. Identifiers (host name, serial numbers, addresses, account names) are kept as the device sent
+them: review the files before committing any.
 
 The rollback deltas are the one reply no select-only filter bounds: they hold whatever history entry n
 changed. ``--rollback-sequence`` has no default, so the operator chooses an entry whose change they know,
@@ -205,28 +209,31 @@ FIXED_REQUESTS: Tuple[Request, ...] = (
     Request("jet-application-status.xml", "jet-application-status", (("application-name", plan.DAEMON_FILE),)),
     Request("jet-status-command.xml", "command", body=transport.JET_STATUS_COMMAND, note="the installer's fallback"),
 )
-# The newest entry whose delta can be read: n+1 must be a rollback Junos keeps (workstation.Executor._delta).
+# The oldest entry whose delta can be read: n+1 must be a rollback Junos keeps (workstation.Executor._delta).
 MAX_SEQUENCE = transport.MAX_ROLLBACK - 1
+INSTALLER_ORDER = "the installer's order"
+OTHER_ORDER = "the extra read the installer never sends, kept for the direction check"
 
 
 def rollback_requests(sequence: int) -> Tuple[Request, Request]:
-    """History entry ``sequence``'s delta both ways: (rollback n+1, compare n) as the installer sends it,
-    then (rollback n, compare n+1)."""
+    """History entry ``sequence``'s delta both ways: (rollback n, compare n+1) as the installer sends it
+    (workstation.Executor._delta), then (rollback n+1, compare n), the extra read the installer never
+    sends, kept for the direction check."""
     if isinstance(sequence, bool) or not isinstance(sequence, int) or not 0 <= sequence <= MAX_SEQUENCE:
         raise Refused(f"the rollback sequence must be a whole number from 0 to {MAX_SEQUENCE}")
-    older, newer = str(sequence + 1), str(sequence)
+    newer, older = str(sequence), str(sequence + 1)
     return (
-        Request(
-            f"rollback-{older}-compare-{newer}.xml",
-            "get-rollback-information",
-            (("rollback", older), ("compare", newer)),
-            note="the installer's order",
-        ),
         Request(
             f"rollback-{newer}-compare-{older}.xml",
             "get-rollback-information",
             (("rollback", newer), ("compare", older)),
-            note="reversed, not sent by the installer: the direction check",
+            note=INSTALLER_ORDER,
+        ),
+        Request(
+            f"rollback-{older}-compare-{newer}.xml",
+            "get-rollback-information",
+            (("rollback", older), ("compare", newer)),
+            note=OTHER_ORDER,
         ),
     )
 
@@ -667,6 +674,12 @@ def source_text(rows: Sequence[Row], account_class: str, release: Optional[str],
         "stated it (the tool does not read it). Each file is the whole `<rpc-reply>` as ncclient received it, "
         "after redaction.",
         "",
+        "The two `get-rollback-information` rows are history entry n's delta both ways. Rollback n, compare n+1 is "
+        f"{INSTALLER_ORDER}, which gave what entry n added as `+` on vSRX 24.4R2.21 over NETCONF and on SRX4100 "
+        "25.2R1-S1.4 through the CLI (`docs/evidence/2026-12-09-srx4100-rollback-direction/`). Rollback n+1, "
+        f"compare n is {OTHER_ORDER}: read the two replies side by side to see which order gives entry n's own "
+        "change on this release.",
+        "",
         "Status: recorded by the tool, not reviewed. Nothing here answers a Q-INST-01 item until the owner "
         "reviews it.",
         "",
@@ -801,8 +814,9 @@ def parser() -> argparse.ArgumentParser:
         "--rollback-sequence",
         type=int,
         required=True,
-        help=f"the history entry n whose delta is read both ways (0..{MAX_SEQUENCE}); no filter bounds a delta, "
-        "so choose an entry whose change you know",
+        help=f"the history entry n (0..{MAX_SEQUENCE}) whose delta is read both ways: rollback n, compare n+1 "
+        f"({INSTALLER_ORDER}), then rollback n+1, compare n ({OTHER_ORDER}); no filter bounds a delta, so choose "
+        "an entry whose change you know",
     )
     ap.add_argument("--out", type=Path, required=True, help="a new directory for the replies and SOURCE.md")
     return ap

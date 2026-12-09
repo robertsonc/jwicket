@@ -30,10 +30,15 @@ sends only the installer's read requests (the preflight's, plus the extension-se
 steps after it, such as the health checks) and one extra read. The preflight's are the facts reads, the
 select-only `<get-configuration>` raw and inherited, `get-commit-information`, `file-list detail` of
 `plan.READ_DIRS` and `plan.S1_SCRIPT_DIRS`, the checksums the preflight reads (never `tls.key`), and
-`get-rollback-information` with `rollback` n+1 and `compare` n for one history entry n. The later steps'
-is the extension-service status of `jwicket.py`. The extra read is the same rollback with the arguments
-reversed, which the installer does not send, so that the two replies show which argument is the base. It
-never sends `file-show`, a `<get-configuration>` without the installer's filter, or a write. A set holds:
+`get-rollback-information` with `rollback` n and `compare` n+1 for one history entry n (the installer's
+order, the one the `rollback-delta-<n>.txt` row below describes). The later steps' is the
+extension-service status of `jwicket.py`. The extra read is the same rollback in the other order,
+`rollback` n+1 and `compare` n, which the installer never sends; it is kept for the direction check.
+Side by side, the two replies show which order gives entry n's own change over NETCONF on the recorded
+release; the SRX4100's answer through the CLI is in
+[`docs/evidence/2026-12-09-srx4100-rollback-direction/`](../../../docs/evidence/2026-12-09-srx4100-rollback-direction/README.md).
+The tool never sends `file-show`, a `<get-configuration>` without the installer's filter, or a write. A
+set holds:
 
 - one file per reply, named as in the table below (`rollback-<a>-compare-<b>.xml` for the two rollback
   reads, `jet-application-status.xml` and `jet-status-command.xml` for the status), each the whole
@@ -42,7 +47,7 @@ never sends `file-show`, a `<get-configuration>` without the installer's filter,
   community name, for example) and every value on a line Junos marks `## SECRET-DATA`; Junos `$8$` and
   `$9$` secrets and crypt-style hashes; and the user part of URLs;
 - `SOURCE.md`, which the tool writes: one row per request (file, request, arguments, account class,
-  Junos release, date) and the exact request XML.
+  Junos release, date), which rollback read is the installer's order, and the exact request XML.
 
 The tool keeps identifiers (host name, serial numbers, addresses, account names) as the device sent them.
 The two rollback deltas are the one reply no select-only filter bounds: they hold whatever the chosen
