@@ -209,8 +209,9 @@ Pre-releases are lab-only and unsupported (owner decision,
    than 2.93.0.
 6. **An Alpha Exit record, if there is one.** The notes are built before any Alpha Exit record can
    exist, so they say there is none. Once the owner's Alpha Exit record for the tag is on `main`,
-   by a reviewed pull request, with a `## Known limitations` section, save the published notes and
-   prepare the new ones:
+   by a reviewed pull request, with a `## Known limitations` section written one paragraph or list
+   item to a line (it is copied unchanged, as a `CHANGELOG.md` section is), save the published notes
+   and prepare the new ones:
 
    ```
    gh release view <tag> --repo <owner>/<repo> --json body --jq .body > notes.md

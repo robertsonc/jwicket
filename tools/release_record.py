@@ -11,9 +11,10 @@ Four subcommands, standard library only, never run on a device:
     read from ``jwicket_install.plan``: the device status, the posture warning, both access modes'
     warnings and root's one-time step for the state directory) and its M4 bootstrap lines, so the
     notes cannot drift from what the installer prints. ``@@CHANGES@@`` is the tag's section of
-    ``CHANGELOG.md``, copied unchanged; the notes are refused when that section is missing or has an
-    empty ``Changed`` or ``Known limitations`` part, and when any "What changed since <tag>" in them
-    names a release other than the newest release record in ``docs/releases/`` before this tag.
+    ``CHANGELOG.md``, copied unchanged; the notes are refused when that section is missing, has an
+    empty ``Changed`` or ``Known limitations`` part or a paragraph wrapped over lines, and when any
+    "What changed since <tag>" in them names a release other than the newest release record in
+    ``docs/releases/`` before this tag.
 
 ``record``
     After publication, by the owner (``make release-record TAG=<tag> REPO=<owner>/<repo>``):
@@ -139,6 +140,12 @@ _RECORD_FILE = re.compile(r"^(v[0-9]+\.[0-9]+\.[0-9]+\.dev[0-9]+)\.sha256sums\Z"
 _WHAT_CHANGED = re.compile(r"what\s+changed\s+since\s+`?([^\s`]*)", re.IGNORECASE)
 # A Markdown link whose target is not an absolute https URL: it would not resolve on the release page.
 _RELATIVE_LINK = re.compile(r"\]\((?!https://)[^)]*\)")
+# A line that starts a Markdown block of its own: a heading, a list item or a table row.
+_BLOCK_START = re.compile(r"^(?:#{1,6}[ \t]|[ ]{0,8}(?:[-*+]|[0-9]{1,9}[.)])[ \t]|[ ]{0,3}\|)")
+# A heading ends its block, so a paragraph may start on the next line.
+_HEADING_LINE = re.compile(r"^#{1,6}[ \t]")
+# A code-fence line; what is between two of them is code, which keeps its line breaks.
+_FENCE_LINE = re.compile(r"^[ ]*(?:```|~~~)")
 # 'gh --version' prints 'gh version <x.y.z> (<date>)' first (the format string 'gh version %s%s').
 _GH_VERSION = re.compile(r"^gh version v?([0-9]+)\.([0-9]+)\.([0-9]+)(?=\s|\Z)", re.ASCII)
 
@@ -400,9 +407,30 @@ def check_no_relative_links(text: str, what: str) -> None:
                           "the release page would not resolve it")
 
 
+def check_unwrapped(text: str, what: str) -> None:
+    """Each paragraph and list item on one line. Text copied unchanged into the release notes must not be
+    hard-wrapped: the release page is taken to show every line break, as GitHub shows one in a comment
+    (inferred), so a wrapped line would break mid-sentence there. Code fences are left alone."""
+    previous = ""
+    fenced = False
+    for line in text.split("\n"):
+        if _FENCE_LINE.match(line):
+            fenced, previous = not fenced, ""
+            continue
+        if fenced:
+            continue
+        if line.strip() and previous.strip() and not _BLOCK_START.match(line):
+            raise RecordError(
+                f"{what} carries a paragraph or list item on to the next line ({line.strip()[:60]!r}); "
+                "write each on one line, since the text is copied unchanged into the release notes"
+            )
+        previous = "" if _HEADING_LINE.match(line) else line
+
+
 def check_section(body: str, name: str) -> str:
     """A CHANGELOG.md section's body, checked: both ``CHANGELOG_PARTS`` with text, no relative link, nothing
-    that could be read as a placeholder. ``name`` is the tag, or ``Unreleased``, for the messages."""
+    that could be read as a placeholder, no hard-wrapped line. ``name`` is the tag, or ``Unreleased``, for
+    the messages."""
     parts = dict(_split(body, _H3)[1])
     for part in CHANGELOG_PARTS:
         if not parts.get(part, "").strip():
@@ -410,6 +438,7 @@ def check_section(body: str, name: str) -> str:
     if "@@" in body or "\r" in body:
         raise RecordError(f"the {name} section of CHANGELOG.md contains '@@' or a carriage return")
     check_no_relative_links(body, f"the {name} section of CHANGELOG.md")
+    check_unwrapped(body, f"the {name} section of CHANGELOG.md")
     return body
 
 
@@ -473,6 +502,7 @@ def check_template_slots(template: str) -> None:
         raise RecordError(
             "the release-notes template must hold the Alpha Exit line (ALPHA_EXIT_SLOT) once, on its own line"
         )
+    check_unwrapped(template, "the release-notes template")
 
 
 def check_what_changed(rendered: str, previous: str) -> None:
@@ -805,6 +835,7 @@ def record_limitations(record: str, tag: str, path: str) -> str:
     if "@@" in body or "\r" in body:
         raise RecordError(f"the known limitations of {path} contain '@@' or a carriage return")
     check_no_relative_links(body, f"the known limitations of {path}")
+    check_unwrapped(body, f"the known limitations of {path}")
     return body
 
 

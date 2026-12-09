@@ -1670,16 +1670,18 @@ marked "compare with `docs/releases/<tag>.sha256sums` on `main`".
 What changed comes from [`CHANGELOG.md`](../../CHANGELOG.md), not from the template: one `## <tag>`
 section per release, each with a `### Changed` and a `### Known limitations` part. `notes` fills
 `@@CHANGES@@` with the tag's section, unchanged, under "What changed since `@@PREVIOUS_TAG@@`", the
-newest release record in `docs/releases/` older than the tag. It exits 1 when the section is missing,
-when either part is empty, when the section has a relative link or `@@`, when the release before the
-tag in `CHANGELOG.md` is not that record (the previous release is not yet recorded on `main`, or a
-section is missing), and when any "What changed since" in the notes names another release (text left
-by hand in the template). The template also carries a standing `## Known limitations` block: G1 not
-passed and Q-SEC-01 not run; results owner-verified, never certified; R-17; `language python3`; the
-self-signed certificate checked by fingerprint; `MAX_UNFILTERED` at 500 (D25); the HA refusals and
-`HA unknown` for restricted operators; the shared per-source sign-in budget (architecture gap 3); and
-that only M1 and M3 have run on a device. A test ties its session cap, its sign-in budget and the
-device status to the code.
+newest release record in `docs/releases/` older than the tag. It exits 1 when the section is
+missing, when either part is empty, when the section has a relative link or `@@`, when the release
+before the tag in `CHANGELOG.md` is not that record (the previous release is not yet recorded on
+`main`, or a section is missing), and when any "What changed since" in the notes names another
+release (text left by hand in the template). It also exits 1 when a paragraph or list item of the
+section or the template runs on to a second line: the copy is unchanged, and the release page is
+taken to show every line break, as GitHub shows one in a comment (**inferred**). The template also
+carries a standing `## Known limitations` block: G1 not passed and Q-SEC-01 not run; results
+owner-verified, never certified; R-17; `language python3`; the self-signed certificate checked by
+fingerprint; `MAX_UNFILTERED` at 500 (D25); the HA refusals and `HA unknown` for restricted
+operators; the shared per-source sign-in budget (architecture gap 3); and that only M1 and M3 have
+run on a device. A test ties its session cap, its sign-in budget and the device status to the code.
 
 The block ends with one line for an Alpha Exit record (`ALPHA_EXIT_SLOT`). The notes are built from
 the tagged commit, before any Alpha Exit record can exist, so the line says there is none. After
@@ -1692,12 +1694,12 @@ python3 tools/release_record.py alpha-exit --tag <tag> --repo <owner>/<repo> --n
 ```
 
 It checks, with local `git` only, that the commit is on `origin/main` and holds the record, that the
-record names the tag and has a `## Known limitations` section with text, and that the notes are the
-tag's and hold the line once. Then it writes the notes with the line replaced by the record's link
-(pinned to that commit) and its known limitations, and prints the `gh release edit <tag> --repo
-<owner>/<repo> --notes-file notes-alpha.md` command. It never runs `gh`: the owner reads the file and
-runs that command. That an immutable release keeps its notes editable is **inferred**; the owner
-confirms it under D14 before relying on this step.
+record names the tag and has a `## Known limitations` section with text, each paragraph and list
+item on one line, and that the notes are the tag's and hold the line once. Then it writes the notes
+with the line replaced by the record's link (pinned to that commit) and its known limitations, and
+prints the `gh release edit <tag> --repo <owner>/<repo> --notes-file notes-alpha.md` command. It
+never runs `gh`: the owner reads the file and runs that command. That an immutable release keeps its
+notes editable is **inferred**; the owner confirms it under D14 before relying on this step.
 
 ### 11.7 Operator side
 
@@ -2074,7 +2076,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 2026-11-26 | Owner decision ("Accept", open question 32): ADR 0015 and section 7.12 accepted as a design, security review pending (D1); nothing built, so today's defaults and refusals still hold in the code. ADR 0015 supersedes ADR 0011 decision 4 item 2 and ADR 0012 decision 4 for the offered account-owned state directory only (open question 28's default unchanged; open question 30 not reopened). 7.12's acceptance cases numbered AC-006-45 to AC-006-50, all not met; 7.12's heading drops "(proposed)", with an anchor kept for the old link |
 | 2026-12-08 | Owner decision D27 ([governance](../governance.md#25-decisions-pending)): `--access tunnel` withdrawn, since SSH forwarding can be locked down and the SRX4100 refused it, and with it `--backend lab-token` for installs (it needs a loopback listener). `--access tls` is the only mode; both are refused with their reason (`ACCESS_TUNNEL_WITHDRAWN`, `LAB_BACKEND_WITHDRAWN`) before contact; a receipt of an earlier tunnel install is still read, and `status` and `open` say how to move it to TLS (`TUNNEL_WITHDRAWN`). `tunnel.py` became `reach.py`. Mentions of the tunnel elsewhere in this spec record the earlier design |
 | 2026-12-08 | Under D27, the install's NETCONF-removal stage removed: only `lab-token` installs planned it. `Options.remove_netconf_after` is gone; `--remove-netconf-after` is refused with its reason; `--keep-netconf` is accepted with a note that it has no effect. The uninstall's `--remove-shared` NETCONF stage, C12 and `REMOVE_NETCONF_WARNING` stay; an older receipt or commit history naming the stage still reads |
-| 2026-12-09 | Release notes (11.6): the change list and each release's known limitations come from `CHANGELOG.md`, checked against the previous release record; a standing known-limitations block and an Alpha Exit line filled after publication by `release_record.py alpha-exit`. Provenance (8.9): P-A and P-B need `gh` 2.93.0 or later, read once with `gh --version` (an older one records both as failed; `release_record.py record` and `fetch` refuse it), and P-B adds `--deny-self-hosted-runners`. Trust only narrows |
+| 2026-12-09 | Release notes (11.6): the change list and each release's known limitations come from `CHANGELOG.md`, checked against the previous release record and written one paragraph or list item to a line; a standing known-limitations block and an Alpha Exit line filled after publication by `release_record.py alpha-exit`. Provenance (8.9): P-A and P-B need `gh` 2.93.0 or later, read once with `gh --version` (an older one records both as failed; `release_record.py record` and `fetch` refuse it), and P-B adds `--deny-self-hosted-runners`. Trust only narrows |
 
 ## Sources
 

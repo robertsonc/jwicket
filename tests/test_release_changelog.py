@@ -242,6 +242,41 @@ class ReleaseNotesChangelogTests(NotesFixture):
             release_record.unreleased_section(changelog(linked, older))
         self.assertEqual(release_record.unreleased_section(changelog("## Unreleased\n\n" + SECTION_DEV7)), SECTION_DEV7)
 
+    def test_a_wrapped_paragraph_or_list_item_fails(self) -> None:
+        # The section is copied unchanged, so a hard wrap would show as a line break mid-sentence.
+        wrapped = {
+            "list item": SECTION_DEV7.replace("in plain words, with", "in plain words,\n  with"),
+            "list item, no indent": SECTION_DEV7.replace("in plain words, with", "in plain words,\nwith"),
+            "paragraph": SECTION_DEV7.replace("- **A change.**", "**The daemon:** a change\nover two lines."),
+            "bold label carried on": SECTION_DEV7.replace("- **A change.**", "Before,\n**A change.**"),
+        }
+        for label, body in wrapped.items():
+            with self.subTest(label), self.assertRaisesRegex(release_record.RecordError, r"on one line"):
+                self.render(text=dev7_changelog(body))
+        # Separate blocks on consecutive lines are not wraps: list items, a heading then text, code, a table.
+        unwrapped = (
+            "### Changed\n"
+            "**The daemon:**\n\n"
+            "- One.\n"
+            "- Two.\n"
+            "  - Two, nested.\n"
+            "1. Numbered.\n\n"
+            "```\n"
+            "make test\n"
+            "python3 tools/bundle.py --out dist/jwicket.py\n"
+            "```\n"
+            "After the code.\n"
+            "~~~\n"
+            "two lines\n"
+            "of code\n"
+            "~~~\n\n"
+            "| A | B |\n"
+            "| --- | --- |\n\n"
+            "### Known limitations\n"
+            "- One."
+        )
+        self.assertIn(unwrapped, self.render(text=dev7_changelog(unwrapped)))
+
     def test_stray_and_repeated_headings_fail(self) -> None:
         stray = dev7_changelog().replace("## v0.1.0.dev6 (2026-12-07)", "## Notes\n\n## v0.1.0.dev6")
         repeated = dev7_changelog() + f"\n## {TAG}\n\n{SECTION_DEV7}\n"
@@ -259,6 +294,7 @@ class ReleaseNotesChangelogTests(NotesFixture):
                 release_record.ALPHA_EXIT_SLOT, "Note: " + release_record.ALPHA_EXIT_SLOT
             ),
             "another title": MINI_TEMPLATE.replace("LAB ONLY, pre-release", "pre-release"),
+            "a wrapped line": MINI_TEMPLATE.replace("Source commit: `@@COMMIT@@`", "Source\ncommit: `@@COMMIT@@`"),
         }
         for label, template in cases.items():
             with self.subTest(label), self.assertRaises(release_record.RecordError):
@@ -474,6 +510,7 @@ class AlphaExitTests(NotesFixture):
             ("no section", RECORD.replace("## Known limitations", "## Limits")),
             ("empty section", RECORD.replace(LIMITATIONS, "")),
             ("relative link", RECORD.replace("this device", "[this device](../device.md)")),
+            ("wrapped", RECORD.replace("`HA unknown` on this device.", "`HA unknown` on\n  this device.")),
         ):
             with self.subTest(label), self.assertRaises(release_record.RecordError):
                 release_record.record_limitations(text, TAG, RECORD_PATH)
