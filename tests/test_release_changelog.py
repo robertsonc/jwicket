@@ -233,10 +233,10 @@ class ReleaseNotesChangelogTests(NotesFixture):
                 self.assertIn(SECTION_DEV7, self.render(text=text + "\n## v0.1.0.dev6\n\n" + SECTION_DEV7 + "\n"))
         self.assertIsNone(release_record.unreleased_section(changelog(older)))
         # With text it is checked as the next tag's section will be, and the message names Unreleased.
+        named = r"the Unreleased section of CHANGELOG\.md"
         for partial in ("### Changed\n\n- A change.", "- A line before any part.", "### Known limitations\n\n- One."):
-            with self.subTest(partial=partial):
-                with self.assertRaisesRegex(release_record.RecordError, r"the Unreleased section of CHANGELOG\.md"):
-                    release_record.unreleased_section(changelog("## Unreleased\n\n" + partial, older))
+            with self.subTest(partial=partial), self.assertRaisesRegex(release_record.RecordError, named):
+                release_record.unreleased_section(changelog("## Unreleased\n\n" + partial, older))
         linked = "## Unreleased\n\n" + SECTION_DEV7.replace("`docs/install.md`", "[the guide](docs/install.md)")
         with self.assertRaisesRegex(release_record.RecordError, r"Unreleased"):
             release_record.unreleased_section(changelog(linked, older))
