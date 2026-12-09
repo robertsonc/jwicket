@@ -202,3 +202,78 @@ test('reset() (sign-out) while the re-read runs: the call resolves aborted and i
   await api.get('/api/session');
   assert.equal(token(calls[2]), undefined, 'the re-read did not bring a token back after reset()');
 });
+
+/** /api/session gives `tokens[i]` on its i-th read (the last one after that); other routes answer 200. */
+function sessionTokens(...tokens) {
+  let reads = 0;
+  return (call) => {
+    if (call.url !== '/api/session') return reply(200, { meta: {} });
+    const csrf = tokens[Math.min(reads, tokens.length - 1)];
+    reads += 1;
+    return reply(200, { authenticated: true, user: 'admin', csrf });
+  };
+}
+
+test('a keep-alive sent with a stale token takes the token /api/session gives and goes out once more', async (t) => {
+  // Another tab of this browser signed in since: the server answers the keep-alive, but without the
+  // session's token it does not count it as activity.
+  const { api, calls } = await setup(t, sessionTokens('tok-new'));
+  api.setCsrf('tok-old');
+  await api.get('/api/health'); // reports the page-load input
+  api.noteActivity();
+  await advance(t, 61000, 1000);
+  const keepAlive = calls.filter((c) => c.url === '/api/session');
+  assert.deepEqual(keepAlive.map((c) => [token(c), c.headers['X-JWicket-Background']]), [
+    ['tok-old', undefined],
+    ['tok-new', undefined],
+  ], 'both foreground, the second with the new token');
+  await api.get('/api/health');
+  assert.equal(token(calls[calls.length - 1]), 'tok-new', 'later calls use the new token');
+});
+
+test('a keep-alive goes out once when its token is current, and at most twice when it is not', async (t) => {
+  const { api, calls } = await setup(t, sessionTokens('tok-1', 'tok-2', 'tok-3'));
+  api.setCsrf('tok-1');
+  await api.get('/api/health');
+  api.noteActivity();
+  await advance(t, 61000, 1000);
+  assert.deepEqual(calls.filter((c) => c.url === '/api/session').map(token), ['tok-1'], 'the current token: one keep-alive');
+  api.noteActivity();
+  await advance(t, 61000, 1000);
+  assert.deepEqual(calls.filter((c) => c.url === '/api/session').map(token), ['tok-1', 'tok-1', 'tok-2'],
+    'a stale token: one more keep-alive, and no third even though its answer names yet another token');
+});
+
+test('a keep-alive answered after reset() (sign-out) takes no token and is not sent again', async (t) => {
+  let release = null;
+  const { api, calls } = await setup(t, (c) => {
+    if (c.url !== '/api/session') return reply(200, { meta: {} });
+    if (release) return reply(200, { authenticated: false });
+    return new Promise((resolve) => {
+      release = () => resolve(reply(200, { authenticated: true, csrf: 'tok-new' }));
+    });
+  });
+  api.setCsrf('tok-old');
+  await api.get('/api/health');
+  api.noteActivity();
+  await advance(t, 61000, 1000);
+  assert.equal(typeof release, 'function', 'the keep-alive is in flight');
+  api.reset();
+  release();
+  await flush();
+  assert.equal(calls.filter((c) => c.url === '/api/session').length, 1);
+  await api.get('/api/session');
+  assert.equal(token(calls[calls.length - 1]), undefined, 'the answer did not bring a token back after reset()');
+});
+
+test('a keep-alive that finds the session ended still tells the shell, and is not sent again', async (t) => {
+  const { api, calls } = await setup(t, (c) => (c.url === '/api/session' ? reply(200, { authenticated: false, ended: { reason: 'idle', at: '2026-12-09T08:01:00Z' } }) : reply(200, { meta: {} })));
+  const seen = [];
+  api.onUnauthorized((data, path) => seen.push([data.reason, data.at, path]));
+  api.setCsrf('tok-1');
+  await api.get('/api/health');
+  api.noteActivity();
+  await advance(t, 61000, 1000);
+  assert.deepEqual(seen, [['idle', '2026-12-09T08:01:00Z', '/api/session']]);
+  assert.equal(calls.filter((c) => c.url === '/api/session').length, 1);
+});

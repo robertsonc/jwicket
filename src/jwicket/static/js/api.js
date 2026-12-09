@@ -11,6 +11,8 @@
 // * A GET answered 403 "csrf" holds the token of the browser's previous session (another tab signed in
 //   since): the call reads /api/session once, takes the token it gives and sends the GET once more.
 //   Concurrent calls share that one read. A POST is left to its caller (signOut does the same itself).
+//   A keep-alive answered with another token than the one it carried (the server did not count it)
+//   takes that token and goes out once more.
 // * 401 is reported to the shell (back to sign-in with the server's reason) and still resolves.
 // * 429 honours Retry-After: the call resolves with retryAfter seconds, and later calls for the same
 //   endpoint wait until then instead of hammering the device. With opts.retry429 the call waits and
@@ -25,7 +27,8 @@
 //   call is made, before any wait. Every other GET carries X-JWicket-Background: 1, and the server
 //   leaves its idle clock alone for it, so timer-driven polls never keep a session alive. A POST never
 //   carries the header. When the operator was active but no foreground request went out within 60 s,
-//   a keep-alive (GET /api/session) reports the activity, at most once a minute.
+//   a keep-alive (GET /api/session) reports the activity, at most once a minute, plus the one resend
+//   with a newer token described above.
 // * Network errors resolve { ok: false, status: 0 }. A GET whose connection was refused or closed
 //   quickly (within 5 s) is tried once more after 1.5 s; a POST is never retried.
 // * download() fetches a file (the inventory export) so that only a 200 body becomes a file.
@@ -126,16 +129,33 @@ function keepAliveTick() {
   // Signed out, hidden or idle: no keep-alive (the next input arms it again).
   if (!csrf || hidden() || idleNow) return;
   lastKeepAlive = now;
+  sendKeepAlive(true);
+}
+
+/** The keep-alive itself; `again`: it may go out once more with a newer token (see below). */
+function sendKeepAlive(again) {
+  const sent = csrf;
+  const gen = generation;
   get('/api/session', null, { foreground: true }).then((res) => {
     const d = res && res.data;
-    if (res && res.ok && d && d.authenticated === false && unauthorizedHandler) {
+    if (!res || !res.ok || !d) return;
+    if (d.authenticated === false && unauthorizedHandler) {
       const ended = d.ended && typeof d.ended === 'object' ? d.ended : {};
       try {
         unauthorizedHandler({ reason: ended.reason || 'unknown', at: ended.at || null }, '/api/session');
       } catch (_err) {
         // The shell's handler must never break the keep-alive.
       }
+      return;
     }
+    // Another tab of this browser signed in since, so the browser's session has another token, and
+    // the server did not count a keep-alive sent with the old one (only a request with the session's
+    // token refreshes its idle clock). Take the new token and send the keep-alive once more with it.
+    // A later read then shows whether the session is another user's (meta.read_as; the shell checks).
+    if (!again || gen !== generation || d.authenticated !== true) return;
+    if (typeof d.csrf !== 'string' || !d.csrf || d.csrf === sent) return;
+    setCsrf(d.csrf);
+    sendKeepAlive(false);
   });
 }
 

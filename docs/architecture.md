@@ -395,7 +395,9 @@ or with any other value, and every POST, whatever its headers
 header on every GET unless the operator used the keyboard, pointer, wheel or touch screen, or
 brought the tab back into view, since its last foreground request. When such input has waited 60 s
 without a foreground request to report it, the browser sends a keep-alive (`GET /api/session`), at
-most once a minute ([`static/js/api.js`](../src/jwicket/static/js/api.js)). So a console left
+most once a minute ([`static/js/api.js`](../src/jwicket/static/js/api.js)); when the answer names
+another token than the one it carried (another tab signed in since), it takes that token and sends
+the keep-alive once more. So a console left
 polling ends 15 minutes after its operator's last input. The header can only shorten a session:
 it skips one update of the idle clock and never moves a deadline later; an expired session is
 refused whatever the header says; and a forged header affects only the sender's own session. The

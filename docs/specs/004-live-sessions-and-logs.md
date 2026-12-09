@@ -176,7 +176,9 @@ signed-in operator, Spec 001's included, answers a request without a live web se
   `test_http_server.py`; `test_auth.py`). The browser sends it on every GET made without operator
   input since its last foreground request, so timed polls alone never keep a session alive; when
   the operator was active but no foreground request went out within 60 s, it sends one
-  `GET /api/session` with the token to say so, at most once a minute
+  `GET /api/session` with the token to say so, at most once a minute. When the answer names
+  another token (another tab of the browser signed in since, so the server did not count it), the
+  browser takes it and sends the keep-alive once more
   ([`static/js/api.js`](../../src/jwicket/static/js/api.js)).
 
 ### 5.2 Sessions
