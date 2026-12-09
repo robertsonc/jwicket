@@ -1641,27 +1641,52 @@ github.ref }}, cancel-in-progress: false}`; `timeout-minutes` on every job.
 | --- | --- | --- | --- |
 | `verify` | | `contents: read` | Checkout (`fetch-depth: 0`); `tools/release_check.py --tag "$GITHUB_REF_NAME" --sha "$GITHUB_SHA"`: tag pattern, three versions equal to the tag, commit reachable from `origin/main`, `vars.JWICKET_IMMUTABLE_RELEASES == 'true'` |
 | `test` | `verify` | `contents: read` | Python 3.7 (the SRX's; on ubuntu-22.04, as setup-python has no 3.7 for ubuntu-24.04), 3.9 and 3.13: unit tests and the isolated bundle self-test |
-| `build` | `test` | `contents: read` | Python 3.12: `tools/bundle.py --out dist/jwicket.py --source-ref "$GITHUB_SHA"`, again with `--check`; the isolated self-test and a `jwicket_selftest.py` copy run with no arguments; `PYTHONPATH=tools python -m jwicket_install.build_op` to `dist/jwicket-install-op.py`; `tools/build_wheel.py --out dist --source-date-epoch <commit time>` (no `Requires-Dist`, no build backend); `requirements-install.txt`; `SHA256SUMS` of the four assets; `RELEASE-NOTES.md` by `tools/release_record.py notes`; the SHA-256 values as outputs; one artifact (7 days, `if-no-files-found: error`) |
+| `lint` | `verify` | `contents: read` | Python 3.12: `pip install -r requirements-dev.txt` (ruff and mypy pinned by version, not by hash: the only install in `release.yml` without hashes), `ruff check src tests tools deploy`, `mypy` |
+| `js` | `verify` | `contents: read` | Node 22 (`actions/setup-node`, `package-manager-cache: false`): `node --test tests/js/*.test.mjs`, then `node --js-regexp-modifiers --test tests/js/regexvm.test.mjs tests/js/query.test.mjs` with `JWICKET_REQUIRE_REGEXP_MODIFIERS=1`, so the modifier-group cases of both files run instead of skipping. Node 22's engine has the `caseModifierGroups` quirk, so `regexvm.js` refuses groups that change `i` there; `regexvm.test.mjs` runs the other branch, which an engine without the quirk takes, in a second copy of the module whose quirk probes get the spec answers, and checks it against the spec. No engine in CI lacks the quirk, so no CI job compares that branch with such an engine's native answers |
+| `install-test` | `verify` | `contents: read` | Python 3.12: PyYAML by version and wheel hash, then the unit tests with `JWICKET_REQUIRE_YAML=1` (the YAML contract tests fail instead of skipping) |
+| `install-autospec` | `verify` | `contents: read` | Python 3.12: `pip install --require-hashes -r requirements-install.txt`, then the unit tests with `JWICKET_REQUIRE_PYEZ=1` (fakes built from the real PyEZ, `paramiko` and `scp` signatures) |
+| `build` | `test`, `lint`, `js`, `install-test`, `install-autospec` | `contents: read` | Python 3.12: `tools/bundle.py --out dist/jwicket.py --source-ref "$GITHUB_SHA"`, again with `--check`; the isolated self-test and a `jwicket_selftest.py` copy run with no arguments; `PYTHONPATH=tools python -m jwicket_install.build_op` to `dist/jwicket-install-op.py`; `tools/build_wheel.py --out dist --source-date-epoch <commit time>` (no `Requires-Dist`, no build backend); `requirements-install.txt`; `SHA256SUMS` of the four assets; `RELEASE-NOTES.md` by `tools/release_record.py notes`; the SHA-256 values of `SHA256SUMS`, the bundle, the op script and `RELEASE-NOTES.md` as outputs; one artifact (7 days, `if-no-files-found: error`) |
 | `rebuild` | `build` | `contents: read` | Python 3.7 (ubuntu-22.04), 3.9 and 3.13: the three builds again, same `--source-ref`; `build`'s SHA-256 values required |
-| `attest` | `build`, `rebuild` | `contents: read`, `id-token: write`, `attestations: write` | `if: ${{ !github.event.repository.private \|\| vars.JWICKET_ATTEST == 'true' }}` (the field's presence in the push payload **inferred**); `sha256sum -c SHA256SUMS`; `actions/attest` with `subject-checksums: dist/SHA256SUMS` ([gh-attest], **verified** input) |
-| `publish` | `build`, `rebuild`, `attest` | `contents: write` | `environment: lab-prerelease`; `if: ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success' && needs.rebuild.result == 'success' && (needs.attest.result == 'success' \|\| (needs.attest.result == 'skipped' && github.event.repository.private)) }}`, written out because "If a job fails or is skipped, all jobs that need it are skipped unless the jobs use a conditional expression that causes the job to continue" ([gh-syntax], **verified**). No checkout; `sha256sum -c SHA256SUMS` and `build`'s outputs; `gh release create "$GITHUB_REF_NAME" <assets> --repo "$GITHUB_REPOSITORY" --prerelease --verify-tag --latest=false --draft --title "J-Wicket $GITHUB_REF_NAME (lab only, pre-release)" --notes-file dist/RELEASE-NOTES.md`; after `attest`, `gh release edit "$GITHUB_REF_NAME" --draft=false`, `gh release verify` and `gh release verify-asset` per asset (reads retried at 5, 10, 20 and 40 s), and on failure (immutable releases off) `gh release delete "$GITHUB_REF_NAME" --yes` (the tag stays) and the job fails; when `attest` was skipped the draft waits for the owner's signature (11.5). `GH_TOKEN: ${{ github.token }}` ([gh-release-create], [gh-cli-actions], **verified**) |
+| `attest` | `build`, `rebuild` | `contents: read`, `id-token: write`, `attestations: write` | `if: ${{ !github.event.repository.private \|\| vars.JWICKET_ATTEST == 'true' }}` (the field's presence in the push payload **inferred**); `sha256sum -c SHA256SUMS`, and `SHA256SUMS` and `RELEASE-NOTES.md` against `build`'s outputs; `actions/attest` with `subject-checksums: dist/SHA256SUMS` ([gh-attest], **verified** input) |
+| `publish` | `build`, `rebuild`, `attest` | `contents: write` | `environment: lab-prerelease`; `if: ${{ !cancelled() && github.event_name == 'push' && needs.build.result == 'success' && needs.rebuild.result == 'success' && (needs.attest.result == 'success' \|\| (needs.attest.result == 'skipped' && github.event.repository.private)) }}`, written out because "If a job fails or is skipped, all jobs that need it are skipped unless the jobs use a conditional expression that causes the job to continue" ([gh-syntax], **verified**). No checkout; `sha256sum -c SHA256SUMS`, `SHA256SUMS` and `RELEASE-NOTES.md` against `build`'s outputs, and six files; `gh release create "$GITHUB_REF_NAME" <assets> --repo "$GITHUB_REPOSITORY" --prerelease --verify-tag --latest=false --draft --title "J-Wicket $GITHUB_REF_NAME (lab only, pre-release)" --notes-file dist/RELEASE-NOTES.md`; after `attest`, `gh release edit "$GITHUB_REF_NAME" --draft=false`, `gh release verify` and `gh release verify-asset` per asset (reads retried at 5, 10, 20 and 40 s), and on failure (immutable releases off) `gh release delete "$GITHUB_REF_NAME" --yes` (the tag stays) and the job fails; when `attest` was skipped the draft waits for the owner's signature (11.5). `GH_TOKEN: ${{ github.token }}` ([gh-release-create], [gh-cli-actions], **verified**) |
 
-`release.yml` and `ci.yml` pass actionlint 1.7.12 (CI's pin, tarball SHA-256 checked) and 1.7.7.
+`lint`, `js`, `install-test` and `install-autospec` run the commands of `ci.yml`'s jobs of the same
+names on the tagged commit, and `build` needs all of them, so a release is built only from a commit
+that passes them in the same run ([`tests/test_release_gates.py`](../../tests/test_release_gates.py)
+keeps the commands equal). `release_check.py` checks that the commit is on `main`, not that CI
+passed on it. `ci.yml`'s `bundle` and `reproduce` checks are `build`'s and `rebuild`'s here, and its
+`test` job also runs Python 3.11. Three `ci.yml` jobs run only there:
+
+- `ansible`: `ansible-playbook --syntax-check` and the behaviour checks against a recording fake.
+  The playbooks are not a release asset (they run from a checkout, 6.3); `install-test` still runs
+  their text, structure and contract checks here.
+- `actionlint`: it checks the workflow files themselves, and a release run is already running the
+  tagged `release.yml`. CI runs it on every pull request and on each push to `main`, and
+  `make actionlint` runs it locally, but nothing in the tree requires it to pass before a merge: that
+  would be a required status check, which 11.2 does not propose.
+- `container`: the image is not a release asset; an operator builds it from a published
+  pre-release (`make container-context TAG= REPO=`, 6.4).
+
+Before the gates above were added, `release.yml` and `ci.yml` passed actionlint 1.7.12 (CI's pin,
+tarball SHA-256 checked) and 1.7.7. With the gates, that is **unverified** until CI's `actionlint`
+job passes on them and the owner runs 1.7.7 again.
 `gh` is preinstalled on GitHub-hosted runners (**verified**), so no third-party action gets a
 `contents: write` token; with assets, `gh release create` makes a draft, uploads, then publishes
 (**verified**), which suits immutable releases.
 
 ### 11.4 Pins
 
-Full commit SHAs with the version as a comment, resolved with `git ls-remote` and dated by a shallow
-fetch on 2026-11-24; all lightweight tags. `ci.yml` is pinned the same way in this change and gains
-the install, autospec, reproduce, Ansible, actionlint and container jobs. The node24 actions need runner
-2.327.1 or later ([gh-checkout], **verified**), which GitHub-hosted runners meet.
+Full commit SHAs with the version as a comment. All but `actions/setup-node` were resolved with
+`git ls-remote` and dated by a shallow fetch on 2026-11-24, and all of those are lightweight tags.
+`ci.yml` is pinned the same way in this change and gains the install, autospec, reproduce, Ansible,
+actionlint and container jobs. The node24 actions need runner 2.327.1 or later ([gh-checkout],
+**verified**), which GitHub-hosted runners meet.
 
 | Action | Version | Commit | Commit date |
 | --- | --- | --- | --- |
 | `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` | 2026-07-17 |
 | `actions/setup-python` | v7.1.0 | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` | 2026-10-21 |
+| `actions/setup-node` | v7.1.0 | `949feb2413d6458794dcd2491c4babbbce0c15c1` | not recorded. Not resolved here: `release.yml` copies `ci.yml`'s pin (there since 2026-11-25), and the version is `ci.yml`'s comment |
 | `actions/upload-artifact` | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` | 2026-10-07 |
 | `actions/download-artifact` | v8.0.2 | `9000827ccba6bdab643e8b6fd33ac0654aef8333` | 2026-10-07 |
 | `actions/attest` | v4.2.2 | `1e69f48acb82d1966a394da916b4c1698aa569d6` | 2026-08-04 |
@@ -1895,7 +1920,8 @@ The installers are terminal programs; these are their "UI" requirements, all ope
 - **Credentials, secrets, host identity, supply chain, Ansible, injection and device replies:**
   INV-07 to INV-09, INV-12, 6.3, 7.11, 8.9, 8.10, SC-18 and SC-19: agent, key or prompt only;
   select-only reads; host keys on every connection; immutable, attested, reproducible pre-releases
-  with SHA-pinned actions and hash-pinned dependencies; no `shell=True`, `eval` or `exec`; size caps
+  with SHA-pinned actions and hash-pinned shipped and installed dependencies (the release's `lint`
+  job installs ruff and mypy by version only, 11.3); no `shell=True`, `eval` or `exec`; size caps
   and no DTDs on replies; device text never a path, template or command.
 - **Residual risks.** The gate is an attestation; R-MODEL and the production signs cannot detect a
   production cloud vSRX, or lab hardware attested falsely. In its window the bootstrap is active

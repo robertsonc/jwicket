@@ -1,4 +1,5 @@
-// Unit tests for src/jwicket/static/js/query.js. Run: node --test tests/js/
+// Unit tests for src/jwicket/static/js/query.js. Run: make test-js, which also runs this file with
+// node --js-regexp-modifiers, so that the modifier-group cases run (see regexvm.test.mjs).
 // Rows and inventory below are synthetic, shaped like the /api/sessions and /api/inventory replies.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -1051,6 +1052,11 @@ test('regular expressions: modifier groups run in the matcher where the engine r
     new RegExp('(?i:a)'); // eslint-disable-line no-new
   } catch (_e) {
     modifiers = false; // Node 22 without --js-regexp-modifiers
+  }
+  // CI's js jobs and make test-js set this for the run with --js-regexp-modifiers: there the cases
+  // below must run, not stop at the engine's syntax error.
+  if (process.env.JWICKET_REQUIRE_REGEXP_MODIFIERS === '1') {
+    assert.ok(modifiers, 'this engine refuses (?i:a): run node with --js-regexp-modifiers (Node 22) or a newer Node');
   }
   // Under smart case (no capital letter) the filter runs with i, so (?i:...) leaves i as it is and
   // (?-i:...) changes it. Where the engine applies such a change wrongly (V8 12.4 and 13.6, see
