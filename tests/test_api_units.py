@@ -88,10 +88,24 @@ class ReadSnapshotTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual([s["id"] for s in payload["scopes"]], ["root", "lsys:LS-1"])
 
-    def test_mnha_detected_when_cluster_rpc_unsupported(self) -> None:
-        _, payload, _ = self.snapshot({"get-software-information": SW, "get-configuration": MNHA_CFG,
-                                       "get-chassis-cluster-status": RpcUnsupported("not enabled")})
-        self.assertEqual(payload["ha"]["mode"], "mnha")
+    def test_mnha_describes_the_local_node_not_the_topology(self) -> None:
+        another_peer = "<peer-id><name>peer-c</name><peer-ip>192.0.2.3</peer-ip></peer-id>"
+        for visible_peers in (PEER, PEER + another_peer):
+            with self.subTest(visible_peers=visible_peers):
+                cfg = xml(f"<configuration><chassis><high-availability>{visible_peers}"
+                          "</high-availability></chassis></configuration>")
+                _, payload, dev = self.snapshot({
+                    "get-software-information": SW, "get-configuration": cfg,
+                    "get-chassis-cluster-status": RpcUnsupported("not enabled"),
+                })
+                self.assertEqual(payload["ha"], {
+                    "status": "ok", "mode": "mnha",
+                    "message": ("Multinode High Availability is configured. This page shows only this firewall, "
+                                "an independent node in the MNHA setup. Peer health was not checked."),
+                })
+                self.assertEqual([c[0] for c in dev.calls],
+                                 ["get-software-information", "get-configuration", "get-chassis-cluster-status"])
+                self.assertNotIn("192.0.2.", json.dumps(payload))
 
     def test_each_panel_fails_on_its_own(self) -> None:
         _, payload, _ = self.snapshot({"get-software-information": RpcDenied("no"),
@@ -168,6 +182,7 @@ class ReadSnapshotTests(unittest.TestCase):
                                                   "get-chassis-cluster-status": cluster, "mnha": MNHA_CFG})
                 _, payload = api.read_snapshot(self.app, self.session(dev), "root")
                 self.assertEqual(payload["ha"]["mode"], "mnha")
+                self.assertIn("an independent node in the MNHA setup", payload["ha"]["message"])
                 self.assertIn("Peer health was not checked", payload["ha"]["message"])
                 self.assertNotIn("192.0.2.2", json.dumps(payload))
                 self.assertEqual(dev.calls[-1], ("get-configuration", MNHA_FILTER))

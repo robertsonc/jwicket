@@ -571,7 +571,8 @@ def _read_ha(device: DeviceSession, config: Optional[Element], minimal: bool) ->
     configured = facts.mnha_peer_configured(config)
     if configured is True:
         return {"status": "ok", "mode": "mnha",
-                "message": "Multinode High Availability is configured. Peer health was not checked."}
+                "message": ("Multinode High Availability is configured. This page shows only this firewall, "
+                            "an independent node in the MNHA setup. Peer health was not checked.")}
     if configured is False or cluster.get("status") != "ok":
         return cluster
     message = "No active Multinode HA peer was visible. The configuration may be absent or restricted."
