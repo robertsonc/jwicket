@@ -13,8 +13,8 @@ export const PRERELEASE_LABEL = 'Lab pre-release: unsupported, not security-revi
 /** The same words as the sign-in screen's first fact. */
 export const READ_ONLY = 'Read-only: no code path changes the configuration';
 
-// GET /api/session's `build`: the first 16 hex characters of the bundle's payload SHA-256 (api.py),
-// or null when the daemon does not run from a bundle.
+// The `build` of GET /api/session and of the sign-in reply (api.py release_facts): the first 16 hex
+// characters of the bundle's payload SHA-256, or null when the daemon does not run from a bundle.
 const BUILD = /^[0-9a-f]{16}$/;
 
 const BACKENDS = {
@@ -60,6 +60,8 @@ export function aboutFacts(session, { sessionLine = null } = {}) {
   const version = typeof s.version === 'string' && s.version ? s.version : '';
   rows.push({ label: 'Version', value: version ? `J-Wicket ${version}` : 'Not reported', notes: [], mono: Boolean(version) });
   const build = buildDigest(s);
+  // Only an explicit null from the server says J-Wicket is not running from a bundle. A missing or
+  // malformed value says nothing about why, so the row claims no cause.
   rows.push(
     build
       ? {
@@ -71,7 +73,7 @@ export function aboutFacts(session, { sessionLine = null } = {}) {
       : {
           label: 'Build',
           value: 'Not reported',
-          notes: ['J-Wicket is not running from a bundle (jwicket.py), for example on the development server.'],
+          notes: s.build === null ? ['J-Wicket is not running from a bundle (jwicket.py), for example on the development server.'] : [],
         },
   );
   const backend = typeof s.backend === 'string' ? s.backend : '';

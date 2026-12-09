@@ -60,13 +60,17 @@ test('nothing invented: a missing or malformed value says "Not reported"', () =>
   const r = byLabel(about.aboutFacts({}, {}));
   assert.equal(r.Version.value, 'Not reported');
   assert.equal(r.Build.value, 'Not reported');
-  assert.match(r.Build.notes[0], /not running from a bundle/);
+  assert.deepEqual(r.Build.notes, [], 'a missing build says nothing about why it is missing');
   assert.equal(r['Sign-in backend'].value, 'Not reported');
   assert.equal(r['Session limits'].value, 'Not reported');
   assert.deepEqual(r['Session limits'].notes, []);
-  for (const build of [null, '', '0123456789ABCDEF', '0123456789abcde', '0123456789abcdef0', 7, '<b>0123456789ab</b>']) {
+  for (const build of [null, undefined, '', '0123456789ABCDEF', '0123456789abcde', '0123456789abcdef0', 7, '<b>0123456789ab</b>']) {
     assert.equal(about.buildDigest({ build }), null, String(build));
-    assert.equal(byLabel(about.aboutFacts({ build })).Build.value, 'Not reported', String(build));
+    const row = byLabel(about.aboutFacts({ build })).Build;
+    assert.equal(row.value, 'Not reported', String(build));
+    // Only the server's explicit null means "not running from a bundle"; anything else claims no cause.
+    if (build === null) assert.deepEqual(row.notes, ['J-Wicket is not running from a bundle (jwicket.py), for example on the development server.']);
+    else assert.deepEqual(row.notes, [], String(build));
   }
   const odd = byLabel(about.aboutFacts({ backend: 'constructor' }));
   assert.deepEqual(odd['Sign-in backend'].notes, [], 'only the known backends get a note');
@@ -79,6 +83,20 @@ test('lab-token and fixture backends say what they are; the per-user limit is no
   const fx = byLabel(about.aboutFacts({ ...SIGNED_IN, backend: 'fixture', max_sessions_per_user: 1 }, { sessionLine: LINE }));
   assert.match(fx['Sign-in backend'].notes[0], /development server, not a Junos session/);
   assert.deepEqual(fx['Session limits'].notes, ['At most 1 J-Wicket session per Junos user; one more sign-in by the same user closes the oldest.']);
+});
+
+test('a sign-in reply over a stale or empty page-load read: version and build both from the reply', () => {
+  // main.js builds the session as { ...S.server, ...signInReply }. S.server is what GET /api/session
+  // said at page load: another process's after an upgrade, or {} when it got no answer. The sign-in
+  // reply carries version and build (api.py release_facts), so both come from the process that
+  // accepted the sign-in.
+  const pageLoad = { ...SIGNED_IN, version: '0.1.0.dev6', build: '0123456789abcdef' };
+  const reply = { ...SIGNED_IN, version: '0.1.0.dev7', build: 'fedcba9876543210' };
+  assert.equal(about.buildLine({ ...pageLoad, ...reply }), 'J-Wicket 0.1.0.dev7, build fedcba9876543210');
+  assert.equal(about.buildLine({ ...{}, ...reply }), 'J-Wicket 0.1.0.dev7, build fedcba9876543210');
+  const fromSrc = byLabel(about.aboutFacts({ ...pageLoad, ...reply, build: null })).Build;
+  assert.equal(fromSrc.value, 'Not reported');
+  assert.match(fromSrc.notes[0], /not running from a bundle/);
 });
 
 test('buildLine: what a tester copies into a report', () => {

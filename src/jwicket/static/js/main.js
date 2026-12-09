@@ -1693,7 +1693,8 @@ function openDevicePanel() {
  * About J-Wicket: the pre-release label, the version and build, the backend, the session limits, that
  * it only reads, and where the documentation is (about.js). From the rail and the command palette, so
  * it is there with the rail collapsed and on a phone, where the rail's foot is hidden. It uses only
- * what GET /api/session already gave this tab.
+ * what GET /api/session or the sign-in reply already gave this tab; both carry the version and the
+ * build of the process that answered (api.py release_facts).
  */
 function openAbout() {
   const s = S.session || S.server || {};
