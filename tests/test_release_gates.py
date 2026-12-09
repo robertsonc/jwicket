@@ -4,8 +4,10 @@ release.yml's ``build`` needs ``test`` and four gate jobs that run the commands 
 same names: ``lint`` (ruff, mypy), ``js`` (the browser-module tests, then regexvm with modifier groups
 on), ``install-test`` (the YAML contract tests) and ``install-autospec`` (the installer's tests against
 the real PyEZ, paramiko and scp signatures). These checks keep each gate equal to its ci.yml job, step
-by step; keep every other ci.yml job either matched by a release job or named in Spec 006 section
-11.3 with the reason it runs only in ci.yml; keep ``make test-js`` running the js job's commands; and
+by step; keep anything that would let ``build`` run after a failed check (``continue-on-error``, or an
+``if:`` on ``build``, on a job it needs or on one of their steps) out of release.yml; keep every other
+ci.yml job either matched by a release job or named in Spec 006 section 11.3 with the reason it runs
+only in ci.yml; keep ``make test-js`` running the js job's commands; and
 keep the run with ``--js-regexp-modifiers`` failing, not skipping, where the engine has no modifier
 groups. As ``lint`` runs ruff and mypy installed without hashes in the same run as ``build``, they also
 keep ``attest`` and ``publish`` checking every file ``build`` uploads against ``build``'s outputs,
@@ -111,11 +113,21 @@ class TextChecks(unittest.TestCase):
         self.assertEqual(recipe, [JS_RUN, f"{REQUIRE_MODIFIERS}=1 {MODIFIER_RUN}"])
         self.assertIn("NODE ?= node", read(MAKEFILE).splitlines())
 
-    def test_spec_names_every_gate_and_every_ci_only_job(self) -> None:
+    def test_spec_names_every_gate_and_every_ci_only_job_with_its_reason(self) -> None:
         section = spec_section("### 11.3 Jobs")
-        for name in GATES + CI_ONLY:
+        for name in GATES:
             with self.subTest(job=name):
                 self.assertTrue(f"`{name}`" in section, f"Spec 006 section 11.3 does not name `{name}`")
+        for name in CI_ONLY:
+            with self.subTest(job=name):
+                reason = re.search(rf"(?m)^- `{re.escape(name)}`: (.+)$", section)
+                if reason is None:
+                    self.fail(f"Spec 006 section 11.3 has no bullet giving the reason `{name}` runs only in ci.yml")
+                self.assertGreaterEqual(len(reason.group(1).split()), 6, reason.group(0))
+
+    def test_no_job_or_step_continues_on_error(self) -> None:
+        # With continue-on-error a failed gate counts as passed, and build, then publish, would run.
+        self.assertNotIn("continue-on-error", read(RELEASE))
 
 
 class GateTests(unittest.TestCase):
@@ -133,6 +145,24 @@ class GateTests(unittest.TestCase):
         for name in GATES:
             with self.subTest(job=name):
                 self.assertEqual(needs_of(self.release[name]), ("verify",))
+
+    def test_nothing_lets_build_run_after_a_failed_check(self) -> None:
+        # A job whose needed job failed is skipped unless its if: continues it (always(), !cancelled(),
+        # failure()), and a step with if: false makes its job pass without the check. publish then
+        # sees only needs.build.result. So build and the jobs it needs have no if: at all, at job or
+        # step level, and no job or step anywhere sets continue-on-error.
+        for name in ("build",) + needs_of(self.release["build"]):
+            job = self.release[name]
+            with self.subTest(job=name):
+                self.assertNotIn("if", job)
+                self.assertNotIn("continue-on-error", job)
+                for step in steps(job):
+                    self.assertNotIn("if", step, step.get("name", step.get("uses")))
+        for name, job in self.release.items():
+            with self.subTest(job=name):
+                self.assertNotIn("continue-on-error", job)
+                for step in steps(job):
+                    self.assertNotIn("continue-on-error", step, step.get("name", step.get("uses")))
 
     def test_every_ci_job_is_a_gate_matched_or_named_as_ci_only(self) -> None:
         self.assertEqual(set(self.ci), set(GATES) | set(MATCHED) | set(CI_ONLY))
@@ -166,7 +196,7 @@ class GateTests(unittest.TestCase):
                     self.assertIs(step["with"]["package-manager-cache"], False)
                 self.assertNotIn("outputs", job)  # nothing a gate computes reaches build
 
-    def test_the_js_jobs_run_regexvm_again_with_modifier_groups_required(self) -> None:
+    def test_the_js_jobs_run_the_modifier_tests_again_with_modifier_groups_required(self) -> None:
         for workflow, jobs in (("release.yml", self.release), ("ci.yml", self.ci)):
             with self.subTest(workflow=workflow):
                 expected = [(JS_RUN, (), ""), (MODIFIER_RUN, ((REQUIRE_MODIFIERS, "1"),), "")]
