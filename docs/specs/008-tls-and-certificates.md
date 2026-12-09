@@ -26,7 +26,7 @@ The eight decisions, each with its proposed answer. Every answer is **proposed**
 | 3 | Certificate profile | **Proposed:** the common name and one IP subjectAltName are the listen address; no DNS name; `CA:FALSE` (critical) and serverAuth; SHA-256; 90 days, at most 397; the shell unit states the two extensions once a device run shows the box's `openssl` accepts them (not built) | 6.3 |
 | 4 | Protocol policy | **Proposed:** fixed in code, with no settings key. TLS 1.2 minimum, TLS 1.3 where the OpenSSL offers it, compression off (built). TLS 1.2 suites `ECDHE+AESGCM:ECDHE+CHACHA20:!aNULL:!eNULL` and renegotiation off, in a later code change (not built). TLS 1.3 suites stay the OpenSSL defaults: Python's `ssl` cannot set them | 6.4 |
 | 5 | Client trust | **Proposed:** the certificate's SHA-256 fingerprint, compared by the operator in the browser and pinned by check C8 and the lab tools; no CA store. HSTS stays on but is not counted as a control while J-Wicket is reached by an IP address | 6.5 |
-| 6 | Lifecycle | **Proposed:** warn 14 days before notAfter; the installer renews (a), the operator renews (b) and (d); a restart picks up a new pair, and no hot reload is added; an expired certificate is served with a warning at start, not refused (not built); records keep the fingerprint, notAfter and file SHA-256, never the key | 6.6 |
+| 6 | Lifecycle | **Proposed:** warn 14 days before notAfter; the installer renews (a), the operator renews (b) and (d); a restart picks up a new pair, and no hot reload is added; the daemon reads its certificate's notAfter at start and warns, at start and on every read, while it is past or within 14 days, and it serves an expired certificate with that warning instead of refusing to start (not built); records keep the fingerprint, notAfter and file SHA-256, never the key | 6.6 |
 | 7 | Acceptance tests | **Proposed:** AC-008-01 to AC-008-19, mapped to each Q-TLS-01 pass criterion in 12.1 | 12 |
 | 8 | Open questions | **Proposed:** the questions in section 15, among them Spec 006 open question 31, ADR 0003 as amended by D27 (governance D11), and which platform deliverable 3's Q-TLS-01 run needs | 15 |
 
@@ -225,9 +225,9 @@ the installer says so (`TLS_RENEW_EXPIRY`, `TLS_RENEW_CHANGED`).
 | Source | Who renews | How | What warns before expiry |
 | --- | --- | --- | --- |
 | (a) | The installer | A rerun makes and uploads a new pair when notAfter is within `TLS_RENEW_DAYS` (14) days or past, or when `tls.crt` is no longer the recorded file (`plan.tls_renewal`; [Spec 006, 7.5](006-installation.md#75-files-the-directory-and-the-daemons-account)). Verified in code; keeping the pair **owner-verified** on SRX4100 (dev6 upgrade); a renewal never run on a device | `jwicket-install status` and `open`, within 14 days; `status` counts an expired certificate as unhealthy (verified in code) |
-| (b) | The operator | Run the shell unit again, then restart J-Wicket | Nothing today: the op script reads no dates, and `plan.certificate_expiry` judges only a recorded notAfter (verified in code). The daemon's start warning below would be the first |
+| (b) | The operator | Run the shell unit again, then restart J-Wicket | Nothing today: the op script reads no dates, and `plan.certificate_expiry` judges only a recorded notAfter (verified in code). The daemon's expiry warning below would be the first |
 | (c) | **Unknown** | **Unknown** | **Unknown** |
-| (d) | The operator or their CA | Outside J-Wicket | The daemon's start warning below |
+| (d) | The operator or their CA | Outside J-Wicket | The daemon's expiry warning below |
 
 **Restart, not reload.** The daemon reads the settings, key and certificate only when it starts
 (`app.serve`, verified in code; the installer's `RESTART_NEEDED` says so). A restart is `kill
@@ -237,11 +237,19 @@ upgrades). Sessions live in memory, so a restart signs every operator out (verif
 **Proposed:** no hot reload. It would add a signal handler or a route that swaps the key in a running
 process, to save a restart of a few seconds.
 
-**Expiry. Proposed, not built:** at start the daemon reads its certificate's notAfter. When it is
-past, or within 14 days, the daemon logs a warning and adds it to the warnings it already returns
-with each snapshot read (`App.extra_warnings`), and starts anyway. Refusing would cut the only access
+**Expiry. Proposed, not built:** at start the daemon reads its certificate's notAfter once and keeps
+it. Because the pair is read only at start, that is the notAfter of the certificate it serves until
+the next restart; a new pair on disk does not clear the warning until a restart serves it. When
+notAfter is past or within 14 days at start, the daemon logs a warning, and it starts anyway. On every
+snapshot read it compares the kept notAfter with the read's clock (`App.wall_clock`) and, while
+notAfter is past or within 14 days, adds the warning to that read's warnings. A start-time entry
+alone would not do: `App.extra_warnings` is fixed when the app is built, `api.read_snapshot` copies
+it unchanged (verified in code), and a certificate lasts 90 days, so a daemon that started while the
+certificate was fresh would never warn. With the comparison on each read, a daemon that keeps running
+shows the warning from the day the 14-day window opens. Refusing to start would cut the only access
 path (D27), while the pinned fingerprint still identifies the server; C8 already compares the
-fingerprint and not the dates (verified in code). Python's `ssl` has no public call that decodes a
+fingerprint and not the dates (verified in code). The daemon knows only the two file paths, not which
+source made the pair, so the warning cannot say who renews it (open question 16). Python's `ssl` has no public call that decodes a
 certificate file, so the later code change reads the `validity` field from the DER form itself
 ([RFC 5280, 4.1][rfc5280]) rather than the private `ssl._ssl._test_decode_cert`. The same reader
 would let the op script record notAfter for (b) (open question 11).
@@ -266,7 +274,7 @@ flowchart TD
   D -. proposed .-> D2[TLS 1.2 suites, renegotiation off, refuse an encrypted key]
   D -- load fails --> R3[refuse: cannot load TLS certificate / key]
   D --> E[listen with TLS]
-  E -. proposed .-> W[warn when notAfter is past or within 14 days]
+  E -. proposed .-> W[warn at start, and on each read, while notAfter is past or within 14 days]
 ```
 
 A refusal writes its reason to `startup-refused.txt` ([architecture, B8](../architecture.md#2-trust-boundaries)).
@@ -336,7 +344,7 @@ not try.
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| UI-008-01 | When the daemon warns about its certificate's expiry (6.6), the warning appears with the other warnings of a read, in the operator's words: the date, and who renews this source | Open (not built) |
+| UI-008-01 | While the daemon warns about its certificate's expiry (6.6), the warning appears with the other warnings of each read, in the operator's words: the certificate's expiry date, whether it has passed, and that a new pair and a restart are needed. It does not name the source or who renews it: the daemon does not know which source made its pair (open question 16) | Open (not built) |
 
 The browser's own certificate view is where the operator compares the fingerprint; J-Wicket shows
 nothing about TLS otherwise.
@@ -364,8 +372,9 @@ nothing about TLS otherwise.
   control change for the owner with an ADR ([governance, section 1](../governance.md#1-decision-rights)).
 - **Encrypted keys.** Today the behaviour depends on whether a terminal exists (section 2, item 5).
   Proposed: a fixed refusal (AC-008-10).
-- **Expired certificates.** Served with a warning (proposed). The pin, not the dates, identifies the
-  server; a browser still shows a date error, which the operator should read as "renew".
+- **Expired certificates.** Served with a warning on every read (proposed). The pin, not the dates,
+  identifies the server; a browser still shows a date error, which the operator should read as
+  "renew".
 
 Q-SEC-01 questions this spec raises: is the proposed TLS 1.2 string enough, or should it also raise
 OpenSSL's security level (open question 8); is serving an expired certificate with a warning
@@ -401,7 +410,7 @@ and with Python 3.12 built with OpenSSL 3.6.0, where it passes and the test that
 | AC-008-15 | The daemon serves a chain file (the leaf, then its intermediate) that a client trusting only the root verifies, and it serves an ECDSA P-256 pair | `test_spec_008_tls.py`: `ServerContextTests.test_a_chain_file_is_served_whole`, `ServerContextTests.test_an_ecdsa_p256_pair_is_served` | Met (unit), with the workstation's OpenSSL only; no installer offers either |
 | AC-008-16 | C8 and the lab tools send nothing to a server whose certificate is not the pinned one | `test_install_adversarial.py`: `PinnedHttpsTests.test_another_certificate_gets_nothing`; `test_install_op.py`: `AccessTests.test_c8_sends_nothing_to_another_certificate_and_the_stage_is_not_confirmed`; `test_lab_signin_matrix.py`: `MatrixTests.test_a_wrong_pin_sends_nothing`; `test_spec_008_tls.py`: `CodeFactTests.test_c8_trusts_a_pin_not_a_ca_store` | Met (unit); C8's pinned read **owner-verified** on SRX4100 |
 | AC-008-17 | A rerun keeps the recorded pair only while `tls.crt` is the recorded file and notAfter is more than 14 days away; `status` and `open` warn within 14 days; the record holds the fingerprint, notAfter and file SHA-256 and never the key | `test_install_plan.py`: `TlsRenewalTests`; `test_install_workstation.py`: `TlsAccessTests.test_status_and_open_warn_about_an_expiring_certificate`, `TlsAccessTests.test_the_record_holds_the_certificates_not_after_and_file_sha256`; `test_install_state.py`: `SecretTests` | Met (unit); keeping the pair **owner-verified** on SRX4100 (dev6 upgrade); a renewal never run on a device |
-| AC-008-18 | The daemon warns at start when its certificate has expired or expires within 14 days, shows the warning as UI-008-01 says, and starts | None yet | **Not met** (not built) |
+| AC-008-18 | The daemon reads its certificate's notAfter at start; it warns at start, and on each snapshot read, while notAfter is past or within 14 days by the clock at that moment, so a daemon that started earlier begins to warn when the window opens; it shows the warning as UI-008-01 says, and it starts and keeps serving | None yet | **Not met** (not built) |
 | AC-008-19 | Q-TLS-01 passes with the documented paths on the platform the owner names (open question 4), and the lab owner certifies it | Q-TLS-01 | **Not met** |
 
 ### 12.1 Q-TLS-01's pass criteria, mapped
@@ -462,6 +471,7 @@ later code change built and reviewed, and Q-TLS-01 passed and certified on the c
 | 13 | Record the protocol policy (decision 4) as an amendment to ADR 0003's third bullet, or in a new ADR? | Owner | An ADR |
 | 14 | The external pages in Sources marked "not re-read" were cited from earlier reading, not opened for this draft. Re-read them before acceptance | Owner or reviewer | The re-read, dated |
 | 15 | The ledger row `GS-ACCESS-HTTPS` still describes plain HTTP through an SSH tunnel and says no numbered spec exists. Update its note and set its `spec` column to `008` when this spec is accepted, or now? | Owner | The parity ledger |
+| 16 | Should the expiry warning (6.6, UI-008-01) say who renews the pair? The daemon knows only `tls_cert` and `tls_key`. It could learn the source from a new setting, which would be a settings change for the owner (section 11), or from the device receipt (`install-receipt.json`), which the daemon does not read today and which is advisory only, because the daemon's account can write it (Spec 006 INV-11). Proposed: no; the warning says what to do, and 6.6's table says who does it | Owner | The later code change |
 
 ## Sources
 
