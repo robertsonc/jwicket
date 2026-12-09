@@ -1655,7 +1655,7 @@ names on the tagged commit, and `build` needs all of them, so a release is built
 that passes them in the same run ([`tests/test_release_gates.py`](../../tests/test_release_gates.py)
 keeps the commands equal). `release_check.py` checks that the commit is on `main`, not that CI
 passed on it. `ci.yml`'s `bundle` and `reproduce` checks are `build`'s and `rebuild`'s here, and its
-`test` job also runs Python 3.11. Three `ci.yml` jobs run only there:
+`test` job also runs Python 3.11. Four `ci.yml` jobs run only there:
 
 - `ansible`: `ansible-playbook --syntax-check` and the behaviour checks against a recording fake.
   The playbooks are not a release asset (they run from a checkout, 6.3); `install-test` still runs
@@ -1666,6 +1666,8 @@ passed on it. `ci.yml`'s `bundle` and `reproduce` checks are `build`'s and `rebu
   would be a required status check, which 11.2 does not propose.
 - `container`: the image is not a release asset; an operator builds it from a published
   pre-release (`make container-context TAG= REPO=`, 6.4).
+- `coverage`: it reports what the browser-module tests execute and sets no floor. Coverage is not a
+  property of a release asset, and `js` already runs those tests here.
 
 Before the gates above were added, `release.yml` and `ci.yml` passed actionlint 1.7.12 (CI's pin,
 tarball SHA-256 checked) and 1.7.7. With the gates, that is **unverified** until CI's `actionlint`

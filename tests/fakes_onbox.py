@@ -28,7 +28,7 @@ import json
 import ssl
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 from xml.sax.saxutils import escape
 
 import fakes_junos
@@ -289,7 +289,7 @@ class FakeBox:
         self.pending: Optional[PendingCommit] = None
         self.lock_owner: Optional[int] = None
         self.sessions = 0
-        self.dead_sessions: set = set()
+        self.dead_sessions: Set[int] = set()
         self.files: Dict[str, FakeFile] = {
             "/var/db": FakeFile(owner="root", mode=0o755, is_dir=True),
             "/var/db/scripts": FakeFile(owner="root", mode=0o775, is_dir=True),
@@ -989,11 +989,13 @@ class Harness:
             overrides=self.overrides,
         )
         self.files = FakeLocalFiles(self.box)
+        # Typed before it goes into the Any-valued kwargs, so that mypy checks FakeClock against Clock.
+        clock: transport.Clock = self.box.clock
         kwargs: Dict[str, Any] = {
             "jcs_module": self.jcs,
             "pyez": (lambda: FakeDevice(self.box), FakeConfig, FakeErrors),
             "account": op_template.Account(UID, USER, HOME),
-            "clock": self.box.clock,
+            "clock": clock,
             "out": self.out,
             "files": self.files,
             "sysctl": lambda: self.sysctl,
