@@ -1760,6 +1760,13 @@ The run did not establish the exact permission limiting the restricted operator.
   privileged and restricted operator accounts. Preserve positive chassis-cluster detection.
   If no definitive signal is available to the operator, keep the unknown state.
 
+In the code since 2026-12-09, not yet rechecked on a device: the HA panel carries what J-Wicket
+checked (`ha.checks`) and a reason for every result, a configured MNHA says that this device is
+one of two independent devices and that peer health and failover were not checked, and a full
+configuration filter that Junos refuses to the login class falls back once to the minimal one
+([Spec 001, 5.3](specs/001-policy-inventory.md#53-snapshot-shape)). No new signal was added, so an
+empty reply still gives `unknown`, and the recheck in the third item has not been run.
+
 **Ideas, not on the roadmap.** Recorded so they are not lost. None is planned, and none starts
 until the owner raises it.
 

@@ -15,6 +15,7 @@ import * as dom from './dom.js';
 import * as format from './format.js';
 import * as api from './api.js';
 import { SCHEMES, logoMark, schemeId } from './brand.js';
+import { haModeLabel, haReason, haSummary, peerHealth } from './ha.js';
 import { Palette } from './widgets/palette.js';
 
 const { h, icon, put, stateCard, vis } = dom;
@@ -1142,24 +1143,6 @@ function modelName(model) {
   return String(model).toUpperCase().replace(/^VSRX/, 'vSRX');
 }
 
-/**
- * A short HA label for chips: "standalone", "RG0 primary node0", "MNHA". "standalone?" when the
- * server says why standalone is not certain (ha.message, for example a fallback filter); `title` then
- * carries that message.
- */
-function haSummary(ha) {
-  if (!ha) return { text: 'HA ?', cls: '', title: null };
-  if (ha.status && ha.status !== 'ok') return { text: `HA ${ha.status}`, cls: '', title: ha.message ? plain(ha.message) : null };
-  if (ha.mode === 'standalone') return ha.message ? { text: 'standalone?', cls: '', title: plain(ha.message) } : { text: 'standalone', cls: '', title: null };
-  if (ha.mode === 'chassis-cluster') {
-    const rg0 = (ha.redundancy_groups || []).find((g) => String(g.id) === '0');
-    const primary = rg0 && (rg0.nodes || []).find((n) => String(n.status || '').toLowerCase() === 'primary');
-    return { text: primary ? `RG0 primary ${primary.name}` : `cluster ${ha.cluster_id || ''}`.trim(), cls: 'cluster', title: ha.message ? plain(ha.message) : null };
-  }
-  if (ha.mode === 'mnha') return { text: 'MNHA', cls: 'cluster', title: ha.message ? plain(ha.message) : null };
-  return { text: 'HA unknown', cls: '', title: ha.message ? plain(ha.message) : null };
-}
-
 /** Management clients split into those in effect and those deactivated (CRT-01). */
 function mgClients(mg) {
   const all = (mg && Array.isArray(mg.clients) ? mg.clients : []).filter((c) => c && c.client !== undefined && c.client !== null);
@@ -1583,8 +1566,10 @@ function deviceFacts(snap) {
       ),
     );
   } else {
-    const mode = ha.mode === 'mnha' ? 'Multinode High Availability' : ha.mode === 'standalone' ? (ha.message ? 'Standalone (not certain)' : 'Standalone') : 'Unknown';
-    out.push(...fact('High availability', h('span', null, mode), ha.message ? h('span', { class: 'note' }, vis(ha.message)) : null));
+    // The configured mode and its reason; peer health is a fact of its own (ha.js).
+    out.push(...fact('High availability', h('span', null, haModeLabel(ha)), h('span', { class: 'note' }, vis(haReason(ha)))));
+    const peer = peerHealth(ha);
+    if (peer) out.push(...fact('Peer health', h('span', null, peer.text), h('span', { class: 'note' }, peer.title)));
   }
   const meta = snap.meta || {};
   const scopeInv = snap.scope;

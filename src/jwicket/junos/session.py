@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional
 from jwicket.junos.errors import (
     JunosError,
     LoginUnavailable,
+    RpcDenied,
     RpcFailed,
     RpcUnsupported,
     SessionLost,
@@ -98,7 +99,8 @@ INVENTORY_FILTER = (
 )
 # Where logs are: syslog files and the security log settings (Spec 004).
 LOGS_FILTER = "<configuration><system><syslog/></system><security><log/></security></configuration>"
-# Used when a device rejects the full filter (for example a release without tenants).
+# Used when a device rejects the full filter (for example a release without tenants), or Junos refuses
+# it to the login class (fallback "denied", for example a class that may not view chassis).
 INVENTORY_FILTER_MINIMAL = f"<configuration>{_SCOPE_SECURITY}<applications/></configuration>"
 
 
@@ -254,24 +256,47 @@ class PyEzLocalSession:
         return None
 
 
+FALLBACK_UNSUPPORTED = (
+    "The device rejected J-Wicket's full configuration filter, so logical systems, tenant systems, "
+    "central-management connections and the time zone are not shown."
+)
+FALLBACK_DENIED = (
+    "Junos refused J-Wicket's full configuration read, so J-Wicket read only the security policies, zones, "
+    "address books and applications at the top of the configuration: your login class may not view "
+    "[edit system] or [edit chassis]. Logical systems, tenant systems, central-management connections and "
+    "the time zone are not shown."
+)
+
+
 def open_config(
     session: DeviceSession, warnings: List[str], *, report: Optional[Dict[str, str]] = None
 ) -> Element:
-    """Read the inventory subtree; fall back to the minimal filter if the device rejects the full one.
-    When ``report`` is given, ``report["filter"]`` is set to the filter that was used: "full" or
-    "minimal" (the minimal one reads no system or chassis settings)."""
+    """Read the inventory subtree; if the device rejects or refuses the full filter, retry once with
+    the minimal one, which reads less (no logical or tenant systems, no system or chassis settings).
+
+    When ``report`` is given, ``report["filter"]`` is set to the filter that was used, "full" or
+    "minimal", and after a retry ``report["fallback"]`` says why: "unsupported" (the device rejected
+    the filter, for example a release without tenants) or "denied" (Junos refused it to the login
+    class, for example a class that may not view ``chassis``). A refused retry is raised as it is, so
+    the configuration panel stays denied. The retry is one extra read here, made only after a
+    rejection or a refusal; after a retry that succeeds, ``api._read_ha`` may make one more, narrow
+    read for the MNHA peer fields, which the minimal filter leaves out.
+    """
     try:
         found = session.get_configuration(INVENTORY_FILTER)
     except RpcUnsupported as exc:
         LOG.warning("full inventory filter rejected (%s); retrying with security and applications only", exc)
-        warnings.append(
-            "The device rejected J-Wicket's full configuration filter, so logical systems, tenant systems, "
-            "central-management connections and the time zone are not shown."
-        )
-        found = session.get_configuration(INVENTORY_FILTER_MINIMAL)
+        reason, note = "unsupported", FALLBACK_UNSUPPORTED
+    except RpcDenied as exc:
+        LOG.warning("full inventory filter refused (%s); retrying with security and applications only", exc)
+        reason, note = "denied", FALLBACK_DENIED
+    else:
         if report is not None:
-            report["filter"] = "minimal"
+            report["filter"] = "full"
         return found
+    found = session.get_configuration(INVENTORY_FILTER_MINIMAL)
+    warnings.append(note)
     if report is not None:
-        report["filter"] = "full"
+        report["filter"] = "minimal"
+        report["fallback"] = reason
     return found
