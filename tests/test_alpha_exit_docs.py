@@ -1,0 +1,332 @@
+"""The Alpha Exit plan and record template hold together (governance 3.4, ADR 0017 decision 3).
+
+Stdlib only, Python 3.7 syntax, no network. tests/test_docs.py already checks every link and anchor in
+these files. This module checks what is particular to them:
+
+* every Alpha Exit bullet in docs/governance.md has its row, in order, in the plan's closing table, and
+  each row links at least one step and states what passes and what stops;
+* the plan's steps run from 0 to 7, each has a Pass and a Stop list, and each device write or
+  device-state change names who types passwords, its commit comment and its rollback;
+* the restart step names the reviewed restart command and needs the owner's go;
+* every installer command in the plan and the template, typed directly or through the container image,
+  uses options the built CLI accepts, and every fenced one parses;
+* the template has every field an Alpha Exit record needs, says that it passes no gate or matrix cell,
+  and neither file calls a result certified;
+* docs/releases/README.md links both files, and SECURITY.md's supported-versions table says that an
+  alpha candidate is unsupported and lab only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import unittest
+from pathlib import Path
+from typing import Dict, List, Tuple
+
+from test_docs import command_words, fenced_lines, inline_code, inline_targets, installer_module, sections
+
+ROOT = Path(__file__).resolve().parent.parent
+PLAN = ROOT / "docs" / "test-plans" / "srx4100-alpha-exit.md"
+TEMPLATE = ROOT / "docs" / "releases" / "alpha-exit-template.md"
+RELEASES_README = ROOT / "docs" / "releases" / "README.md"
+SECURITY = ROOT / "SECURITY.md"
+GOVERNANCE = ROOT / "docs" / "governance.md"
+
+MAPPING_HEADING = "Alpha Exit bullets and the steps that meet them"
+STEP_HEADING = re.compile(r"^Step ([0-9]+[a-z]?): ")
+DEVICE_KIND = re.compile(r"^device(?: write|-state change)\b")
+RESTART = "request extension-service restart-daemonize-app jwicket.py"
+# The words "certified" and its forms, but not "certificate".
+CERTIFIED = re.compile(r"\b(?:certified|certify|certifies|certification)\b", re.IGNORECASE)
+NEGATION = re.compile(r"\b(?:not|never|no|nothing)\b", re.IGNORECASE)
+WORD = re.compile(r"[a-z0-9]+")
+
+
+def text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def words(value: str) -> List[str]:
+    return WORD.findall(value.lower())
+
+
+def alpha_exit_bullets() -> List[str]:
+    """The bullets of governance section 3.4's 'Alpha Exit', each with its continuation lines joined."""
+    body = sections(text(GOVERNANCE), 4)["Alpha Exit"]
+    bullets: List[str] = []
+    current = ""
+    for line in body.splitlines():
+        if line.startswith("- "):
+            if current:
+                bullets.append(current)
+            current = line[2:].strip()
+        elif current and line.startswith("  ") and line.strip():
+            current += " " + line.strip()
+        elif current:
+            bullets.append(current)
+            current = ""
+    if current:
+        bullets.append(current)
+    return bullets
+
+
+def table_rows(body: str) -> List[List[str]]:
+    """The data rows of the first Markdown table in ``body``, as lists of cells."""
+    rows: List[List[str]] = []
+    for line in body.splitlines():
+        if not line.startswith("|"):
+            if rows:
+                break
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if all(re.match(r"^:?-+:?$", cell) for cell in cells):
+            continue
+        rows.append(cells)
+    return rows[1:]  # the header row is not data
+
+
+def plan_steps() -> Dict[str, str]:
+    """Step number (``0``, ``4b``) to the body of its ``### Step N: ...`` section."""
+    found: Dict[str, str] = {}
+    for heading, body in sections(text(PLAN), 3).items():
+        match = STEP_HEADING.match(heading)
+        if match:
+            found[match.group(1)] = body
+    return found
+
+
+def labelled(body: str, label: str) -> str:
+    """The text after a ``- **<label>:**`` bullet, joined with its continuation lines ('' if absent)."""
+    lines = body.splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith(f"- **{label}:**"):
+            value = [line[len(f"- **{label}:**") :].strip()]
+            for following in lines[index + 1 :]:
+                if not following.startswith("  ") or not following.strip():
+                    break
+                value.append(following.strip())
+            return " ".join(value)
+    return ""
+
+
+def installer_commands(source: str) -> List[Tuple[List[str], bool]]:
+    """Each installer command's arguments after ``jwicket-install`` (or after the container image's name),
+    with whether it came from a fenced block (fenced commands are complete; inline ones may be parts)."""
+    found: List[Tuple[List[str], bool]] = []
+    for fenced, lines in ((True, fenced_lines(source)), (False, inline_code(source))):
+        for command in lines:
+            argv = command_words(command)
+            for index, word in enumerate(argv):
+                if word == "jwicket-install" or word.startswith("jwicket-install:"):
+                    rest = argv[index + 1 :]
+                    if rest and not rest[0].startswith("-"):
+                        found.append((rest, fenced))
+                    break
+    return found
+
+
+class AlphaExitMappingTests(unittest.TestCase):
+    def test_governance_still_has_four_bullets(self) -> None:
+        # Guards the parser: the Alpha Exit section of governance 3.4 had four bullets on 2026-12-09.
+        self.assertEqual(len(alpha_exit_bullets()), 4)
+
+    def test_every_bullet_has_its_row_in_order(self) -> None:
+        bullets = alpha_exit_bullets()
+        rows = table_rows(sections(text(PLAN), 2)[MAPPING_HEADING])
+        self.assertEqual(len(rows), len(bullets), "one mapping row per Alpha Exit bullet")
+        for number, (bullet, row) in enumerate(zip(bullets, rows), start=1):
+            with self.subTest(bullet=number):
+                self.assertEqual(len(row), 4, "each row has the bullet, its steps, pass and stop")
+                self.assertTrue(row[0].startswith(f"{number}. "), "rows are numbered in the bullets' order")
+                # The row quotes the bullet, so a change to governance's wording shows here.
+                self.assertEqual(words(row[0])[1:], words(bullet))
+                steps = [t for t in inline_targets(row[1]) if t.startswith("#step-")]
+                self.assertTrue(steps, "the row links at least one step of the plan")
+                self.assertTrue(row[2] and row[3], "the row says what passes and what stops")
+
+    def test_every_step_of_the_mapping_is_a_step_heading(self) -> None:
+        anchors = {f"#step-{n}-" for n in plan_steps()}
+        rows = table_rows(sections(text(PLAN), 2)[MAPPING_HEADING])
+        for row in rows:
+            for target in inline_targets(row[1]):
+                if target.startswith("#step-"):
+                    self.assertTrue(any(target.startswith(a) for a in anchors), target)
+
+
+class AlphaExitStepTests(unittest.TestCase):
+    def test_steps_run_from_zero_to_seven(self) -> None:
+        numbers = {n for n in plan_steps() if n.isdigit()}
+        self.assertEqual(numbers, {str(n) for n in range(8)})
+
+    def test_every_step_has_a_kind_pass_and_stop(self) -> None:
+        for number, body in plan_steps().items():
+            with self.subTest(step=number):
+                self.assertTrue(labelled(body, "Kind"), "a '- **Kind:**' line")
+                self.assertIn("**Pass", body)
+                self.assertIn("**Stop", body)
+
+    def test_device_steps_name_passwords_comment_and_rollback(self) -> None:
+        device_steps = set()
+        for number, body in plan_steps().items():
+            if not DEVICE_KIND.match(labelled(body, "Kind")):
+                continue
+            device_steps.add(number)
+            with self.subTest(step=number):
+                self.assertIn("owner", labelled(body, "Passwords"), "the owner types every password")
+                comment = labelled(body, "Commit comment") or labelled(body, "Commit comments")
+                self.assertTrue(comment, "the step names its commit comment, or says there is none")
+                self.assertTrue(labelled(body, "Rollback"), "the step names its rollback")
+                self.assertIn("owner's go", labelled(body, "Kind"))
+        # The uninstall of dev6 and its residue, the install, the restart and the removal change the device.
+        self.assertLessEqual({"0", "3", "4", "6"}, device_steps)
+
+    def test_read_only_steps_are_marked_so(self) -> None:
+        steps = plan_steps()
+        for number in ("1", "5"):
+            self.assertTrue(labelled(steps[number], "Kind").startswith("read-only"), number)
+
+    def test_restart_step_names_the_reviewed_command(self) -> None:
+        body = plan_steps()["4"]
+        self.assertIn(f"`{RESTART}`", body)
+        self.assertTrue(labelled(body, "Kind").startswith("device-state change"))
+        self.assertIn("one new start line", body)
+        self.assertIn("C8", body)
+
+    def test_step_zero_uses_the_receipt_and_leaves_the_labs_alone(self) -> None:
+        body = plan_steps()["0"]
+        self.assertIn("jwicket-install:0.1.0.dev6 uninstall", body)
+        self.assertIn("QA sweep state directory", body)
+        self.assertIn("commit confirmed 5", body)
+        rules = sections(text(PLAN), 2)["Rules for every step"]
+        self.assertIn("no `containerlab`", rules)
+
+
+class AlphaExitCommandTests(unittest.TestCase):
+    parsers: Dict[str, argparse.ArgumentParser]
+    parser: argparse.ArgumentParser
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.parser = installer_module("cli").build_parser()
+        cls.parsers = {}
+        for action in cls.parser._actions:  # argparse keeps its subparsers among its actions
+            if isinstance(action, argparse._SubParsersAction):
+                cls.parsers = dict(action.choices)
+
+    def test_every_installer_command_is_accepted(self) -> None:
+        checked = 0
+        wrong: List[str] = []
+        for path in (PLAN, TEMPLATE):
+            for argv, fenced in installer_commands(text(path)):
+                checked += 1
+                sub = self.parsers.get(argv[0])
+                if sub is None:
+                    wrong.append(f"{path.name}: no subcommand {argv[0]!r}")
+                    continue
+                known = set(sub._option_string_actions)
+                unknown = [w for w in argv[1:] if w.startswith("--") and w not in known]
+                wrong.extend(f"{path.name}: {argv[0]} has no option {w}" for w in unknown)
+                if fenced:
+                    try:
+                        self.parser.parse_args(argv)
+                    except SystemExit:
+                        wrong.append(f"{path.name}: refused by argparse: {' '.join(argv)}")
+        self.assertGreaterEqual(checked, 6, "the plan's install, uninstall, status and fetch commands")
+        self.assertEqual(wrong, [])
+
+    def test_the_container_command_is_checked_too(self) -> None:
+        # Step 0's uninstall runs through the dev6 image, so the test above must see past "docker run".
+        lines = [line for line in fenced_lines(text(PLAN)) if "jwicket-install:0.1.0.dev6 uninstall" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(installer_commands("```\n" + lines[0] + "\n```")[0][0][0], "uninstall")
+
+
+class AlphaExitTemplateTests(unittest.TestCase):
+    def template(self) -> str:
+        return text(TEMPLATE)
+
+    def test_has_every_section(self) -> None:
+        found = set(sections(self.template(), 2))
+        expected = {
+            "Pinned to",
+            "Asset digests",
+            "Platform and tested state",
+            "Access and authentication profile",
+            "Testers",
+            "Evidence",
+            "Known limitations",
+            "Exclusions",
+            "Owner's decision",
+        }
+        self.assertEqual(sorted(expected - found), [])
+
+    def test_pins_tag_commit_and_payload(self) -> None:
+        rows = {row[0]: row[1] for row in table_rows(sections(self.template(), 2)["Pinned to"])}
+        for field in ("Tag", "Commit", "Payload SHA-256", "Release record"):
+            self.assertIn(field, rows)
+
+    def test_lists_every_asset_digest(self) -> None:
+        rows = [row[0] for row in table_rows(sections(self.template(), 2)["Asset digests"])]
+        for name in ("jwicket.py", "jwicket-install-op.py", "requirements-install.txt", "SHA256SUMS"):
+            self.assertIn(f"`{name}`", rows)
+        self.assertTrue(any("jwicket_install-" in row and ".whl" in row for row in rows))
+
+    def test_masks_the_serial(self) -> None:
+        rows = {row[0]: row[1] for row in table_rows(sections(self.template(), 2)["Platform and tested state"])}
+        self.assertIn("Masked", rows["Serial"])
+        for field in ("Platform", "Junos release", "Tested state"):
+            self.assertIn(field, rows)
+
+    def test_names_the_access_profile_and_testers(self) -> None:
+        rows = {row[0]: row[1] for row in table_rows(sections(self.template(), 2)["Access and authentication profile"])}
+        for field in ("Access", "Certificate", "Sign-in backend", "Restricted operator"):
+            self.assertIn(field, rows)
+        self.assertIn("Named by the owner", sections(self.template(), 2)["Testers"])
+
+    def test_excludes_ha_writes_releases_topologies_and_trust_profiles(self) -> None:
+        body = sections(self.template(), 2)["Exclusions"]
+        for item in ("HA", "Writes", "Other releases", "Other topologies", "Other trust profiles"):
+            self.assertIn(f"- **{item}:**", body)
+
+    def test_has_a_dated_decision_line_in_the_owners_words(self) -> None:
+        body = sections(self.template(), 2)["Owner's decision"]
+        self.assertIn("`<YYYY-MM-DD>`, in the owner's words", body)
+
+    def test_says_it_passes_no_gate_or_matrix_cell(self) -> None:
+        flat = " ".join(self.template().split())
+        self.assertIn("This record passes no gate and marks no gate or qualification matrix cell as passed.", flat)
+        self.assertIn("owner-verified", flat)
+
+    def test_no_result_is_called_certified(self) -> None:
+        for path in (PLAN, TEMPLATE):
+            flat = " ".join(text(path).split())
+            for match in CERTIFIED.finditer(flat):
+                start = max(flat.rfind(". ", 0, match.start()), flat.rfind("| ", 0, match.start()), 0)
+                with self.subTest(path=path.name, at=match.start()):
+                    self.assertRegex(flat[start : match.start()], NEGATION, "only 'not' or 'never' certified")
+
+
+class AlphaExitLinkTests(unittest.TestCase):
+    def test_release_records_readme_links_both(self) -> None:
+        targets = [t for line in text(RELEASES_README).splitlines() for t in inline_targets(line)]
+        self.assertIn("alpha-exit-template.md", targets)
+        self.assertIn("../test-plans/srx4100-alpha-exit.md", targets)
+
+    def test_plan_and_template_link_each_other(self) -> None:
+        self.assertIn("../releases/alpha-exit-template.md", inline_targets(" ".join(text(PLAN).split())))
+        self.assertIn("../test-plans/srx4100-alpha-exit.md", inline_targets(" ".join(text(TEMPLATE).split())))
+
+    def test_security_says_an_alpha_candidate_is_unsupported_and_lab_only(self) -> None:
+        table = sections(text(SECURITY), 2)["Supported versions"]
+        rows = [row for row in table_rows(table) if "Alpha Exit" in row[0]]
+        self.assertEqual(len(rows), 1, "one supported-versions row for an alpha candidate")
+        version, supported = rows[0][0], rows[0][1]
+        self.assertTrue(supported.startswith("**No.**"))
+        self.assertIn("Unsupported and lab only", supported)
+        self.assertIn("docs/test-plans/srx4100-alpha-exit.md", inline_targets(version))
+        self.assertIn("docs/releases/alpha-exit-template.md", inline_targets(version))
+
+
+if __name__ == "__main__":
+    unittest.main()
