@@ -7,7 +7,9 @@ the real PyEZ, paramiko and scp signatures). These checks keep each gate equal t
 by step; keep every other ci.yml job either matched by a release job or named in Spec 006 section
 11.3 with the reason it runs only in ci.yml; keep ``make test-js`` running the js job's commands; and
 keep the run with ``--js-regexp-modifiers`` failing, not skipping, where the engine has no modifier
-groups. The structural checks parse the YAML with PyYAML, as tests/test_workflows.py's do, and skip
+groups. As ``lint`` runs ruff and mypy installed without hashes in the same run as ``build``, they also
+keep ``attest`` and ``publish`` checking every file ``build`` uploads against ``build``'s outputs,
+``RELEASE-NOTES.md`` included. The structural checks parse the YAML with PyYAML, as tests/test_workflows.py's do, and skip
 or fail the same way without it.
 """
 
@@ -17,7 +19,7 @@ import re
 import unittest
 from typing import Any, Dict, List, Mapping, Tuple
 
-from test_workflows import CI, RELEASE, REPO, load_workflow, needs_of, read, steps, uses_of, uses_values
+from test_workflows import CI, RELEASE, REPO, load_workflow, needs_of, read, step_named, steps, uses_of, uses_values
 
 # ci.yml's jobs that release.yml runs again under the same name, each before build.
 GATES = ("lint", "js", "install-test", "install-autospec")
@@ -171,6 +173,50 @@ class GateTests(unittest.TestCase):
                 if "pip install" in run and "--require-hashes" not in run:
                     unhashed.append((name, run))
         self.assertEqual(unhashed, [("lint", "python -m pip install -r requirements-dev.txt")])
+
+    def test_attest_and_publish_check_every_uploaded_file_against_build(self) -> None:
+        # SHA256SUMS covers the four assets; the notes, which publish posts as the release text, are
+        # checked against their own output, which only build's steps write.
+        build = self.release["build"]
+        upload = uses_of(build, "actions/upload-artifact")[0]["with"]
+        self.assertEqual(
+            upload["path"].split(),
+            [
+                "dist/jwicket.py",
+                "dist/jwicket-install-op.py",
+                "dist/jwicket_install-*.whl",
+                "dist/requirements-install.txt",
+                "dist/SHA256SUMS",
+                "dist/RELEASE-NOTES.md",
+            ],
+        )
+        self.assertEqual(build["outputs"]["notes_sha256"], "${{ steps.notes.outputs.notes_sha256 }}")
+        names = [str(s.get("name", s.get("uses", ""))) for s in steps(build)]
+        digest = step_named(build, "SHA-256 of the release notes")
+        self.assertEqual(digest["id"], "notes")
+        self.assertIn("notes_sha256=$(sha256sum dist/RELEASE-NOTES.md | cut -d ' ' -f 1)", digest["run"])
+        self.assertIn('echo "notes_sha256=$notes_sha256" >> "$GITHUB_OUTPUT"', digest["run"])
+        written = next(i for i, n in enumerate(names) if n.startswith("Release notes from"))
+        uploaded = next(i for i, n in enumerate(names) if n.startswith("actions/upload-artifact@"))
+        self.assertLess(written, names.index(digest["name"]))
+        self.assertLess(names.index(digest["name"]), uploaded)
+        for name, check in (("attest", "Check the downloaded assets"), ("publish", "Check the tag and the assets")):
+            job = self.release[name]
+            with self.subTest(job=name):
+                self.assertEqual(job["env"]["EXPECTED_SUMS_SHA256"], "${{ needs.build.outputs.sums_sha256 }}")
+                self.assertEqual(job["env"]["EXPECTED_NOTES_SHA256"], "${{ needs.build.outputs.notes_sha256 }}")
+                script = step_named(job, check)["run"]
+                self.assertIn("sha256sum -c SHA256SUMS", script)
+                self.assertIn('if [ "$actual" != "$EXPECTED_SUMS_SHA256" ]; then', script)
+                self.assertIn("notes=$(sha256sum RELEASE-NOTES.md | cut -d ' ' -f 1)", script)
+                tail = script[script.index('if [ "$notes" != "$EXPECTED_NOTES_SHA256" ]; then') :]
+                self.assertEqual(tail.splitlines()[2].strip(), "exit 1")
+        # publish reads the notes only in steps after its check
+        publish = [str(s.get("name", s.get("uses", ""))) for s in steps(self.release["publish"])]
+        checked = next(i for i, n in enumerate(publish) if n.startswith("Check the tag and the assets"))
+        for i, step in enumerate(steps(self.release["publish"])):
+            if "RELEASE-NOTES.md" in str(step.get("run", "")):
+                self.assertGreaterEqual(i, checked, publish[i])
 
 
 if __name__ == "__main__":
