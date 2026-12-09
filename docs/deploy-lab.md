@@ -32,8 +32,8 @@
 > **No SSH tunnel (owner decision, 2026-12-08, [governance D27](governance.md#25-decisions-pending)).**
 > Step 7's tunnel is not an access path: SSH forwarding can be locked down, and the lab SRX4100
 > refused it. Use the [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) in
-> its place, with its settings instead of step 3's loopback ones. The tunnel text below stays only
-> until the installers' `--access tunnel` is removed, when this procedure is rewritten for TLS.
+> its place, with its settings instead of step 3's loopback ones. The installers no longer take
+> `--access tunnel`; the tunnel text below stays only until this procedure is rewritten for TLS.
 
 **Where this has run.** Written for a disposable vSRX. Run once end to end, on 24 November 2026, on
 the project owner's lab SRX4100 (hardware, Junos 25.2R1-S1.4), at the owner's direction
@@ -68,7 +68,7 @@ What it never does: bind anything but `127.0.0.1` (except the
 [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused), which binds the fxp0
 address with TLS, on the lab owner's approval), load `junos/zone-access.set`, touch J-Web
 (`system services web-management`), or open TCP 8443 in a cloud security group. The UI is reached
-through an SSH tunnel (step 7), or, in that variant, over TLS on fxp0.
+only over TLS on fxp0, in that variant; step 7's SSH tunnel is not used (D27).
 
 ## How to read the verification marks
 

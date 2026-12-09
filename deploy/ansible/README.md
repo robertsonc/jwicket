@@ -36,7 +36,7 @@ no Ansible collection is installed (section 6.14 says why each was not used).
 | The device's host key in `~/.ssh/known_hosts`, for the address and port the inventory names | `jwicket-install` refuses unknown host keys; M2 cannot run its interactive `--accept-new-host-key`, so log in once with `ssh <user>@<device>` and compare the fingerprint first |
 | A super-user-class device account that is not `root` | It becomes J-Wicket's account (spec 7.5) |
 | `/var/db/jwicket` on each device, made once by root | That account cannot create it (**verified** on a lab SRX4100, below); until it exists the dry run reports R-STATEDIR and the host stops |
-| With `--access tls` (the default): a path from this controller to the device's listen address and port (9443 unless `jwicket_daemon_port`) | The health check C8 is an HTTPS read from here to J-Wicket, pinned to the certificate the run made |
+| With `--access tls` (the only mode): a path from this controller to the device's listen address and port (9443 unless `jwicket_daemon_port`) | The health check C8 is an HTTPS read from here to J-Wicket, pinned to the certificate the run made |
 
 ## Set-up, once per controller
 
@@ -123,7 +123,7 @@ ever a variable: the first task refuses `jwicket_gate_typed` and `jwicket_lab_ty
 `jwicket-install` decides how J-Wicket is reached (Spec 006 section 7.5); the plays only pass the
 choice on.
 
-- **`tls` (the default).** J-Wicket listens with TLS on the listen address and port, in the
+- **`tls` (the only mode).** J-Wicket listens with TLS on the listen address and port, in the
   `mgmt_junos` routing instance when the device has `system management-instance`. The installer makes
   a self-signed certificate for that address in memory, copies the key and certificate to
   `/var/db/jwicket`, and prints and records only the certificate's SHA-256 fingerprint: compare it in

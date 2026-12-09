@@ -126,7 +126,7 @@ mkdir -m 700 /var/db/jwicket && chown admin /var/db/jwicket
 That is the step the installer prints for `--user admin` (`plan.STATE_DIR_ROOT_STEP`). Then, if you
 follow section 3's advice, set `root-login deny`.
 
-**The access mode.** `--host clab-jwicket-lab-vsrx1` is a name, so the default `--access tls` needs
+**The access mode.** `--host clab-jwicket-lab-vsrx1` is a name, so `--access tls`, the only mode, needs
 `--listen-address`: the address J-Wicket binds, which is fxp0's. On this lab that address is very
 likely not one the host can reach (**inferred**): vrnetlab's vSRX launcher passes
 `mgmt_passthrough=False` (`launch.py` at the pinned commit, **verified**), and in that mode the
@@ -211,9 +211,9 @@ run settled what that means for J-Wicket there ([lab evidence][srx4100], **verif
 No installer check opens an SSH forwarding (`direct-tcpip`) channel: check C9, which read the
 `SSH-2.0` banner from `127.0.0.1:830` through one, is retired, and the `netconf` backend's readiness rests on the probe's
 module check (C3), "not checked end to end". Check C8 is an HTTPS read of `/api/session` from the
-workstation with `--access tls`, and "not available" with `--access tunnel`. Sign in once through the
-tunnel to prove the backend. If something fails here, record it against Q-INST-05 rather than
-changing the box's routing instances to make it pass.
+workstation with `--access tls`, the only mode (governance D27). Sign in once to prove the backend.
+If something fails here, record it against Q-INST-05 rather than changing the box's routing
+instances to make it pass.
 
 [clab-vsrx]: https://containerlab.dev/manual/kinds/vr-vsrx/
 [clab-vrnetlab]: https://containerlab.dev/manual/vrnetlab/
