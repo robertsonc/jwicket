@@ -992,19 +992,21 @@ test('lookaround and back-references are refused with a plain message', () => {
   }
 });
 
+// caseModifierGroupsDiffer's probes, [pattern, flags, string, spec answer], each of which V8 12.4 or
+// 13.6 gets wrong
+const CASE_PROBES = [
+  ['(?i:\\u039c)', '', '\u00b5', true],
+  ['(?-i:\\u039c)', 'i', '\u00b5', false],
+  ['(?i:x)\\w', 'u', 'x\u212a', false],
+  ['(?-i:x)\\W', 'iu', 'xk', false],
+  ['(?i:x)?k', '', 'xK', false],
+  ['(?i:ab)|ac|AD', '', 'Ac', false],
+];
+
 test('the engine quirks are probed on the engine that runs the module', () => {
   assert.equal(ENGINE_QUIRKS.mergesFoldedBranches, !new RegExp('^(?:k|K|\u212a)$', 'i').test('\u212a') || !new RegExp('^(?:s|S|\u017f)$', 'i').test('\u017f') || !new RegExp('^(?:xk|xK|x\u212a)$', 'i').test('x\u212a'));
   assert.equal(ENGINE_QUIRKS.notWordBoundaryInsidePairs, new RegExp('\\B', 'u').test('a\u{1F600}a'));
-  // the spec answers of caseModifierGroupsDiffer's probes, which V8 12.4 or 13.6 gets wrong
-  const probes = [
-    ['(?i:\\u039c)', '', '\u00b5', true],
-    ['(?-i:\\u039c)', 'i', '\u00b5', false],
-    ['(?i:x)\\w', 'u', 'x\u212a', false],
-    ['(?-i:x)\\W', 'iu', 'xk', false],
-    ['(?i:x)?k', '', 'xK', false],
-    ['(?i:ab)|ac|AD', '', 'Ac', false],
-  ];
-  assert.equal(ENGINE_QUIRKS.caseModifierGroups, MODIFIERS && probes.some(([p, f, str, spec]) => new RegExp(p, f).test(str) !== spec));
+  assert.equal(ENGINE_QUIRKS.caseModifierGroups, MODIFIERS && CASE_PROBES.some(([p, f, str, spec]) => new RegExp(p, f).test(str) !== spec));
   // V8 12.4 (Node 22, with --js-regexp-modifiers) and 13.6 (Node 24) have all three quirks; Chrome 158 has none.
   assert.ok(Object.isFrozen(ENGINE_QUIRKS));
 });
@@ -1091,6 +1093,42 @@ test('groups that change i are refused only where the engine applies them wrongl
     ['(?ms:^\u00b5.$)', 'i', ['\u039c\n', 'x\n\u00b5\n']],
   ];
   for (const [p, f, lines] of keep) same(p, f, [...lines, ...lines.map((l) => `${l}\u0100`)], { mustAccept: true });
+});
+
+// CI runs Node 22, whose engine has the caseModifierGroups quirk, so the test above takes only its
+// refusal branch there. This one takes the other branch, the one an engine without the quirk (Chrome
+// 158) takes: it loads a second copy of regexvm.js while the probes' test() gives the spec answers,
+// so that copy reads groups that change i, and checks its matcher against the spec answers. Only the
+// probes are answered; once the copy has loaded, its matcher runs on the engine's own RegExp. The
+// native answers are not compared here: on an engine with the quirk they are the wrong ones.
+test('groups that change i give the spec answer in the branch an engine without the quirk takes', { skip: !MODIFIERS && 'run with node --js-regexp-modifiers' }, async () => {
+  const Engine = globalThis.RegExp;
+  const answers = new Map(CASE_PROBES.map(([p, f, str, spec]) => [`${f}/${p}`, { str, spec }]));
+  class SpecProbes extends Engine {
+    constructor(p, f) {
+      super(p, f);
+      this.probe = answers.get(`${f ?? ''}/${p}`);
+    }
+
+    test(str) {
+      return this.probe && str === this.probe.str ? this.probe.spec : super.test(str);
+    }
+  }
+  let copy;
+  globalThis.RegExp = SpecProbes;
+  try {
+    copy = await import(new URL('../../src/jwicket/static/js/regexvm.js?probes-as-the-spec', import.meta.url).href);
+  } finally {
+    globalThis.RegExp = Engine;
+  }
+  assert.equal(copy.ENGINE_QUIRKS.caseModifierGroups, false);
+  assert.equal(copy.ENGINE_QUIRKS.mergesFoldedBranches, ENGINE_QUIRKS.mergesFoldedBranches);
+  assert.equal(copy.ENGINE_QUIRKS.notWordBoundaryInsidePairs, ENGINE_QUIRKS.notWordBoundaryInsidePairs);
+  for (const [p, f, line, spec] of CASE_GROUPS) {
+    assert.equal(copy.compileUserRegex(p, f).test(line), spec, `/${show(p)}/${f} on ${show(line)}`);
+  }
+  // the copy the page loads is untouched
+  if (ENGINE_QUIRKS.caseModifierGroups) assert.equal(why(CASE_GROUPS[0][0], CASE_GROUPS[0][1]), 'unreadable');
 });
 
 test('two case-insensitive branches run in every engine and give the native answer', () => {
