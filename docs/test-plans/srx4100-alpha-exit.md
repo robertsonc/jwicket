@@ -155,6 +155,8 @@ the released dev6 wheel. It has no receipt for this install, so it keeps the sha
 ("sources disagree"; **inferred** from `plan._owned_shared`), and 0b removes them.
 
 **Pass (0a):**
+- The dry run's only refusals are R-MODEL and R-MANAGED, each overridden, as in the
+  [QA sweep's uninstall dry run](../evidence/2026-12-07-srx4100-qa-sweep-m3/raw/A2-uninstall-dry-run.txt).
 - The dry run plans one stage: delete the three `jwicket*.py` application entries, then J-Wicket's
   files in `/var/db/jwicket` and `/var/db/scripts/jet`. Each `Stays:` line is recorded with its reason.
 - `--apply` exits 0: the logs are fetched to the evidence directory under `/state`, the stage is
@@ -162,7 +164,8 @@ the released dev6 wheel. It has no receipt for this install, so it keeps the sha
   are deleted.
 
 **Stop (0a):**
-- the dry run shows a refusal, or a deletion outside J-Wicket's entries and files;
+- the dry run shows a refusal other than R-MODEL and R-MANAGED (each overridden), or a deletion
+  outside J-Wicket's entries and files;
 - a non-zero exit, or a failed check.
 
 **0b. Remove the residue in one reviewed commit.**
