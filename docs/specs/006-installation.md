@@ -423,9 +423,11 @@ change ([op-checksum-local], **verified**), and no `allow-url-for-python` is nee
   process: a fixed name into a fixed 256-byte buffer, refused when the call fails, the reported size
   exceeds the buffer or the value is not printable ASCII up to its first NUL. No process is started.
   That an op script may import `ctypes` and make the call under veriexec is **unknown** (Q-INST-05), as
-  running `/sbin/sysctl` was; on SRX4100 a process started by extension-service read `kern.cp_time`
-  through `ctypes` and `sysctlbyname` (**verified**, Q-LOAD-04 phase 0). Otherwise typed by the
-  operator, recorded as "veriexec read by hand".
+  running `/sbin/sysctl` was. On SRX4100 25.2R1-S1.4 a process started by extension-service read
+  `kern.cp_time` through `ctypes` and `sysctlbyname` (owner-verified, Q-LOAD-04 phase 0,
+  [record](../evidence/2026-12-06-srx4100-re-load-phase0/README.md)). That probe loaded the C library
+  with `find_library("c")`; the `CDLL(None)` form used here has not run on a device and is **inferred**
+  to work. Otherwise typed by the operator, recorded as "veriexec read by hand".
 - **Labels:** op scripts run "with the access privileges of the user who invokes the command"
   ([op-cmd], **verified**). **Unknown:** whether `file copy https://` checks the certificate on
   Junos OS and follows GitHub's redirect (Q-INST-05; the SHA-256 check is the control either way).

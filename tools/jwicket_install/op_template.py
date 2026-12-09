@@ -35,9 +35,11 @@ One run, in the order of spec 6.5 and 9.2:
    started), else a typed attestation the operator reads in another session ("read by hand" in the
    receipt). Whether an op script may import ``ctypes`` and make that call under veriexec is unknown
    (Q-INST-05), as it was for running ``/sbin/sysctl``. On the SRX4100 ``python3`` from the shell was
-   refused under veriexec, a process started by extension-service read ``kern.cp_time`` through
-   ``ctypes`` and ``sysctlbyname`` (Q-LOAD-04 phase 0), and the shell's ``sysctl`` reported 'loaded active
-   enforce' (all verified).
+   refused under veriexec and the shell's ``sysctl`` reported 'loaded active enforce' (both verified), and
+   a process started by extension-service read ``kern.cp_time`` through ``ctypes`` and ``sysctlbyname``
+   (owner-verified, Q-LOAD-04 phase 0, docs/evidence/2026-12-06-srx4100-re-load-phase0). That probe
+   loaded the C library with ``find_library("c")``; the ``CDLL(None)`` form used here has not run on a
+   device and is inferred to work.
 3. Its own unconfirmed bootstrap is recognised (``plan.recognise_bootstrap``: the newest pending entry,
    by this account, with the comment ``jwicket-bootstrap op`` or ``jwicket-bootstrap op-url``, whose
    committed delta adds exactly the bootstrap's statements and agrees with the committed configuration,
