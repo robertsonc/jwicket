@@ -1295,14 +1295,18 @@ attacker's hash. So `--apply` (and `fetch`) needs **one** source independent of 
 | ID | Source | Check | Status |
 | --- | --- | --- | --- |
 | P-A | The immutable release's attestation | `gh release verify-asset <tag> <file> --repo <owner>/<repo>` (argument list, 60 s). Immutable releases lock tag and assets and generate a release attestation ([gh-immutable], **verified**: "creating an immutable release automatically generates a release attestation"); `gh release verify` checks "that the specified release ... has a valid attestation" ([gh-release-verify], **verified**) | Needs `gh`; private repositories **unknown** |
-| P-B | The build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit>`, where `<commit>` is the bundle header's source ref, so the attested source commit must be that commit ([gh-att-verify], **verified** flags, gh 2.89.0; that `--source-digest` is the commit SHA **inferred**); then that attested commit an ancestor of `main` (`git merge-base --is-ancestor <commit> origin/main`; without a checkout the compare API, **inferred**). The header's commit alone is never trusted: the workflow run that built the bundle wrote it, and `--signer-workflow` checks the workflow's path, not its content at the tag | Public repository or GitHub Enterprise Cloud ([gh-attest-docs], **verified**) |
+| P-B | The build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit> --deny-self-hosted-runners`, where `<commit>` is the bundle header's source ref, so the attested source commit must be that commit ([gh-att-verify], **verified** flags, gh 2.89.0; that `--source-digest` is the commit SHA **inferred**), and an attestation made on a self-hosted runner fails (the flag **verified** in gh 2.97.0's manual page, "Fail verification for attestations generated on self-hosted runners"; that 2.93.0 has it **inferred**; every `release.yml` job runs on `ubuntu-24.04` or `ubuntu-22.04`, GitHub-hosted); then that attested commit an ancestor of `main` (`git merge-base --is-ancestor <commit> origin/main`; without a checkout the compare API, **inferred**). The header's commit alone is never trusted: the workflow run that built the bundle wrote it, and `--signer-workflow` checks the workflow's path, not its content at the tag | Public repository or GitHub Enterprise Cloud ([gh-attest-docs], **verified**) |
 | P-C | The release record on `main` | `docs/releases/<tag>.sha256sums`, merged by reviewed pull request after publication (11.5), read with `git show origin/main:docs/releases/<tag>.sha256sums` or from `https://raw.githubusercontent.com/<owner>/<repo>/main/docs/releases/<tag>.sha256sums`; owner-signed in a private repository (11.5; `release_record.py` checks the signature, the installer does not) | Once merged |
 | P-D | A local reproduction | `tools/bundle.py --source-ref <commit> --check` (and `python -m jwicket_install.build_op`, `tools/build_wheel.py`) at the tagged commit give the same SHA-256 | Needs a checkout |
 | P-E | An operator-supplied hash | `--expect-sha256 <hex>` with `--expect-source <text>`, recorded as operator-supplied | Weakest; own records, the developer path (6.2) |
 
 With none, `--apply`, `--device-diff` and `fetch` exit 7 before any device contact (a dry run shows
 R-PROVENANCE, exit 1), unless `--trust-release-page-only` stamps the receipt "not qualification
-evidence". Also:
+evidence". P-A and P-B need `gh` 2.93.0 or later (`GH_MIN_VERSION`; the install guide's floor, after
+GitHub's token-handling advisory GHSA-8xvp-7hj6-mcj9): the installer reads `gh --version` once (an
+argument list, an absolute path, 60 s), and an older `gh`, or a version it cannot read, records P-A
+and P-B as failed ("gh older than 2.93.0") before either runs; P-C and P-D are tried as before.
+`release_record.py record` and `fetch` refuse such a `gh` (exit 1) before any download. Also:
 
 1. Downloads use per-tag URLs only (`/releases/download/<tag>/...`; never `/releases/latest`, which
    cannot point at a pre-release, [gh-latest], **verified**), the default verified TLS context and a
@@ -1685,6 +1689,40 @@ check provenance (8.9), and that `SHA256SUMS` on the same page is not enough; th
 (7.7), which `release_record.py notes` requires to equal `plan.py`'s rendering, the op script's hash
 marked "compare with `docs/releases/<tag>.sha256sums` on `main`".
 
+What changed comes from [`CHANGELOG.md`](../../CHANGELOG.md), not from the template: one `## <tag>`
+section per release, each with a `### Changed` and a `### Known limitations` part. `notes` fills
+`@@CHANGES@@` with the tag's section, unchanged, under "What changed since `@@PREVIOUS_TAG@@`", the
+newest release record in `docs/releases/` older than the tag. It exits 1 when the section is
+missing, when either part is empty, when the section has a relative link or `@@`, when the release
+before the tag in `CHANGELOG.md` is not that record (the previous release is not yet recorded on
+`main`, or a section is missing), and when any "What changed since" in the notes names another
+release (text left by hand in the template). It also exits 1 when a paragraph or list item of the
+section or the template runs on to a second line: the copy is unchanged, and the release page is
+taken to show every line break, as GitHub shows one in a comment (**inferred**). The template also
+carries a standing `## Known limitations` block: G1 not passed and Q-SEC-01 not run; results
+owner-verified, never certified; R-17; `language python3`; the self-signed certificate checked by
+fingerprint; `MAX_UNFILTERED` at 500 (D25); the HA refusals and `HA unknown` for restricted
+operators; the shared per-source sign-in budget (architecture gap 3); and that only M1 and M3 have
+run on a device. A test ties its session cap, its sign-in budget and the device status to the code.
+
+The block ends with one line for an Alpha Exit record (`ALPHA_EXIT_SLOT`). The notes are built from
+the tagged commit, before any Alpha Exit record can exist, so the line says there is none. After
+publication, once an Alpha Exit record for the tag is on `main` by a reviewed pull request, the owner
+fetches `main`, saves the published notes and runs `alpha-exit`:
+
+```
+gh release view <tag> --repo <owner>/<repo> --json body --jq .body > notes.md
+python3 tools/release_record.py alpha-exit --tag <tag> --repo <owner>/<repo> --notes notes.md --record docs/<path>.md --record-commit <commit on main> --out notes-alpha.md
+```
+
+It checks, with local `git` only, that the commit is on `origin/main` and holds the record, that the
+record names the tag and has a `## Known limitations` section with text, each paragraph and list
+item on one line, and that the notes are the tag's and hold the line once. Then it writes the notes
+with the line replaced by the record's link (pinned to that commit) and its known limitations, and
+prints the `gh release edit <tag> --repo <owner>/<repo> --notes-file notes-alpha.md` command. It
+never runs `gh`: the owner reads the file and runs that command. That an immutable release keeps its
+notes editable is **inferred**; the owner confirms it under D14 before relying on this step.
+
 ### 11.7 Operator side
 
 `jwicket-install fetch --release <tag>` (or `install --release <tag>`), or by hand `gh release
@@ -2043,7 +2081,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 28 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): the path stays under `/var/db`; root's one-time step for `/var/db/jwicket` is printed and checked by the installers, never run by them (R-STATEDIR, 9.3). A super-user account cannot create the directory (verified on SRX4100). [ADR 0015](../adr/0015-verified-installer-profiles.md) (accepted 2026-11-26) supersedes this decision for its offered account-owned alternative only (7.12); the default is unchanged | Owner (decided) | — |
 | 29 | Confirm the lead engineer's cuts C1 to C3 (4.1)? Each narrows "as many install methods as are available" and can be built later without changing the safety contract | Owner | — |
 | 30 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): `--access tls` by default on the management address, port 9443, with `[server] routing_instance mgmt_junos` when `system management-instance` is set; a self-signed certificate generated on the workstation, its key uploaded 0600 and never kept, its fingerprint printed; `tunnel` kept with its warning. Q-TLS-01 and Q-SEC-01 still test the listener | Owner (decided) | — |
-| 31 | M4 and M4U (no workstation): their access mode, and how an on-box certificate is made (the standard library makes no RSA key; 6.5) | Owner, security reviewer | Q-INST-05, Q-TLS-01 |
+| 31 | M4 and M4U (no workstation): their access mode, and how an on-box certificate is made (the standard library makes no RSA key; 6.5). [Spec 008, 6.1](008-tls-and-certificates.md#61-certificate-sources-decision-1) proposes `--access tls` with the operator's pair made in the shell (Proposed, not accepted) | Owner, security reviewer | Q-INST-05, Q-TLS-01 |
 | 32 | **Decided** (owner, 2026-11-26, in the owner's words: "Accept"): [ADR 0015](../adr/0015-verified-installer-profiles.md) and section 7.12 (adaptive preflight), written on 2026-11-26 from the [vSRX lab record](../evidence/2026-11-26-vsrx-vlab/README.md), are accepted as a design; nothing is built. The security review is pending (D1, unnamed), so the acceptance counts toward no gate. For the offered account-owned state directory alternative only, ADR 0015 supersedes ADR 0011 decision 4 item 2 and ADR 0012 decision 4 (open question 28's default unchanged); the Operator NETCONF row narrows ADR 0002's loopback rule (ADR 0002 still Proposed) and changes the sign-in trust boundary; the Web listener row prefers open question 30's decided default, so open question 30 is not reopened. 7.12's cases are AC-006-45 to AC-006-50, all not met | Owner (decided); security reviewer (pending) | Q-INST-06, Q-AUTH-01, Q-NET-01, Q-TLS-01, Q-SEC-01 |
 
 
@@ -2060,6 +2098,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 2026-11-26 | Owner decision ("Accept", open question 32): ADR 0015 and section 7.12 accepted as a design, security review pending (D1); nothing built, so today's defaults and refusals still hold in the code. ADR 0015 supersedes ADR 0011 decision 4 item 2 and ADR 0012 decision 4 for the offered account-owned state directory only (open question 28's default unchanged; open question 30 not reopened). 7.12's acceptance cases numbered AC-006-45 to AC-006-50, all not met; 7.12's heading drops "(proposed)", with an anchor kept for the old link |
 | 2026-12-08 | Owner decision D27 ([governance](../governance.md#25-decisions-pending)): `--access tunnel` withdrawn, since SSH forwarding can be locked down and the SRX4100 refused it, and with it `--backend lab-token` for installs (it needs a loopback listener). `--access tls` is the only mode; both are refused with their reason (`ACCESS_TUNNEL_WITHDRAWN`, `LAB_BACKEND_WITHDRAWN`) before contact; a receipt of an earlier tunnel install is still read, and `status` and `open` say how to move it to TLS (`TUNNEL_WITHDRAWN`). `tunnel.py` became `reach.py`. Mentions of the tunnel elsewhere in this spec record the earlier design |
 | 2026-12-08 | Under D27, the install's NETCONF-removal stage removed: only `lab-token` installs planned it. `Options.remove_netconf_after` is gone; `--remove-netconf-after` is refused with its reason; `--keep-netconf` is accepted with a note that it has no effect. The uninstall's `--remove-shared` NETCONF stage, C12 and `REMOVE_NETCONF_WARNING` stay; an older receipt or commit history naming the stage still reads |
+| 2026-12-09 | Release notes (11.6): the change list and each release's known limitations come from `CHANGELOG.md`, checked against the previous release record and written one paragraph or list item to a line; a standing known-limitations block and an Alpha Exit line filled after publication by `release_record.py alpha-exit`. Provenance (8.9): P-A and P-B need `gh` 2.93.0 or later, read once with `gh --version` (an older one records both as failed; `release_record.py record` and `fetch` refuse it), and P-B adds `--deny-self-hosted-runners`. Trust only narrows |
 
 ## Sources
 
