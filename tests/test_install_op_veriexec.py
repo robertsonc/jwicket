@@ -4,9 +4,11 @@
 in the op script's own process, where it once ran ``/sbin/sysctl``. These tests drive the reader with a fake
 ``sysctlbyname`` made with ``ctypes.CFUNCTYPE`` and the prototype the reader declares, so the reader's own
 buffer and size handling runs as it would against the C library; they run the executor's fallback to the
-typed attestation; and they check by AST that no module the op script embeds starts a process. A passing
-test proves nothing about a device: whether an op script may import ``ctypes`` and make the call under
-veriexec is unknown (Q-INST-05).
+typed attestation; and they check by AST that no module the op script embeds starts a process. The AST
+checks read the source, so they catch the plain spellings (import statements, ``os.<name>``), not a module
+name passed to ``importlib.import_module`` or ``__import__``, or a name built at run time. A passing test
+proves nothing about a device: whether an op script may import ``ctypes`` and make the call under veriexec
+is unknown (Q-INST-05).
 """
 
 from __future__ import annotations
@@ -265,8 +267,9 @@ def _literal(node: Optional[ast.AST]) -> Any:
 
 
 def _process_uses(tree: ast.AST) -> List[str]:
-    """Every import of a process-starting module, and every os function that starts or waits for a
-    process, anywhere in the tree (inside functions too)."""
+    """Every import statement of a process-starting module, and every os function that starts or waits for
+    a process, anywhere in the tree (inside functions too). A module name passed to
+    ``importlib.import_module`` or ``__import__`` is not seen."""
     found: List[str] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
