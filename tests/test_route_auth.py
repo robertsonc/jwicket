@@ -132,7 +132,7 @@ class GuardTests(unittest.TestCase):
         seen: List[bool] = []
         real_get = app.sessions.get
 
-        def spy(token: Optional[str], *, client: Optional[str] = None, touch: bool = True) -> object:
+        def spy(token: Optional[str], *, client: str, touch: bool = True) -> object:
             seen.append(touch)
             return real_get(token, client=client, touch=touch)
 

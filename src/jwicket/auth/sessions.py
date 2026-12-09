@@ -22,14 +22,14 @@
   a later request's peer with; the address cannot be read back from it.
 * A session is bound to the peer it signed in from (owner decision, 2026-12-09; architecture section
   15, gap 8): the TCP peer's IPv4 address, or its IPv6 /64, as ``peer.peer_key`` canonicalises them,
-  never a request header. ``get``, ``remove`` and ``ended`` take the presenting request's ``client``.
+  never a request header. ``get``, ``remove`` and ``ended`` require the presenting request's
+  ``client``; it has no default, so a call that leaves it out is an error, not an unchecked lookup.
   From another peer the token is treated as unknown: ``get`` and ``remove`` return None and leave the
   session as it is (a replayer can neither use it, refresh it nor end it), and ``ended`` returns None
   (a replayer is not told why or when the session ended). Each such presentation is reported to
-  ``on_other_address`` with the presenting client. ``client=None`` skips the check; it is for
+  ``on_other_address`` with the presenting client. ``client=ANY_PEER`` skips the check; it is for
   callers that hold no request (tests of the store), and ``tests/test_session_binding.py`` checks
-  that every call in the daemon passes the request's client. An operator whose address changes
-  mid-session signs in again.
+  that the daemon never passes it. An operator whose address changes mid-session signs in again.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from jwicket.junos.session import DeviceSession
 from jwicket.peer import peer_key
@@ -85,6 +85,19 @@ class Ended:
 
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+class AnyPeer:
+    """The type of ``ANY_PEER``."""
+
+    def __repr__(self) -> str:
+        return "ANY_PEER"
+
+
+# ``client=ANY_PEER`` skips the peer check, for callers that hold no request (tests of the store). It
+# is a value of its own, not None, so that neither a forgotten argument nor a missing address skips it.
+ANY_PEER = AnyPeer()
+Peer = Union[str, AnyPeer]
 
 
 @dataclass
@@ -181,18 +194,31 @@ class SessionStore:
     # --- the peer a session is bound to ---
 
     @staticmethod
-    def _elsewhere(source: str, client: Optional[str]) -> bool:
-        """True when ``client`` is given and is another peer than ``source``: another IPv4 address or
-        another IPv6 /64. An IPv4-mapped IPv6 address is the IPv4 address it maps."""
-        return client is not None and peer_key(client) != peer_key(source)
+    def _presenting(client: object) -> Optional[str]:
+        """The presenting request's address, or None for ``ANY_PEER``. Anything else (None, say) is a
+        TypeError: no value but ``ANY_PEER`` skips the check."""
+        if isinstance(client, AnyPeer):
+            return None
+        if not isinstance(client, str):
+            raise TypeError(f"client must be the request's address or ANY_PEER, not {type(client).__name__}")
+        return client
+
+    def _other_peer(self, source: str, client: Peer) -> Optional[str]:
+        """``client`` when it is another peer than ``source`` (another IPv4 address or another IPv6
+        /64; an IPv4-mapped IPv6 address is the IPv4 address it maps), else None. None for
+        ``ANY_PEER``."""
+        presenting = self._presenting(client)
+        if presenting is None or peer_key(presenting) == peer_key(source):
+            return None
+        return presenting
 
     def _peer_mark(self, source: str) -> str:
         """A keyed digest of the peer, kept beside a tombstone in place of the address."""
         return hmac.new(self._mark_key, peer_key(source).encode("utf-8", "replace"), hashlib.sha256).hexdigest()
 
-    def _other_address(self, client: Optional[str]) -> None:
+    def _other_address(self, client: str) -> None:
         """Report a known token presented from another peer (call without self._lock held)."""
-        if self.on_other_address is None or client is None:
+        if self.on_other_address is None:
             return
         try:
             self.on_other_address(client)
@@ -214,7 +240,7 @@ class SessionStore:
             else:
                 break
 
-    def ended(self, token: Optional[str], *, client: Optional[str] = None) -> Optional[Ended]:
+    def ended(self, token: Optional[str], *, client: Peer) -> Optional[Ended]:
         """Why the session behind ``token`` ended, if this store remembers. Never authenticates. None
         also when ``client`` is another peer than the session signed in from."""
         if not token:
@@ -224,8 +250,9 @@ class SessionStore:
         if found is None or self._wall() - found[0].at_wall > self._absolute:
             return None
         tombstone, mark = found
-        if client is not None and not hmac.compare_digest(self._peer_mark(client), mark):
-            self._other_address(client)
+        presenting = self._presenting(client)
+        if presenting is not None and not hmac.compare_digest(self._peer_mark(presenting), mark):
+            self._other_address(presenting)
             return None
         return tombstone
 
@@ -299,7 +326,7 @@ class SessionStore:
             raise refusal
         return token, sess
 
-    def get(self, token: Optional[str], *, client: Optional[str] = None, touch: bool = True) -> Optional[WebSession]:
+    def get(self, token: Optional[str], *, client: Peer, touch: bool = True) -> Optional[WebSession]:
         """The live session for ``token``, or None. An expired session is ended here whatever ``touch``
         says; ``touch=False`` (a background request) leaves the idle clock where it was. From another
         peer than the session signed in from (``client``), None, and the session is left as it is:
@@ -314,16 +341,16 @@ class SessionStore:
             sess = self._sessions.get(key)
             if sess is None:
                 return None
-            elsewhere = self._elsewhere(sess.source, client)
-            if not elsewhere:
+            other = self._other_peer(sess.source, client)
+            if other is None:
                 why = self._expired(sess, now)
                 if why is not None:
                     stale = self._sessions.pop(key)
                     self._bury(stale, why)
                 elif touch:
                     sess.last_seen = now
-        if elsewhere:
-            self._other_address(client)
+        if other is not None:
+            self._other_address(other)
             return None
         if stale is not None:
             self._end(stale, why or "idle", "expired")
@@ -331,7 +358,7 @@ class SessionStore:
         return sess
 
     def remove(
-        self, token: Optional[str], *, client: Optional[str] = None, reason: str = "signed-out"
+        self, token: Optional[str], *, client: Peer, reason: str = "signed-out"
     ) -> Optional[WebSession]:
         """End the session for ``token``: "signed-out" (the default, a tombstone is kept) or
         "new-sign-in" (the browser signs in again and gets a new cookie; no tombstone). From another
@@ -339,14 +366,16 @@ class SessionStore:
         if not token:
             return None
         key = _digest(token)
+        other: Optional[str] = None
         with self._lock:
             sess = self._sessions.get(key)
-            elsewhere = sess is not None and self._elsewhere(sess.source, client)
-            if sess is not None and not elsewhere:
+            if sess is not None:
+                other = self._other_peer(sess.source, client)
+            if sess is not None and other is None:
                 del self._sessions[key]
                 self._bury(sess, reason)
-        if elsewhere:
-            self._other_address(client)
+        if other is not None:
+            self._other_address(other)
             return None
         if sess is not None:
             self._end(sess, reason, "signed out" if reason == "signed-out" else reason)

@@ -27,7 +27,7 @@ from helpers import FakeClock, FakeDevice, LiveServer, StaticBackend, make_app
 
 from jwicket import api
 from jwicket.app import build_app
-from jwicket.auth.sessions import SessionStore
+from jwicket.auth.sessions import ANY_PEER, SessionStore
 from jwicket.logs import REFUSAL_WINDOW_S, AuditTrail
 from jwicket.settings import parse_settings
 from jwicket.web import http as H
@@ -147,10 +147,30 @@ class StoreBindingTests(unittest.TestCase):
                 self.store.remove(token, client=source)
                 self.assertEqual(self.store.ended(token, client=client) is not None, same)
 
-    def test_without_a_client_the_store_does_not_check(self) -> None:
-        # For callers that hold no request; StructuralTests checks that the daemon always passes one.
-        self.assertIs(self.store.get(self.token), self.sess)
+    def test_only_any_peer_skips_the_check(self) -> None:
+        # For callers that hold no request; StructuralTests checks that the daemon never passes it.
+        self.assertIs(self.store.get(self.token, client=ANY_PEER), self.sess)
         self.assertEqual(self.refused, [])
+        self.store.remove(self.token, client=ANY_PEER)
+        self.assertIsNotNone(self.store.ended(self.token, client=ANY_PEER))
+
+    def test_a_missing_client_is_an_error_not_an_unchecked_lookup(self) -> None:
+        calls = {
+            "get": lambda **kw: self.store.get(self.token, **kw),
+            "remove": lambda **kw: self.store.remove(self.token, **kw),
+        }
+        for name, call in calls.items():
+            with self.subTest(call=name):
+                with self.assertRaises(TypeError):
+                    call()  # no client= at all
+                with self.assertRaises(TypeError):
+                    call(client=None)  # None is not ANY_PEER
+        self.assertEqual((self.store.count(), self.refused), (1, []))
+        self.store.remove(self.token, client=OPERATOR)
+        with self.assertRaises(TypeError):
+            self.store.ended(self.token)  # no client= at all
+        with self.assertRaises(TypeError):
+            self.store.ended(self.token, client=None)
 
     def test_a_failing_hook_does_not_break_the_store(self) -> None:
         def explode(_client: str) -> None:
@@ -374,19 +394,41 @@ class OverHttpTests(unittest.TestCase):
 
 
 class StructuralTests(unittest.TestCase):
-    """Every session lookup the daemon makes from a request passes that request's ``client``."""
+    """Every session lookup the daemon makes from a request passes that request's ``client``. Leaving
+    ``client`` out is already a TypeError (and a mypy error); these check what it is set to."""
 
     LOOKUPS = ("get", "remove", "ended")
+
+    def is_lookup(self, node: ast.AST) -> bool:
+        """A call of ``get``, ``remove`` or ``ended`` on ``<expr>.sessions``, or on anything with a
+        request's cookie (``<expr>.cookie()``) as its first argument."""
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in self.LOOKUPS):
+            return False
+        receiver = node.func.value
+        if isinstance(receiver, ast.Attribute) and receiver.attr == "sessions":
+            return True
+        first = node.args[0] if node.args else None
+        return (isinstance(first, ast.Call) and isinstance(first.func, ast.Attribute)
+                and first.func.attr == "cookie")
+
+    def test_the_daemon_never_skips_the_check(self) -> None:
+        sessions = SRC / "auth" / "sessions.py"
+        for path in sorted(SRC.rglob("*.py")):
+            if path == sessions:
+                continue
+            text = path.read_text(encoding="utf-8")
+            for name in ("ANY_PEER", "AnyPeer"):
+                self.assertNotIn(name, text, f"{path.relative_to(SRC)} names {name}")
 
     def test_every_lookup_passes_the_requests_client(self) -> None:
         found = []
         for path in sorted(SRC.rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"), str(path))
             for node in ast.walk(tree):
-                if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                        and node.func.attr in self.LOOKUPS and isinstance(node.func.value, ast.Attribute)
-                        and node.func.value.attr == "sessions"):
+                if not self.is_lookup(node):
                     continue
+                assert isinstance(node, ast.Call)
                 where = f"{path.relative_to(SRC)}:{node.lineno}"
                 found.append(where)
                 client = [k.value for k in node.keywords if k.arg == "client"]
