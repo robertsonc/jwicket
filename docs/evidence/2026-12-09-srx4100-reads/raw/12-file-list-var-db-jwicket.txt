@@ -1,0 +1,13 @@
+### file list /var/db/jwicket detail
+
+/var/db/jwicket:
+total blocks: 88
+-rw-------  1 jwicket wheel       511 Dec 7  20:55 audit.jsonl
+-rw-------  1 jwicket wheel      2622 Dec 7  20:56 install-receipt.json
+-rw-------  1 jwicket wheel       545 Dec 7  18:50 jwicket.ini
+-rw-------  1 jwicket wheel      6731 Dec 7  22:25 jwicket.log
+-rw-------  1 jwicket wheel       303 Dec 7  20:55 probe-result.json
+-rw-------  1 jwicket wheel      1747 Dec 7  20:55 selftest-result.json
+-rw-r--r--  1 jwicket wheel      1078 Dec 7  18:50 tls.crt
+-rw-------  1 jwicket wheel      1704 Dec 7  18:50 tls.key
+total files: 8

@@ -8,7 +8,7 @@
 | Decides scope | Project owner. G1 sign-off: the named security reviewer |
 | Code | [`live.py`](../../src/jwicket/live.py), [`junos/sessions.py`](../../src/jwicket/junos/sessions.py), [`junos/logs.py`](../../src/jwicket/junos/logs.py), [`junos/session.py`](../../src/jwicket/junos/session.py) (allowlist, `LOGS_FILTER`), [`api.py`](../../src/jwicket/api.py) (401 and 429 bodies, reuse of a read just made), [`auth/sessions.py`](../../src/jwicket/auth/sessions.py) (idle clock, why a session ended), browser engines [`static/js/query.js`](../../src/jwicket/static/js/query.js) and [`static/js/logparse.js`](../../src/jwicket/static/js/logparse.js) |
 | Tests | [`test_live.py`](../../tests/test_live.py), [`test_http_server.py`](../../tests/test_http_server.py) and [`test_auth.py`](../../tests/test_auth.py) (web sessions, reuse), [`tests/js/query.test.mjs`](../../tests/js/query.test.mjs), [`tests/js/logparse.test.mjs`](../../tests/js/logparse.test.mjs), corpus [`tests/fixtures/log-samples/`](../../tests/fixtures/log-samples/README.md) |
-| Decisions it rests on | [ADR 0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md); Spec 001 for policy and zone context. For section 5.8: [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md) (accepted 2026-11-29, not built) |
+| Decisions it rests on | [ADR 0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md); Spec 001 for policy and zone context. For section 5.8: [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md) (accepted 2026-11-29; not built, except the browser's 429 hold-off key, section 5.8.3) |
 
 ## 1. Status
 
@@ -582,12 +582,12 @@ device did not report, except busy CPU and the mean over SPUs.
 ### 5.8 Read pressure: backing off when the routing engine is busy
 
 **Amendment of 2026-11-27, revised 2026-11-29. Accepted by the owner on 2026-11-29 (governance
-D22); not built.** The owner's answers to open questions 15 to 20 of the same day are written into
+D22); not built, except the browser's 429 hold-off key (5.8.3, AC-004-39).** The owner's answers to open questions 15 to 20 of the same day are written into
 this section; open question 15 still needs the security reviewer (D1). Recorded with [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md). Every number in
 this section marked P*n* is a provisional default, chosen without device data, and stays
 provisional until Q-LOAD-04 measures it on a qualified platform and the owner writes the result
-here. Until this section is built, J-Wicket behaves as sections 5.2 to 5.5 say, which is the same
-at any routing-engine load.
+here. Until the rest of this section is built, J-Wicket behaves as sections 5.2 to 5.5 say, which is the
+same at any routing-engine load.
 
 **Revision of 2026-11-29.** The owner asked that the SRX itself be responsible for limiting
 J-Wicket, with no part played by the browser, and that a taxed device answer 429. So the daemon,
@@ -714,10 +714,13 @@ not in the table: they are browser-side downloads of what the tab already holds
   request for a while, which is what 429 says. The browser already honours `Retry-After` on a 429
   and holds that request back until then ([`api.js`](../../src/jwicket/static/js/api.js), `notBefore`),
   so the back-off needs no new client timing. A 503 would read as J-Wicket being down.
-- **One client change is needed.** The browser keys its 429 hold-off by path and log source
-  ([`api.js`](../../src/jwicket/static/js/api.js), `bucket`), so a pressure 429 on
-  `/api/sessions?rows=list` would also hold back `rows=none` and silence the count and gauge for
-  P13. The key gains `rows` for `/api/sessions`. AC-004-39.
+- **One client change was needed.** The browser keyed its 429 hold-off by path and log source
+  only, so a pressure 429 on `/api/sessions?rows=list` would also have held back `rows=none` and
+  silenced the count and gauge for P13. The hold-off key now includes `rows=none` for
+  `/api/sessions` ([`api.js`](../../src/jwicket/static/js/api.js), `bucket`; tested in
+  [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs)). The pacing gap stays per path and
+  log source, so the Overview still sends its list read 1.6 s after its summary read. AC-004-39: the
+  key is built; the `high` line and the dimmed rows are not.
 - A pressure 429 is not a failure in the view's sense: the last rows stay, dimmed, with their age,
   and the red line of 5.8.4 shows. A rate 429 inside a raised floor is unchanged: `reason: "rate"`,
   `interval_s` set to the floor in force, plus `pressure_level`.
@@ -1326,7 +1329,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-36 | The `elevated`, `high` and `unknown` lines of 5.8.4 show on Sessions, Logs and the health tile; at `high` the last rows stay dimmed with their age; the state is announced once | Browser check against the development server with a fixture that scripts the level; part of AC-004-20 | **Not met** (not built) |
 | AC-004-37 | On a qualified platform under generated routing-engine load (Q-LOAD-04): the local source's busy figure agrees with `show chassis routing-engine` within B6; J-Wicket reaches each level within two sampling intervals of the device crossing its threshold; its read RPCs per minute fall as 5.8.3 says; at a steady load it changes level at most twice in 10 minutes; and the sampling's own cost is within B3 (D9) | Q-LOAD-04 | **Not met** |
 | AC-004-38 | Every P*n* in 5.8 (P1 to P14) is replaced by a value measured in Q-LOAD-04 (or confirmed by it) and recorded here, with the platform class and CPU source it holds for | Q-LOAD-04, Q-LOAD-02 | **Not met**: all provisional |
-| AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | Planned: browser unit test of `api.js` `bucket`, plus the AC-004-36 browser check | **Not met** (not built) |
+| AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | The hold-off key: the `api.js` `bucket` tests in [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs) (built). The rest: the AC-004-36 browser check (planned) | **Not met**: the key includes `rows`; the `high` line and the dimmed rows are not built |
 | AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
 | AC-004-41 | At `high` a session list with a device-side filter runs the filtered counted summary first and lists only when `matching` is at most P14; above P14 it gets the pressure 429 and no list RPC is sent | Planned: `PressureGuardTests.test_high_allows_a_narrow_list` | **Not met** (not built) |
 

@@ -1,0 +1,21 @@
+### show security pki local-certificate detail | no-more
+### Excerpt. For each certificate only its lines for the identifier, the validity dates and the two
+### algorithms are kept, as the device printed them. Removed: certificate version, serial number,
+### issuer, subject, subject string, alternate subject, certificate chain, public-key bytes, CRL and
+### OCSP addresses, key usage, fingerprints and auto-re-enrollment status. The reply has no line
+### that names where a certificate's key is kept.
+LSYS: root-logical-system
+Certificate identifier: sd_cloud_local
+  Validity:
+    Not before: 12-12-2025 22:27 UTC
+    Not after: 01-11-2027 23:27 UTC
+  Public key algorithm: rsaEncryption(2048 bits)
+  Signature algorithm: sha256WithRSAEncryption
+
+LSYS: root-logical-system
+Certificate identifier: aamw-srx-cert
+  Validity:
+    Not before: 12-15-2025 21:04 UTC
+    Not after: 01-18-2038 15:00 UTC
+  Public key algorithm: rsaEncryption(2048 bits)
+  Signature algorithm: sha1WithRSAEncryption

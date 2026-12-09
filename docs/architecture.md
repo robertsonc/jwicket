@@ -889,12 +889,15 @@ Juniper documents a packaged form with extra module files (`srcs`), which J-Wick
 - **Build line** (Spec 006 change D3). The header carries `features: result-files,build-line`; the
   daemon's start line ends ` version=<v> payload=<first 16 hex of payload_sha256>` (`payload=none`
   from `src/`), the audit `start` record carries `payload_sha256`, and `GET /api/session` returns
-  `build` (`null` from `src/`). The installers' health checks use these to prove the new build is
+  `build` (`null` from `src/`); the sign-in reply repeats the same `version` and `build`, so the
+  browser's About panel shows the pair of the process that accepted the sign-in, even when the page
+  was loaded from an earlier process. The installers' health checks use these to prove the new build is
   the one listening. Neither change relaxes a rule of `settings.py`. Both ran on the lab SRX4100
   from dev5 on, owner-verified, not certified: the diagnostics wrote the two result files there
   ([dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)), and the start line and
   `GET /api/session` named the build (`335c6ab81117a315` for dev5, `de3e45d37e359dd3` for dev6,
-  [dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)).
+  [dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). The sign-in reply's
+  `build` came after dev6 (its `version` was already there) and has not run on a device.
 
 **Supervision** (**verified** by the spike for the spike daemon, and by [jet-file]):
 `daemonize` starts the app at commit; `respawn-on-normal-exit` restarts it after a clean exit as
