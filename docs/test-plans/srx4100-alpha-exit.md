@@ -243,8 +243,8 @@ Reads:
 
 ### Step 2: Check the artifacts before install
 
-- **Kind:** off the device: on the desk, in a new, empty directory, from an up-to-date checkout of
-  `main` for the `git show` line.
+- **Kind:** off the device: on the desk, in a new, empty directory. The `git` lines name a separate
+  checkout of the repository with `-C`, because the empty directory is not one.
 
 ```sh
 gh --version
@@ -252,7 +252,8 @@ gh release download <tag> --repo <owner>/<repo> --dir . --pattern jwicket.py --p
   --pattern 'jwicket_install-*.whl' --pattern requirements-install.txt --pattern SHA256SUMS
 gh release verify <tag> --repo <owner>/<repo>
 gh release verify-asset <tag> <file> --repo <owner>/<repo>
-git show origin/main:docs/releases/<tag>.sha256sums | cmp - SHA256SUMS
+git -C <checkout> fetch origin main
+git -C <checkout> show origin/main:docs/releases/<tag>.sha256sums | cmp - SHA256SUMS
 sha256sum -c SHA256SUMS
 sed -n 4,6p jwicket.py
 ```
@@ -283,8 +284,8 @@ reaches P-C. The second `fetch` leaves `gh` out, so that the installer's own P-C
 - Both print the same `Bundle <version>, SHA-256 <the jwicket.py line of SHA256SUMS>, payload <the
   header's payload sha256>.`
 
-**Stop:** a verification fails, `cmp` prints a difference, a digest differs, the header's version or
-commit is not the tag's, `gh` is older than 2.93.0, either `fetch` prints other provenance lines than
+**Stop:** a verification fails, a `git` line fails, `cmp` prints a difference, a digest differs, the
+header's version or commit is not the tag's, `gh` is older than 2.93.0, either `fetch` prints other provenance lines than
 these, or the two `Bundle` lines differ. Nothing is installed from these files.
 
 ### Step 3: Install the candidate by M1
