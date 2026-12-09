@@ -1,0 +1,22 @@
+{
+  "proposal": {
+    "name": "proposed",
+    "source_cidrs": ["192.0.2.0/24"],
+    "action": "permit",
+    "source_only": true
+  },
+  "rules": [
+    {
+      "name": "existing-lower",
+      "source_cidrs": ["192.0.2.0/25"],
+      "action": "permit",
+      "source_only": true
+    },
+    {
+      "name": "existing-upper",
+      "source_cidrs": ["192.0.2.128/25"],
+      "action": "deny",
+      "source_only": true
+    }
+  ]
+}
