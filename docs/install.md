@@ -1588,7 +1588,10 @@ shows is the one you wrote down:
 Where the browser shows it:
 
 - **Chrome or Edge:** click **Not secure** at the left of the address bar, then the line about the
-  certificate; the certificate viewer lists **SHA-256 Fingerprint** under **Fingerprints**.
+  certificate. The certificate viewer lists **SHA-256 Fingerprints** with two values: compare the
+  **Certificate** value, not the **Public key** value (**inferred**). The installers and
+  `openssl x509 -fingerprint -sha256` give the SHA-256 of the whole certificate in its DER form
+  (`tools/jwicket_install/transport.py`), not of its public key alone.
 - **Firefox:** **Advanced...**, then **View Certificate**; the page lists **SHA-256** under
   **Fingerprints**.
 - **Safari:** **Show Details**, then **view the certificate**; open **Details** and find **SHA-256**

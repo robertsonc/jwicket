@@ -212,6 +212,15 @@ class BrowserAndSignInTests(unittest.TestCase):
             self.assertIn(words, body)
         self.assertIn("**inferred**", flat(self.part.split("####", 1)[0]))
 
+    def test_chrome_compares_the_certificate_value(self) -> None:
+        # Chrome and Edge show a certificate and a public-key SHA-256; the installers print the first.
+        transport = (ROOT / "tools" / "jwicket_install" / "transport.py").read_text(encoding="utf-8")
+        self.assertIn("hashlib.sha256(bytes(certificate.public_bytes(encoding.DER))).hexdigest()", transport)
+        self.assertIn("return hashlib.sha256(der).hexdigest()", transport)
+        body = flat(section(self.part, "Your connection is not private (the certificate warning)"))
+        chrome = body.split("**Chrome or Edge:**", 1)[1].split("**Firefox:**", 1)[0]
+        self.assertIn("compare the **Certificate** value, not the **Public key** value (**inferred**)", chrome)
+
     def test_quoted_numbers_are_the_defaults_the_installers_keep(self) -> None:
         # The installers write [server] and [auth] without these keys, so the daemon's defaults apply.
         parsed = jwicket_settings.parse_settings(s.plan.render_settings(s.options()))
