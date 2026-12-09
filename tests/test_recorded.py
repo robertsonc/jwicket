@@ -9,7 +9,7 @@ recorded as a ``read-only`` class account (the ``view`` permission only) on 8 De
 
 from __future__ import annotations
 
-import importlib.util
+import os
 import unittest
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,20 @@ from jwicket.junos.inventory import configuration_root, list_scopes
 from jwicket.junos.xmlutil import local
 
 REC = Path(__file__).resolve().parent / "fixtures" / "recorded-srx4100-25.2R1-S1.4"
+# Set by CI's install-autospec job, which installs PyEZ: there a missing PyEZ fails instead of skipping.
+REQUIRE_PYEZ = os.environ.get("JWICKET_REQUIRE_PYEZ") == "1"
+
+
+def pyez_importable() -> bool:
+    """Whether PyEZ and ncclient import; with ``JWICKET_REQUIRE_PYEZ=1`` their absence is a failure."""
+    try:
+        import jnpr.junos  # noqa: F401
+        import ncclient  # noqa: F401
+    except ImportError as exc:
+        if REQUIRE_PYEZ:
+            raise AssertionError(f"JWICKET_REQUIRE_PYEZ=1 but PyEZ is missing: {exc}") from exc
+        return False
+    return True
 
 
 def inner(name: str) -> Any:
@@ -206,7 +220,7 @@ class RecordedReplyTests(unittest.TestCase):
                 self.assertEqual({e[:2] for e in errors}, {("operation-failed", "permission denied")})
 
 
-@unittest.skipUnless(importlib.util.find_spec("jnpr") and importlib.util.find_spec("ncclient"), "PyEZ is not installed")
+@unittest.skipUnless(pyez_importable(), "PyEZ is not installed (JWICKET_REQUIRE_PYEZ=1 fails instead)")
 class RecordedDenialThroughPyEZTests(unittest.TestCase):
     """The recorded refusals through PyEZ's own error mapping, as the daemon receives them.
 
