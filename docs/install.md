@@ -474,11 +474,15 @@ Check at least one source that is independent of the release page
 If using `gh` for release or attestation verification (directly or through the installer), run
 `gh --version` first and use an up-to-date version, at least 2.93.0. Update older clients before
 verifying. See [GitHub's token-handling advisory](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9).
+The workstation installer reads `gh --version` once and, with an older `gh` or one whose version it
+cannot read, counts P-A and P-B as failed ("gh older than 2.93.0") and tries the other sources;
+`tools/release_record.py record` and `fetch` (`make release-record`, `make container-context`)
+refuse such a `gh` with exit 1.
 
 | Source | How to check it |
 | --- | --- |
 | P-A, the immutable release's attestation | `gh release verify-asset <tag> <file> --repo <owner>/<repo>`, for each file (needs the GitHub CLI) |
-| P-B, the build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit>`, where `<commit>` is the `source ref:` line of the bundle's header (so the attestation must name that commit), and that commit is on `main` |
+| P-B, the build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit> --deny-self-hosted-runners`, where `<commit>` is the `source ref:` line of the bundle's header (so the attestation must name that commit), and that commit is on `main`. Every release job runs on a GitHub-hosted runner, so an attestation made on a self-hosted one fails |
 | P-C, the release record on `main` | `docs/releases/<tag>.sha256sums` is byte-identical to `SHA256SUMS` ([docs/releases/README.md](releases/README.md)); it is added by a reviewed pull request after publication |
 | P-D, a local reproduction | In a checkout of the tagged commit, `python3 tools/bundle.py --out dist/jwicket.py --source-ref <commit>` gives the same SHA-256 (the release notes list all four rebuild commands) |
 | P-E, a hash you already hold | You pass it as `--expect-sha256 <hex> --expect-source <word>`; recorded as yours. The weakest source |
@@ -1209,6 +1213,12 @@ What it removes is decided by what this installer added, as Junos recorded it:
 
   > Removing netconf ssh ('delete system services netconf ssh') stops new NETCONF sessions to this device and may end every open one (unverified, lab test Q-INST-05), including tools that started using it after J-Wicket was installed.
 
+- The commit history counts only when every commit after this installer's last change to its
+  statements is also this installer's. It never reads the change of a commit made by another
+  account, which may hold device secrets. So after such a commit, or after Junos's own rollback of a
+  stage that was not confirmed (a failed run with `--keep-partial`), the history decides nothing and
+  the shared statements stay with `sources disagree`; one line says why
+  ([Spec 006, section 7.9](specs/006-installation.md#79-uninstall-inverse-and-ownership)).
 - Anything present before the install stays, even with `--remove-shared`. Each kept statement is
   printed as a `Stays:` line with the statement, its key and the reason, for example
   `Stays: 'set system scripts language python3' (S1): present before install (workstation record)`.
@@ -1269,7 +1279,8 @@ stays unless you passed `--remove-shared`. The state directory is never removed.
 - `--rollback-now` asks you to type `rollback` after a failed check, to roll back at once instead of
   waiting for the deadline (a write, printed as such).
 - `--keep-partial` skips the revert stage, for debugging; the device keeps what the confirmed stages
-  added, and `uninstall --apply` removes it later.
+  added, and `uninstall --apply` removes it later, except the shared statements when Junos itself
+  rolled the failed stage back (see [Uninstall](#uninstall)).
 - If the connection drops after a `commit confirmed`, Junos rolls the stage back at its deadline (or
   earlier when the session ends; documented for a killed NETCONF session, **inferred** for a drop).
   The installer reconnects only to read and never confirms from a new session.

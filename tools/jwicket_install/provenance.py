@@ -5,13 +5,15 @@
 
 * P-A: the immutable release's attestation, ``gh release verify-asset <tag> <file> --repo <repo>``.
 * P-B: the build-provenance attestation, ``gh attestation verify <file> --repo <repo> --signer-workflow
-  <repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit>``, where
-  <commit> is the bundle header's source ref: the attested source commit must be that commit (``gh``'s
-  "Enforce that the digest associated with the source repository matches the provided value", gh
-  2.89.0 help; that this digest is the commit SHA is inferred). Only then is that commit, now the
-  attested one, checked to be an ancestor of ``main``: ``git merge-base --is-ancestor`` in a checkout,
-  or the GitHub compare API through ``gh api`` (inferred to answer 'ahead' or 'identical'). The header
-  alone is never trusted: the workflow run that built the bundle wrote it.
+  <repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit>
+  --deny-self-hosted-runners``, where <commit> is the bundle header's source ref: the attested source
+  commit must be that commit (``gh``'s "Enforce that the digest associated with the source repository
+  matches the provided value", gh 2.89.0 help; that this digest is the commit SHA is inferred), and an
+  attestation made on a self-hosted runner fails (gh 2.97.0's manual; every release job runs on a
+  GitHub-hosted runner). Only then is that commit, now the attested one, checked to be an ancestor of
+  ``main``: ``git merge-base --is-ancestor`` in a checkout, or the GitHub compare API through ``gh api``
+  (inferred to answer 'ahead' or 'identical'). The header alone is never trusted: the workflow run that
+  built the bundle wrote it.
 * P-C: the release record on ``main``, ``docs/releases/<tag>.sha256sums``, from a checkout
   (``git show origin/main:...``) or from raw.githubusercontent.com.
 * P-D: a local reproduction in a checkout of the tagged commit (``tools/bundle.py --source-ref``).
@@ -21,6 +23,10 @@ With none, the run stops with exit 7 unless ``--trust-release-page-only``, which
 qualification evidence". ``gh`` and ``git`` run with argument lists and timeouts, never a shell, and
 only from an absolute path: a ``which`` result that is relative (an empty or '.' entry in PATH) counts
 as not installed, so a ``gh`` planted in the working directory never runs.
+
+P-A and P-B need gh ``GH_MIN_VERSION`` (2.93.0) or later, the floor the install guide sets after GitHub's
+token-handling advisory GHSA-8xvp-7hj6-mcj9. ``gh --version`` is read once; an older gh, or one whose
+version cannot be read, records both as failed ("gh older than 2.93.0") and the run goes on to P-C and P-D.
 
 Downloads use per-tag URLs only (never ``/releases/latest``, which cannot point at a pre-release,
 verified), the default verified TLS context, a 16 MB cap, a 30 s timeout, and a redirect handler that
@@ -65,6 +71,7 @@ MAX_REDIRECTS = 3
 MAX_DOWNLOAD_BYTES = plan.MAX_BUNDLE_SIZE  # 16 MB
 MAX_SUMS_BYTES = 64 * 1024
 GH_TIMEOUT_S = 60
+GH_MIN_VERSION: Tuple[int, int, int] = (2, 93, 0)  # docs/install.md; tools/release_record.py holds the same floor
 GIT_TIMEOUT_S = 60
 REPRODUCE_TIMEOUT_S = 300
 SELF_TEST_TIMEOUT_S = 60
@@ -78,6 +85,8 @@ ASSET_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}\Z")
 HOST_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62}\.)+[a-z]{2,63}\Z")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}\Z")
 SOURCE_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+=-]{0,63}\Z")
+# 'gh --version' prints 'gh version <x.y.z> (<date>)' first (the format string 'gh version %s%s').
+GH_VERSION_RE = re.compile(r"^gh version v?([0-9]+)\.([0-9]+)\.([0-9]+)(?=\s|\Z)", re.ASCII)
 
 
 class ProvenanceError(Exception):
@@ -375,6 +384,29 @@ def absolute_tool(which: Callable[[str], Optional[str]], name: str) -> Optional[
     return found if found is not None and Path(found).is_absolute() else None
 
 
+def parse_gh_version(output: str) -> Optional[Tuple[int, int, int]]:
+    """``(major, minor, patch)`` from the first line of ``gh --version``, or None when it is not that form."""
+    lines = output.strip().splitlines()
+    match = GH_VERSION_RE.match(lines[0].strip()) if lines else None
+    if match is None:
+        return None
+    major, minor, patch = (int(part) for part in match.groups())
+    return major, minor, patch
+
+
+def gh_version_problem(gh: str, runner: Runner) -> Optional[str]:
+    """None when ``gh --version`` names GH_MIN_VERSION or later; otherwise why P-A and P-B are not tried.
+    An unreadable version counts as too old (fail closed)."""
+    floor = ".".join(str(part) for part in GH_MIN_VERSION)
+    status, out = runner([gh, "--version"], timeout=GH_TIMEOUT_S)
+    version = parse_gh_version(out) if status == 0 else None
+    if version is None:
+        return f"gh older than {floor}, or its version is unreadable ('gh --version' exited {status})"
+    if version < GH_MIN_VERSION:
+        return f"gh older than {floor} (it reports {'.'.join(str(part) for part in version)})"
+    return None
+
+
 def _minimal_env(home: str) -> Dict[str, str]:
     return {"PATH": os.environ.get("PATH", os.defpath), "HOME": home, "LANG": "C.UTF-8"}
 
@@ -409,44 +441,14 @@ def establish(
     gh = absolute_tool(which, "gh") if sources.use_gh else None
     git = absolute_tool(which, "git")
     if tag is not None and gh is not None:
-        status, _ = runner([gh, "release", "verify-asset", tag, str(file_path), "--repo", repo], timeout=GH_TIMEOUT_S)
-        if status == 0:
-            attempts.append(Attempt("P-A", "passed", f"gh release verify-asset {tag}"))
-            return plan.Provenance("immutable-release", (tag,), True), attempts
-        attempts.append(Attempt("P-A", "failed", f"gh release verify-asset exited {status}"))
-        commit = identity.source_ref or ""
-        status = 1
-        if COMMIT_RE.match(commit) is not None:
-            # --source-digest binds the attestation to the header's commit, so the ancestry check below is
-            # of the attested commit, not of a claim the building workflow wrote (SEC-02).
-            status, _ = runner(
-                [
-                    gh,
-                    "attestation",
-                    "verify",
-                    str(file_path),
-                    "--repo",
-                    repo,
-                    "--signer-workflow",
-                    f"{repo}/{RELEASE_WORKFLOW}",
-                    "--source-ref",
-                    f"refs/tags/{tag}",
-                    "--source-digest",
-                    commit,
-                ],
-                timeout=GH_TIMEOUT_S,
-            )
-        if COMMIT_RE.match(commit) is None:
-            attempts.append(Attempt("P-B", "failed", "the bundle header records no source commit"))
-        elif status != 0:
-            attempts.append(
-                Attempt("P-B", "failed", f"gh attestation verify exited {status} (attested commit {commit[:12]}?)")
-            )
-        elif _on_main(commit, repo, gh, git, sources.checkout, runner):
-            attempts.append(Attempt("P-B", "passed", f"attested at refs/tags/{tag}; {commit[:12]} is on main"))
-            return plan.Provenance("attestation", (tag, commit), True), attempts
+        too_old = gh_version_problem(gh, runner)
+        if too_old is not None:
+            attempts.append(Attempt("P-A", "failed", too_old))
+            attempts.append(Attempt("P-B", "failed", too_old))
         else:
-            attempts.append(Attempt("P-B", "failed", f"{commit[:12]} is not shown to be an ancestor of main"))
+            attested = _attested(identity, file_path, tag, repo, gh, git, sources.checkout, runner, attempts)
+            if attested is not None:
+                return attested, attempts
     elif tag is not None:
         attempts.append(Attempt("P-A", "skipped", "gh is not installed (or --no-gh)"))
 
@@ -478,6 +480,61 @@ def establish(
         attempts.append(Attempt("release page", "passed", "--trust-release-page-only: not qualification evidence"))
         return plan.Provenance("release-page-only", (tag,) if tag else (), False), attempts
     return plan.Provenance("none", (), False), attempts
+
+
+def p_b_argv(gh: str, file_path: Path, repo: str, tag: str, commit: str) -> List[str]:
+    """P-B. --source-digest binds the attestation to the header's commit, so the ancestry check after it is
+    of the attested commit, not of a claim the building workflow wrote (SEC-02). --deny-self-hosted-runners
+    fails an attestation made on a self-hosted runner: every release job runs on a GitHub-hosted one."""
+    return [
+        gh,
+        "attestation",
+        "verify",
+        str(file_path),
+        "--repo",
+        repo,
+        "--signer-workflow",
+        f"{repo}/{RELEASE_WORKFLOW}",
+        "--source-ref",
+        f"refs/tags/{tag}",
+        "--source-digest",
+        commit,
+        "--deny-self-hosted-runners",
+    ]
+
+
+def _attested(
+    identity: plan.BundleId,
+    file_path: Path,
+    tag: str,
+    repo: str,
+    gh: str,
+    git: Optional[str],
+    checkout: Optional[Path],
+    runner: Runner,
+    attempts: List[Attempt],
+) -> Optional[plan.Provenance]:
+    """P-A, then P-B; each attempt is appended to ``attempts``. The provenance of the first that passes."""
+    status, _ = runner([gh, "release", "verify-asset", tag, str(file_path), "--repo", repo], timeout=GH_TIMEOUT_S)
+    if status == 0:
+        attempts.append(Attempt("P-A", "passed", f"gh release verify-asset {tag}"))
+        return plan.Provenance("immutable-release", (tag,), True)
+    attempts.append(Attempt("P-A", "failed", f"gh release verify-asset exited {status}"))
+    commit = identity.source_ref or ""
+    if COMMIT_RE.match(commit) is None:
+        attempts.append(Attempt("P-B", "failed", "the bundle header records no source commit"))
+        return None
+    status, _ = runner(p_b_argv(gh, file_path, repo, tag, commit), timeout=GH_TIMEOUT_S)
+    if status != 0:
+        attempts.append(
+            Attempt("P-B", "failed", f"gh attestation verify exited {status} (attested commit {commit[:12]}?)")
+        )
+        return None
+    if _on_main(commit, repo, gh, git, checkout, runner):
+        attempts.append(Attempt("P-B", "passed", f"attested at refs/tags/{tag}; {commit[:12]} is on main"))
+        return plan.Provenance("attestation", (tag, commit), True)
+    attempts.append(Attempt("P-B", "failed", f"{commit[:12]} is not shown to be an ancestor of main"))
+    return None
 
 
 def _on_main(

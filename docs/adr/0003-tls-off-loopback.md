@@ -31,7 +31,8 @@ a production firewall.
 - Plain HTTP on loopback cannot set `Secure` cookies; the cookie is HttpOnly and SameSite=Strict,
   and the name drops the `__Host-` prefix in that mode.
 - Certificate provisioning on the device (generate, rotate, use the Junos PKI store) is open:
-  Q-TLS-01 and the Phase 1 spec decide it.
+  Q-TLS-01 and the Phase 1 spec decide it. [Spec 008](../specs/008-tls-and-certificates.md) proposes
+  the answer (Proposed, not accepted).
 
 ## Would be proven wrong by
 
