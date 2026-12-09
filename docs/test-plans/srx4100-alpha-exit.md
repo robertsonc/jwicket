@@ -51,6 +51,11 @@ neither this run nor its result, and this run needs its own decision row and its
 - **The owner's choice:** asked "Fresh install (remove dev6 first) or upgrade?" for `v0.1.0.dev7` on this
   setup, the owner answered, on 2026-12-09: "Upgrade". The tested state is therefore an upgrade of the
   running dev6, by the method that holds its receipt: M3 from the lab server, as in the dev6 upgrade.
+  The proposal the owner answered named M1. An M1 upgrade from the desk would have no receipt, so the
+  commit history alone would decide which application entries are J-Wicket's, and after the CLI commits
+  made since dev6's install it can fail the direction guard, which refuses with R-FOREIGN unless
+  `--adopt` ([Spec 006, 7.9](../specs/006-installation.md#79-uninstall-inverse-and-ownership)). The owner's decision row names the method;
+  this plan assumes M3.
 - **Purpose:** the evidence each Alpha Exit bullet asks for, on exactly this setup: the candidate's
   files verified before install, an upgrade from dev6 by the documented M3 procedure, recovery after a
   daemon restart, a restricted operator's sign-in, allowed read, denied read and sign-out over verified
