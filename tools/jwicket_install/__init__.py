@@ -3,9 +3,11 @@
 Every installer is LAB-GATED until G1 (owner decision, 2026-11-24): dry run by default, the plan's
 diff and the posture warning shown first, every write a ``commit confirmed`` with a health check
 before it is confirmed, and nothing written until the operator types the host name of the lab device
-(and, with ``--lab-hardware``, 'lab only'). No installer step has run on a device yet: every installer
-step is unverified until lab test Q-INST-06. J-Wicket itself ran once on a lab SRX4100 by the manual
-procedure (docs/evidence/2026-11-24-srx4100-lab), which verified some of the facts the plan uses.
+(and, with ``--lab-hardware``, 'lab only'). Only the workstation installer (M1) and its container (M3)
+have run on a device: one lab SRX4100, owner-verified, not certified (docs/evidence, the 2026-12-07
+SRX4100 records). Every installer step stays uncertified until lab test Q-INST-06. Before that,
+J-Wicket ran on the same SRX4100 by the manual procedure (docs/evidence/2026-11-24-srx4100-lab), which
+verified some of the facts the plan uses.
 
 Every module of this package must import on Python 3.7, the floor of Junos 25.2R1-S1.4 (Python 3.7.10,
 verified on that SRX4100); the CI test job runs the unit tests there, and a test parses each module with

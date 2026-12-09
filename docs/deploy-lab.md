@@ -17,14 +17,16 @@
 > **Installers.** [docs/install.md](install.md) describes the lab-gated installers of
 > [Spec 006](specs/006-installation.md), which automate these steps on a lab device: a dry run by
 > default, the plan's diff and the posture warning, the lab device's host name typed by the
-> operator, and a `commit confirmed` per stage that they confirm only after a health check. None
-> has run on a device, so every device step of theirs is unverified until Q-INST-06, except where
-> the SRX4100 run below verified the same statement by hand. This procedure stays the reference:
-> its verified steps are the only ones that have run on a device, and it is the fallback when an
-> installer step is refused. Revised from that run: they never create `/var/db/jwicket` (step 3's
-> root step stays yours, and they refuse until it is done), and by default (`--access tls`) they set
-> up the [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) instead of step 7's
-> tunnel.
+> operator, and a `commit confirmed` per stage that they confirm only after a health check. Only
+> the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100,
+> owner-verified, not certified
+> ([M1](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
+> [M3](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)). Every device step of theirs stays
+> uncertified until Q-INST-06. This procedure stays the reference, and it is the fallback when an
+> installer step is refused. Revised from the SRX4100 run below: they never create `/var/db/jwicket`
+> (step 3's root step stays yours, and they refuse until it is done), and with `--access tls`, the
+> only mode since governance D27, they set up the
+> [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) instead of step 7's tunnel.
 
 > **No SSH tunnel (owner decision, 2026-12-08, [governance D27](governance.md#25-decisions-pending)).**
 > Step 7's tunnel is not an access path: SSH forwarding can be locked down, and the lab SRX4100
