@@ -6,6 +6,7 @@ over the synthetic fixtures in tests/fixtures.
 
 from __future__ import annotations
 
+import hashlib
 import http.client
 import json
 import socket
@@ -171,6 +172,20 @@ def make_app(
     return app
 
 
+def csrf_token(app: App, cookie: Optional[str]) -> str:
+    """The CSRF token of the live session behind ``cookie`` (a ``Cookie`` header value), or "" when there
+    is none: what the UI holds once it has signed in or read ``GET /api/session``. Looked up in the
+    store's snapshot of sessions (``WebSession.key`` is the SHA-256 of the cookie's token), so looking
+    it up neither refreshes the idle clock nor ends an expired session."""
+    if not cookie:
+        return ""
+    keys = {hashlib.sha256(part.split("=", 1)[-1].strip().encode("utf-8")).hexdigest() for part in cookie.split(";")}
+    for sess in app.sessions.live():
+        if sess.key in keys:
+            return sess.csrf
+    return ""
+
+
 class Reply:
     """One HTTP response: status, headers (lower-cased names, repeated ones joined), body."""
 
@@ -257,10 +272,15 @@ class LiveServer:
         finally:
             conn.close()
 
-    def get(self, path: str, cookie: Optional[str] = None, **kw: Any) -> Reply:
+    def get(self, path: str, cookie: Optional[str] = None, *, csrf: Optional[str] = None, **kw: Any) -> Reply:
+        """A GET as the UI sends it: with ``cookie`` and the CSRF token of its session (``csrf_token``),
+        unless ``headers`` already has one. ``csrf`` sends that value instead, and ``csrf=""`` sends none."""
         headers = dict(kw.pop("headers", None) or {})
         if cookie:
             headers["Cookie"] = cookie
+        token = csrf_token(self.app, cookie) if csrf is None else csrf
+        if token and "X-CSRF-Token" not in headers:
+            headers["X-CSRF-Token"] = token
         return self.request("GET", path, headers=headers, **kw)
 
     def post_json(
