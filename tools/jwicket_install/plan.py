@@ -93,7 +93,7 @@ layout), ``Statement``, ``FileStep``, ``Check`` / ``CHECKS`` (C1 reserved, C9 re
 
 Functions: ``make_statement``, ``stage_lines``, ``build_bootstrap``, ``bootstrap_comment``,
 ``recognise_bootstrap``, ``own_bootstrap_pending``, ``mark_own_bootstrap``, ``build_install_plan``,
-``build_revert_stage``, ``ownership_from_history`` (``committed``: the direction guard),
+``build_revert_stage``, ``ownership_from_history`` (``committed``: the direction guard), ``is_own_entry``,
 ``delta_disagreement``, ``history_mismatch_line``, ``build_uninstall_plan``, ``check_invariants``,
 ``render_settings``, ``settings_sha256``, ``lab_gate_matches``, ``lab_hardware_matches``,
 ``structural_unexpected``, ``headers_outside``, ``parse_patch``, ``patch_text``, ``apply_lines``,
@@ -3469,9 +3469,10 @@ def mark_own_bootstrap(prior: PriorState, bootstrap: Bootstrap) -> PriorState:
 # The direction guard (spec 7.9). Which way round get-rollback-information answers is verified on vSRX
 # 24.4R2.21 only (spec 12; SRX4100 25.2R1-S1.4 is pending, device read DR-1). A delta read the other way
 # round is the inverse of what its commit did: replayed, it credits the installer with what it removed and
-# shows its own bootstrap as a removal. So before history counts, the newest commit, by anyone, that changed
-# a statement this installer writes must agree with the committed configuration the preflight read. Nothing
-# changed those statements after that commit, so a disagreement is taken to mean the direction (inferred).
+# shows its own bootstrap as a removal. So before history counts, the installer's newest change to a statement
+# it writes must agree with the committed configuration the preflight read, and no newer commit may be one
+# whose delta was not read: only the installer's own deltas are read (INV-08). Nothing changed those
+# statements after that change, so a disagreement is taken to mean the direction (inferred).
 HISTORY_MISMATCH = (
     "Commit history is not used to decide what this installer added: <why>. Shared statements stay, and no "
     "pending commit is taken for this installer's bootstrap."
@@ -3567,15 +3568,20 @@ def delta_disagreement(delta: PatchDelta, committed: StatementSet) -> Optional[s
     return None
 
 
+def is_own_entry(entry: CommitEntry, user: Optional[str]) -> bool:
+    """An entry the executors read the delta of for ownership: an installer comment (in comment or log), by
+    ``user`` when given. Another account's delta is unfiltered device text that may hold secrets (INV-08),
+    so it is never read; the direction guard fails closed instead (spec 7.9)."""
+    return any(is_installer_comment(t) for t in entry.texts) and (user is None or entry.user == user)
+
+
 def _counted(
     history: Sequence[CommitEntry], deltas: Mapping[int, str], user: Optional[str]
 ) -> List[Tuple[int, PatchDelta]]:
     """The installer's own entries, oldest first, whose delta was read and parses (ownership_from_history)."""
     out: List[Tuple[int, PatchDelta]] = []
     for entry in sorted(history, key=lambda e: e.sequence, reverse=True):
-        if not any(is_installer_comment(t) for t in entry.texts):
-            continue
-        if user is not None and entry.user != user:
+        if not is_own_entry(entry, user):
             continue
         delta_text = deltas.get(entry.sequence)
         if delta_text is None:
@@ -3587,46 +3593,29 @@ def _counted(
     return out
 
 
-def direction_reads(
-    history: Sequence[CommitEntry], deltas: Mapping[int, str], *, user: Optional[str] = None
-) -> Tuple[int, ...]:
-    """The history entries whose deltas the direction guard still needs, newest first: every entry newer than
-    the installer's newest counted change to a guarded statement whose delta is not in ``deltas``. Called
-    after the installer's own entries were read; a read that fails makes the guard fail closed."""
-    changes = [s for s, d in _counted(history, deltas, user) if _changes_guarded(d)]
-    if not changes:
-        return ()
-    newest = min(changes)
-    return tuple(sorted(e.sequence for e in history if e.sequence < newest and e.sequence not in deltas))
-
-
 def _direction_disagreement(
-    history: Sequence[CommitEntry],
-    deltas: Mapping[int, str],
-    counted: Sequence[Tuple[int, PatchDelta]],
-    committed: StatementSet,
+    history: Sequence[CommitEntry], counted: Sequence[Tuple[int, PatchDelta]], committed: StatementSet
 ) -> Optional[str]:
-    """Why the history fails the direction guard, or None: walking from the newest entry, the first delta
-    that changes a guarded statement decides; a delta on the way that was not read or does not parse
-    fails closed."""
-    changes = [s for s, d in counted if _changes_guarded(d)]
+    """Why the history fails the direction guard, or None. The installer's newest counted change to a guarded
+    statement decides (delta_disagreement). Only the installer's own deltas are read (INV-08), so an entry
+    newer than that change that is not one of its counted entries (another account's commit, Junos's own
+    rollback of an unconfirmed stage, or an installer entry whose delta was not read or does not parse) may
+    have changed those statements, and the check cannot be made: it fails closed. None is returned only
+    after the comparison agreed."""
+    changes = [(s, d) for s, d in counted if _changes_guarded(d)]
     if not changes:
-        return "no installer commit in it changes a J-Wicket statement, so the direction of its deltas is unchecked"
-    parsed = dict(counted)
-    for sequence in sorted(e.sequence for e in history if e.sequence <= min(changes)):
-        delta = parsed.get(sequence)
-        if delta is None:
-            text = deltas.get(sequence)
-            if text is None:
-                return f"the delta of history entry {sequence} was not read, so the direction cannot be checked"
-            delta = parse_patch(text)
-            if delta.problems:
-                return f"the delta of history entry {sequence} does not parse, so the direction cannot be checked"
-        if not _changes_guarded(delta):
-            continue
-        found = delta_disagreement(delta, committed)
-        if found is None:
-            return None
+        return "no commit of this installer in it changes a J-Wicket statement, so the direction cannot be checked"
+    sequence, delta = min(changes, key=lambda change: change[0])
+    own = {s for s, _ in counted}
+    newer = sorted(e.sequence for e in history if e.sequence < sequence and e.sequence not in own)
+    if newer:
+        return (
+            f"history entry {newer[0]} is newer than this installer's last change to a J-Wicket statement "
+            f"(entry {sequence}) and is not one of its commits with a delta that was read and parses; other "
+            "accounts' deltas are not read, so the direction cannot be checked"
+        )
+    found = delta_disagreement(delta, committed)
+    if found is not None:
         return (
             f"history entry {sequence}, the newest change to a J-Wicket statement: {found}, so Junos may return "
             "the rollback delta the other way round on this release (Q-INST-01)"
@@ -3647,16 +3636,17 @@ def ownership_from_history(
     in patch form '+' is what entry n added) was read
     and parses. Other commits are ignored; a delta that does not parse is not evidence.
 
-    The direction guard first (spec 7.9): the newest entry, by anyone, whose delta changes a guarded
+    The direction guard first (spec 7.9): the installer's newest counted entry whose delta changes a guarded
     statement must agree with ``committed``, the raw select-only read of the committed configuration
-    (delta_disagreement). ``deltas`` must hold every entry direction_reads names. When the check fails, or
-    cannot be made, the evidence is still available, so the receipts never stand in for it, but it credits
-    nothing, and ``mismatch`` says why."""
+    (delta_disagreement), and every newer entry must be a counted one. The executors read only the deltas of
+    entries is_own_entry accepts (the pending bootstrap among them): another account's delta is never read.
+    When the check fails, or cannot be made, the evidence is still available, so the receipts never stand in
+    for it, but it credits nothing, and ``mismatch`` says why."""
     counted = _counted(history, deltas, user)
     if not counted:
         return OwnershipEvidence(False, frozenset(), ())
     sequences = tuple(s for s, _ in counted)
-    why = _direction_disagreement(history, deltas, counted, committed)
+    why = _direction_disagreement(history, counted, committed)
     if why is not None:
         return OwnershipEvidence(True, frozenset(), sequences, mismatch=why)
     net: Set[Pair] = set()
@@ -3680,9 +3670,9 @@ def _owned_shared(key: str, evidence: OwnershipEvidence, prior: PriorState) -> T
     if key in (prior.workstation_receipt.statements_present_before if prior.workstation_receipt else ()):
         return False, "present before install (workstation record)"
     if evidence.mismatch is not None:
-        # The direction guard failed: the history contradicts the device. The receipts' fallback is for a
-        # history that is absent, so it does not apply, even when both receipts list the statement.
-        return False, "sources disagree: the commit history does not match the committed configuration"
+        # The direction guard failed: the history contradicts the device, or cannot be checked against it. The
+        # receipts' fallback is for a history that is absent, so it does not apply, even when both list it.
+        return False, "sources disagree: the commit history failed the direction check (spec 7.9)"
     if evidence.history_available:
         history = key in evidence.keys
         if history and ws:

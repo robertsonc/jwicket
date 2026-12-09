@@ -506,6 +506,7 @@ class Executor:
             prior.pending is plan.Pending.OTHER
             and newest is not None
             and newest.sequence == 0
+            and newest.user == self.user
             and any(t.startswith("jwicket-bootstrap") for t in newest.texts)
         ):
             delta = self._delta(0)
@@ -514,16 +515,13 @@ class Executor:
                 found = plan.recognise_bootstrap(prior, method=method, user=self.user, nonce=nonce, delta_text=delta)
                 if found is not None:
                     prior = plan.mark_own_bootstrap(prior, found)
+        # Only this account's entries with an installer comment are read (INV-08); the direction guard
+        # (spec 7.9) fails closed when a newer entry is not one of them.
         for entry in prior.history:
-            if entry.sequence not in deltas and any(plan.is_installer_comment(t) for t in entry.texts):
+            if entry.sequence not in deltas and plan.is_own_entry(entry, self.user):
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        # The direction guard (spec 7.9) also needs the deltas of any commit newer than the installer's last change.
-        for sequence in plan.direction_reads(prior.history, deltas, user=self.user):
-            delta = self._delta(sequence)
-            if delta is not None:
-                deltas[sequence] = delta
         evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
         if evidence.mismatch is not None:
             self.say(plan.sanitize_display(plan.history_mismatch_line(evidence.mismatch), limit=600))

@@ -1283,7 +1283,10 @@ class BackendAndLayoutTests(Base):
 class PartialRunTests(Base):
     """Spec 7.10: a run that stops half-way leaves a record that lets uninstall remove it cleanly."""
 
-    def test_keep_partial_then_uninstall_removes_the_language_statement(self) -> None:
+    def test_keep_partial_then_uninstall_removes_all_but_the_language_statement(self) -> None:
+        """Junos's own rollback of the failed stage is the newest commit and not the installer's, so its delta is
+        not read and the direction guard keeps the shared statements (spec 7.9); everything else goes."""
+        self.assertNotIn(LANG, self.original_config.pairs)
         self.device.inject.refuse_start = True
         code, _ = self.install(opts=f.options(keep_partial=True))
         self.assertEqual(code, plan.EXIT_CHECK_FAILED)
@@ -1293,7 +1296,7 @@ class PartialRunTests(Base):
         console = self.console()
         executor = self.harness.executor(console, apply=True)
         self.assertEqual(executor.uninstall(), plan.EXIT_OK, console.text())
-        self.assertEqual(self.device.committed, self.original_config)
+        self.assertEqual(self.device.committed, plan.StatementSet.of({*self.original_config.pairs, LANG}))
         self.assertEqual(set(self.device.files) - set(self.original_files), set())
 
     def test_a_clean_revert_leaves_no_receipt(self) -> None:

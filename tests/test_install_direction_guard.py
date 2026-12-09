@@ -4,10 +4,10 @@ AC-006-11).
 The installers read an entry's committed delta with get-rollback-information, rollback n and compare n+1.
 Spec 006 section 12 records that order as giving what entry n added as '+' on vSRX 24.4R2.21 (verified);
 on SRX4100 25.2R1-S1.4 it is pending (device read DR-1). Read the other way round, the delta is the inverse
-of what the commit did. Before Junos's history counts as ownership evidence, the newest change to a
-J-Wicket statement must agree with the committed configuration; otherwise the history credits nothing, the
-shared statements S1, S8 and S9 stay even when both receipts list them, and a pending commit is not the
-installer's own bootstrap.
+of what the commit did. Before Junos's history counts as ownership evidence, the installer's newest change to
+a J-Wicket statement must agree with the committed configuration, and no newer commit may be another's: only
+the installer's own deltas are read (INV-08). Otherwise the history credits nothing, the shared statements S1,
+S8 and S9 stay even when both receipts list them, and a pending commit is not the installer's own bootstrap.
 
 Every test runs on the configuration model or the recording fakes (tests/fakes_junos.py, tests/fakes_onbox.py)
 and proves nothing about a device. A "reversed" fake answers get-rollback-information the other way round:
@@ -22,7 +22,7 @@ import dataclasses
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
 import fakes_junos
@@ -31,10 +31,11 @@ import install_support as s
 
 from jwicket_install import op_template, plan
 
-MISMATCH = "sources disagree: the commit history does not match the committed configuration"
+MISMATCH = "sources disagree: the commit history failed the direction check (spec 7.9)"
 LINE_START = "Commit history is not used to decide what this installer added"
 S9_PAIR = ("system scripts op allow-url-for-python", "")
 S9_DELTA = "[edit system scripts]\n+    op {\n+        allow-url-for-python;\n+    }\n"
+OWN_COMMENT = "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f runtime confirmed"
 _FORWARD = fakes_junos.rollback_delta
 
 
@@ -194,45 +195,98 @@ class OwnershipGuardTests(unittest.TestCase):
         self.assertFalse(evidence.history_available)
         self.assertIsNone(evidence.mismatch)
 
-    def test_a_newer_commit_by_someone_else_decides_the_direction(self) -> None:
-        """Junos's own rollback of an unconfirmed stage (by root, no comment) is the newest change: it is read
-        and checked, so the installer's older, undone commit is not taken for a reversed reply."""
-        daemon = " ".join(plan.STANZA_KEYS["F-DAEMON"])
-        direct = plan.StatementSet.of(p for p in self.prior.direct.pairs if not p[0].startswith(daemon))
-        undo = plan.patch_text(self.prior.direct, direct)  # what the fakes record for Junos's own rollback
-        entry = plan.CommitEntry(0, "root", "junos", None, None, "")
+    def newer(self, entry: plan.CommitEntry, direct: plan.StatementSet) -> plan.PriorState:
+        """The running install with ``entry`` as the newest commit (sequence 0) and ``direct`` committed."""
         shifted = tuple(dataclasses.replace(e, sequence=e.sequence + 1) for e in self.prior.history)
-        prior = dataclasses.replace(
+        return dataclasses.replace(
             self.prior, history=(entry, *shifted), direct=direct, effective=plan.expand_groups(direct)
         )
-        deltas = {k + 1: v for k, v in self.deltas.items()}
-        self.assertEqual(plan.direction_reads(prior.history, deltas, user=s.USER), (0,))
-        # Not read: the guard cannot tell, so it fails closed.
-        missing = self.evidence(deltas, prior)
-        self.assertIn("the delta of history entry 0 was not read", str(missing.mismatch))
-        self.assertEqual(missing.keys, frozenset())
-        # Read forward: it agrees, so the history counts, S1 included.
-        forward = self.evidence({**deltas, 0: undo}, prior)
-        self.assertIsNone(forward.mismatch)
-        self.assertIn("S1", forward.keys)
-        # Read the other way round: the newest change disagrees.
-        backward = self.evidence(inverted({**deltas, 0: undo}), prior)
-        self.assertIn("history entry 0", str(backward.mismatch))
-        # A newer delta that does not parse fails closed too.
-        broken = self.evidence({**deltas, 0: "+ not a patch"}, prior)
-        self.assertIn("does not parse", str(broken.mismatch))
+
+    def test_a_newer_commit_that_is_not_the_installers_fails_closed(self) -> None:
+        """Only the installer's own deltas are read (INV-08). A newer entry that is not one of its counted commits
+        may have changed J-Wicket's statements, so the guard cannot check the direction, in either direction and
+        even when that entry's delta is at hand."""
+        daemon = " ".join(plan.STANZA_KEYS["F-DAEMON"])
+        undone = plan.StatementSet.of(p for p in self.prior.direct.pairs if not p[0].startswith(daemon))
+        ssh = "system services netconf ssh"
+        port = plan.StatementSet.of({p for p in self.prior.direct.pairs if p[0] != ssh} | {(ssh + " port", "830")})
+        cases = {
+            # Junos's own rollback of an unconfirmed stage (by root, no comment; tests/fakes_junos.py).
+            "Junos's rollback": (plan.CommitEntry(0, "root", "junos", None, None, ""), undone),
+            # Another administrator turns 'ssh;' into 'ssh { port 830; }'.
+            "another account": (plan.CommitEntry(0, "admin", "cli", None, None, ""), port),
+            # An installer comment, but committed by another account.
+            "another installer account": (
+                plan.CommitEntry(0, "otheradmin", "netconf", OWN_COMMENT, None, ""),
+                self.prior.direct,
+            ),
+        }
+        base = {k + 1: v for k, v in self.deltas.items()}
+        for label, (entry, direct) in cases.items():
+            prior = self.newer(entry, direct)
+            delta = plan.patch_text(self.prior.direct, direct)
+            for deltas in (base, {**base, 0: delta}, inverted({**base, 0: delta})):
+                with self.subTest(label=label, deltas=deltas.get(0)):
+                    evidence = self.evidence(deltas, prior)
+                    self.assertTrue(evidence.history_available)
+                    self.assertEqual(evidence.keys, frozenset())
+                    self.assertEqual(
+                        evidence.mismatch,
+                        "history entry 0 is newer than this installer's last change to a J-Wicket statement "
+                        "(entry 2) and is not one of its commits with a delta that was read and parses; other "
+                        "accounts' deltas are not read, so the direction cannot be checked",
+                    )
+
+    def test_a_newer_installer_entry_not_read_or_not_parsed_fails_closed(self) -> None:
+        prior = self.newer(plan.CommitEntry(0, s.USER, "netconf", OWN_COMMENT, None, ""), self.prior.direct)
+        base = {k + 1: v for k, v in self.deltas.items()}
+        self.assertIsNone(self.evidence({**base, 0: ""}, prior).mismatch, "an empty confirming commit is read")
+        for deltas in (base, {**base, 0: "+ not a patch"}):
+            with self.subTest(deltas=deltas.get(0)):
+                evidence = self.evidence(deltas, prior)
+                self.assertIn("history entry 0 is newer", str(evidence.mismatch))
+                self.assertEqual(evidence.keys, frozenset())
+
+    def test_the_guard_agrees_only_after_a_comparison_that_agreed(self) -> None:
+        """Never fail open: whenever the history credits anything, delta_disagreement compared a delta and found
+        no disagreement; every other outcome has a mismatch."""
+        seen: List[Optional[str]] = []
+        real = plan.delta_disagreement
+
+        def spy(delta: plan.PatchDelta, committed: plan.StatementSet) -> Optional[str]:
+            seen.append(real(delta, committed))
+            return seen[-1]
+
+        root = self.newer(plan.CommitEntry(0, "root", "junos", None, None, ""), self.prior.direct)
+        own = self.newer(plan.CommitEntry(0, s.USER, "netconf", OWN_COMMENT, None, ""), self.prior.direct)
+        base = {k + 1: v for k, v in self.deltas.items()}
+        cases = [
+            (self.prior, self.deltas),
+            (self.prior, inverted(self.deltas)),
+            (self.prior, {k: "" for k in self.deltas}),
+            (self.prior, {k: "+ not a patch" for k in self.deltas}),
+            (self.prior, {}),
+            (root, base),
+            (root, {**base, 0: ""}),
+            (own, base),
+            (own, {**base, 0: ""}),
+        ]
+        with mock.patch.object(plan, "delta_disagreement", spy):
+            for prior, deltas in cases:
+                with self.subTest(deltas=sorted(deltas.items())):
+                    seen.clear()
+                    evidence = self.evidence(deltas, prior)
+                    if evidence.mismatch is None and evidence.history_available:
+                        self.assertEqual(seen, [None], "credited only after one comparison that agreed")
+                    elif evidence.history_available:
+                        self.assertEqual(evidence.keys, frozenset())
 
     def test_a_change_under_a_presence_statement_is_compared_in_the_history(self) -> None:
         """An installer entry turning 'ssh;' into 'ssh { port 830; }' decides the direction by the child: forward
         it agrees, read the other way round it does not (the bare 'ssh;' it would add is not configured)."""
         ssh = "system services netconf ssh"
         direct = plan.StatementSet.of({p for p in self.prior.direct.pairs if p[0] != ssh} | {(ssh + " port", "830")})
-        comment = "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f runtime confirmed"
-        entry = plan.CommitEntry(0, s.USER, "netconf", comment, None, "")
-        shifted = tuple(dataclasses.replace(e, sequence=e.sequence + 1) for e in self.prior.history)
-        prior = dataclasses.replace(
-            self.prior, history=(entry, *shifted), direct=direct, effective=plan.expand_groups(direct)
-        )
+        prior = self.newer(plan.CommitEntry(0, s.USER, "netconf", OWN_COMMENT, None, ""), direct)
         forward = {k + 1: v for k, v in self.deltas.items()}
         forward[0] = "[edit system services netconf]\n-    ssh;\n+    ssh {\n+        port 830;\n+    }\n"
         self.assertIsNone(self.evidence(forward, prior).mismatch)
@@ -246,7 +300,7 @@ class OwnershipGuardTests(unittest.TestCase):
         evidence = self.evidence(empty)
         self.assertTrue(evidence.history_available)
         self.assertEqual(evidence.keys, frozenset())
-        self.assertIn("direction of its deltas is unchecked", str(evidence.mismatch))
+        self.assertIn("changes a J-Wicket statement, so the direction cannot be checked", str(evidence.mismatch))
 
     def test_the_operator_line_names_the_reason(self) -> None:
         evidence = self.evidence(inverted(self.deltas))
@@ -412,9 +466,12 @@ class WorkstationTests(unittest.TestCase):
         self.assertEqual(self.device.writes_before("never"), [])
         self.assertIsNotNone(self.device.pending)
 
-    def test_junos_rolling_back_a_stage_is_read_and_checked(self) -> None:
-        """A partial run (spec 7.10): Junos's own rollback of the runtime stage is the newest change. The guard
-        reads its delta, so a forward device still removes S1 and a reversed one keeps it."""
+    def rollback_reads(self, mark: int) -> list:
+        return [c[2] for c in self.device.calls[mark:] if c[0] == "rpc" and c[1] == "get-rollback-information"]
+
+    def test_junos_rolling_back_a_stage_is_not_read_and_keeps_the_shared_statements(self) -> None:
+        """A partial run (spec 7.10): Junos's own rollback of the runtime stage is the newest commit and not the
+        installer's, so its delta is not read and the guard fails closed: S1 stays, forward or reversed."""
         for reverse in (False, True):
             with self.subTest(reverse=reverse):
                 self.fresh()
@@ -427,9 +484,27 @@ class WorkstationTests(unittest.TestCase):
                 with reversed_device() if reverse else contextlib.nullcontext():
                     code, console = self.uninstall()
                 self.assertEqual(code, plan.EXIT_OK, console.text())
-                reads = [c[2] for c in self.device.calls[mark:] if c[0] == "rpc" and c[1] == "get-rollback-information"]
-                self.assertIn({"rollback": "0", "compare": "1"}, reads)
-                self.assertEqual(fakes_junos.LANGUAGE_PAIR in self.device.committed.pairs, reverse)
+                self.assertNotIn("0", [r["rollback"] for r in self.rollback_reads(mark)])
+                self.assertIn(fakes_junos.LANGUAGE_PAIR, self.device.committed.pairs)
+                self.assertEqual(console.text().count(LINE_START), 1)
+                self.assertIn(f"Stays: 'set system scripts language python3' (S1): {MISMATCH}", console.text())
+
+    def test_another_accounts_commit_is_never_read(self) -> None:
+        """INV-08: a later commit by another account may carry device secrets, so its delta is never asked for.
+        The guard fails closed instead: S1 stays and the line says why; the stanzas still go."""
+        self.assertEqual(self.install()[0], plan.EXIT_OK)
+        secret = "set system login user bob authentication encrypted-password $6$zz9hash"
+        self.device.cli_commit([secret], "maintenance", user="otheradmin")
+        mark = len(self.device.calls)
+        code, console = self.uninstall()
+        self.assertEqual(code, plan.EXIT_OK, console.text())
+        self.assertNotIn("0", [r["rollback"] for r in self.rollback_reads(mark)])
+        self.assertTrue(self.rollback_reads(mark), "the installer's own entries are still read")
+        self.assertNotIn("zz9hash", console.text())
+        self.assertEqual(console.text().count(LINE_START), 1)
+        self.assertIn("history entry 0 is newer than this installer's last change", console.text())
+        self.assertIn(fakes_junos.LANGUAGE_PAIR, self.device.committed.pairs)
+        self.assertFalse(self.device.committed.under(" ".join(plan.STANZA_KEYS["F-DAEMON"])))
 
 
 # ------------------------------------------------------------------------------------------------
@@ -469,6 +544,20 @@ class OpScriptTests(unittest.TestCase):
         self.assertEqual(code, plan.EXIT_OK, harness.output)
         self.assertEqual(harness.output.count(LINE_START), 1)
         self.assertIn(f"Stays: 'set system scripts language python3' (S1): {MISMATCH}", harness.output)
+        self.assertTrue(box.committed.has("system scripts language", "python3"))
+        self.assertFalse(box.committed.under("system extensions"))
+
+    def test_another_accounts_commit_is_never_read_on_the_box(self) -> None:
+        box, harness = fakes_onbox.installed_box()
+        box.foreign_commit(confirmed=False)
+        mark = len(box.calls)
+        code = harness.run(op_template.UNINSTALL_ANSWER, fakes_onbox.HOST)
+        self.assertEqual(code, plan.EXIT_OK, harness.output)
+        reads = [c[2] for c in box.calls[mark:] if c[0] == "rpc" and c[1] == "get-rollback-information"]
+        self.assertTrue(reads, "the installer's own entries are still read")
+        self.assertNotIn("0", [r["rollback"] for r in reads])
+        self.assertEqual(harness.output.count(LINE_START), 1)
+        self.assertIn("history entry 0 is newer than this installer's last change", harness.output)
         self.assertTrue(box.committed.has("system scripts language", "python3"))
         self.assertFalse(box.committed.under("system extensions"))
 

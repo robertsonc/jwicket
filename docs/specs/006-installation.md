@@ -889,18 +889,21 @@ characters, with no quote or backslash, because 24.2R1 and later can require one
   (**inferred**), so old installs may have rotated out of (1).
 - **Direction guard** on (1): which way round `get-rollback-information` answers is **verified** on
   vSRX 24.4R2.21 only (section 12), and a delta read the other way round is the inverse of its
-  commit. So (1) counts only when the newest commit in the history, by anyone, whose delta changes a
+  commit. So (1) counts only when the installer's newest commit in it whose delta changes a
   statement the installer writes (anything at or under S1 to S14 or a J-Wicket stanza, and
   `apply-groups jwicket`, either layout) agrees with the committed configuration the preflight read
   (the raw select-only view, which walks each of those subtrees whole): every pair it adds is
   configured exactly and no pair it removes is. A value on both sides (a leaf-list printed whole) is
   unchanged. A presence statement counts by its own pair, so `ssh;` is not configured when
   `ssh { port 830; }` is, and a value the read keeps only as a hash cannot be compared, so it
-  disagrees. The executors read the deltas of any commit newer than
-  the installer's last change for this, with the same read. Nothing changed those statements after
-  that commit, so a disagreement is taken to mean the direction (**inferred**). When it disagrees,
-  or cannot be checked (a delta not read or that does not parse, or no installer commit changes such
-  a statement), (1) is still available but credits nothing (`OwnershipEvidence.mismatch`): S1, S8
+  disagrees. Every newer entry must be one of the installer's own commits whose delta was read and
+  parses. Only deltas of the installer account's entries with an installer comment are read (INV-08:
+  another account's delta is unfiltered device text and may hold secrets), so a newer commit by
+  anyone else, Junos's own rollback of an unconfirmed stage included, means the check cannot be made.
+  Nothing changed those statements after the installer's commit, so a disagreement is taken to mean
+  the direction (**inferred**). When it disagrees, or cannot be checked (a newer commit that is not
+  the installer's, a delta not read or that does not parse, or no installer commit changes such a
+  statement), (1) is still available but credits nothing (`OwnershipEvidence.mismatch`): S1, S8
   and S9 stay with "sources disagree", even when (2) and (3) agree, because their fallback is for a
   history that is absent, not one that contradicts the device; the pending commit is not the own
   bootstrap (7.7, R-PENDING); an installed jwicket stanza is the installer's only by (2), and
@@ -1119,7 +1122,7 @@ The default run sends only reads:
 | `get-chassis-inventory` | — | Serial (**inferred** source) |
 | `<get-configuration>`, raw and `inherit="inherit"` | Select-only: `system scripts` (`language`, `load-scripts-from-flash`, file names under `commit`, `op`, `snmp`, `op allow-url-for-python`); `event-options event-script file` names (event scripts; `system scripts` has no `event` container, junos-es-conf-event-options 23.2R1, **verified**); `system extensions extension-service application file` (names; `username`, `checksum`, `daemonize`, `respawn-on-normal-exit`); `system services netconf`; `outbound-ssh client` names only (never `secret`, typed `jt:unreadable`, [yang-conf], **verified**); `web-management` `https` `port` ([yang-conf], **verified**; no `http` container at 23.2R1; 24.4 Q-INST-01); `rest` `http`/`https` `port` ([rest-stmt], **verified**); `system fips` presence ([yang-conf], **verified** `container fips`); `system management-instance` presence (an empty leaf, [yang-conf], **verified**; it decides `routing_instance`, 7.5); `chassis high-availability` presence; `groups jwicket` paths; top-level `apply-groups` | Prior state, refusals, ports |
 | `get-commit-information` | — | Pending, prepared and scheduled commits, history (8.5) |
-| `get-rollback-information`: `rollback=n`, `compare=n+1` (NETCONF direction verified on vSRX 24.4R2.21; SRX4100 25.2R1-S1.4 pending) | Only when the newest entry may be the own bootstrap, for ownership, and for any commit newer than the installer's last change (the direction guard) | 7.7, 7.9 |
+| `get-rollback-information`: `rollback=n`, `compare=n+1` (NETCONF direction verified on vSRX 24.4R2.21; SRX4100 25.2R1-S1.4 pending) | Only when the newest entry may be the own bootstrap, and for ownership: the installer account's entries with an installer comment, never another account's commit (INV-08; the direction guard fails closed instead) | 7.7, 7.9 |
 | `file-list detail` | `/var/db/scripts/jet`, `/var/db/scripts/op`, `/var/db`, `/var/db/jwicket` (`plan.READ_DIRS`) | Owners and modes; `/var/db` and `/var/db/jwicket` decide R-STATEDIR (9.3); an absent path answers an error meaning "absent" (**inferred**; Q-INST-01) |
 | `file-list detail` | `/var/db/scripts/commit`, `/var/db/scripts/event`, `/var/db/scripts/snmp` (`plan.S1_SCRIPT_DIRS`) | Only for S1's rule (7.9): a listed `*.py` keeps `language python3`; an absent directory is fine; an unreadable one keeps S1 and blocks nothing else |
 | `get-sha256-checksum-information` | Each listed J-Wicket file, `jwicket.ini` and `tls.crt` (never `tls.key`) | Idempotency, R-MISMATCH; a kept TLS pair (7.5) |
@@ -1913,7 +1916,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | AC-006-19 | Upgrade: new bytes to the staging name; diagnostic copies replaced only right before their checksum commit; `jwicket-prev.py` kept; after the runtime commit one restart, and none when the commit restarted the daemon; a refused restart keeps the old build; a failed check restores by copy before the deadline, and after the rollback restarts the previous build and deletes the two copies; a refused overwrite stops before the commit, nothing deleted; after a drop the committed checksum is read before any restore | `test_install_workstation.py` and `test_install_op.py`: `UpgradeTests` |
 | AC-006-20 | A re-run on the installed state plans no stage or write, only the read checks | `test_install_workstation.py`: `IdempotencyTests` |
 | AC-006-21 | Static: no `shell=True`, `eval`, `exec`, `os.system` in `tools/jwicket_install/`; no `FS.mkdir`, `FS.rmdir`, `FS.symlink`, `SW.safe_copy`, `request_shell_execute`, `kill_session`, `commit_check`, `make-directory`, `direct-tcpip`; no reachable `<check`, `<validate` or `commit check`; ruff `S` clean | `test_install_cli.py`: `StaticTests`; `ruff check tools` |
-| AC-006-22 | No password option; `getpass`; no password or token in logs, standard output, receipt, journal or plan JSON; `secret`, `$9$`, `encrypted-password` and URLs with user info never reach parsed state or outputs; no filter asks for `secret` | `test_install_cli.py`: `CredentialTests`; `test_install_state.py`: `SecretTests` |
+| AC-006-22 | No password option; `getpass`; no password or token in logs, standard output, receipt, journal or plan JSON; `secret`, `$9$`, `encrypted-password` and URLs with user info never reach parsed state or outputs; no filter asks for `secret`; no other account's commit delta is read (7.9) | `test_install_cli.py`: `CredentialTests`; `test_install_state.py`: `SecretTests`; `test_install_direction_guard.py` |
 | AC-006-23 | `hostkey_verify=True`; a reject policy; an unknown key stops the run unless `--accept-new-host-key` (fingerprint printed, private file written); two ports with different keys refuse before any write; SCP and NETCONF share host and port by default | `test_install_hostkeys.py` |
 | AC-006-24 | No provenance source: exit 7; P-A to P-E each accepted through fakes, `gh` and `git` by argument lists; `--trust-release-page-only` stamps the receipt; the local self-test only after provenance, scrubbed | `test_install_provenance.py` |
 | AC-006-25 | `fetch` refuses a SHA-256 or version mismatch, an oversize file, an `http` URL, a redirect to `http` or an unlisted host, a fourth redirect (local HTTP fixture, `127.0.0.1` port 0); reads retry with back-off, writes never; every network call has a timeout | `test_install_provenance.py`: `FetchTests` |
