@@ -127,8 +127,10 @@ These hold for every path. The full list, with each refusal's name, is in
    you. If the page or the sign-in fails, see [The browser and sign-in](#the-browser-and-sign-in).
 5. To remove J-Wicket: `jwicket-install uninstall --host <device> --user <user>` reads the device and
    lists what goes and what stays; run it again with `--apply` to remove it. Add the overrides the
-   install's summary printed, such as `--lab-hardware` and `--ack-managed` ([Uninstall](#uninstall)).
-   Then remove the account and root's directory, if you made them for this install:
+   install's summary printed, such as `--lab-hardware` and `--ack-managed` ([Uninstall](#uninstall)),
+   and sign in as for the install: `--password-prompt` if you chose a password in the guide (its
+   default), or `--identity-file <path>` for a key file. The summary's command does not include
+   either. Then remove the account and root's directory, if you made them for this install:
    [Clean up manual guided setup](#clean-up-manual-guided-setup).
 
 **M4 (Windows without WSL, or CLI only):**
@@ -1570,7 +1572,8 @@ shows is the one you wrote down:
 
 - M1, M2 and M3: the install's `TLS certificate for <address>: SHA-256 fingerprint` line, or
   `jwicket-install open --host <device> --user <user>`, which prints it again from this
-  workstation's record.
+  workstation's record. It checks the device's host key but does not sign in, so it needs no
+  `--password-prompt` (`reach`, `tools/jwicket_install/workstation.py`).
 - M4 and M6: the `SHA256 Fingerprint=` line of the certificate unit; the op script prints the same
   value.
 
@@ -1674,7 +1677,8 @@ instead, and the same checks apply, in this order:
    address (**inferred**).
 2. **The process.** From the workstation that installed J-Wicket (M1, M2, M3):
    `jwicket-install status --host <device> --user <user>`, which reads the J-Wicket entries, the
-   process, the end of the log and check C8. On the device, whatever the method:
+   process, the end of the log and check C8. It signs in over SSH, so add `--password-prompt` or
+   `--identity-file <path>` as for the install. On the device, whatever the method:
    `show extension-service status jwicket.py`.
 3. **The listener:** [J-Wicket does not answer on the listen address](#j-wicket-does-not-answer-on-the-listen-address).
 

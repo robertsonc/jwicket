@@ -26,6 +26,7 @@ from jwicket import settings as jwicket_settings
 from jwicket.auth.backends import validate_username
 from jwicket.junos.errors import LoginRejected, LoginUnavailable
 from jwicket.web.http import Response
+from jwicket_install import cli as install_cli
 
 ROOT = Path(__file__).resolve().parent.parent
 GUIDE = ROOT / "docs" / "install.md"
@@ -237,6 +238,27 @@ class PathsAndRemovalTests(unittest.TestCase):
             with self.subTest(path=name):
                 self.assertIn("(#clean-up-manual-guided-setup)", body)
                 self.assertIn("(#uninstall)", body)
+
+    def test_m1_removal_and_status_name_the_sign_in(self) -> None:
+        # The guide's default sign-in is a password, which only --password-prompt asks for, and the
+        # uninstall command the install's summary prints carries no credential option.
+        cli = (ROOT / "tools" / "jwicket_install" / "cli.py").read_text(encoding="utf-8")
+        self.assertIn("(Enter = password)", cli)
+        self.assertIn('words.append("--password-prompt")', cli)
+        workstation = (ROOT / "tools" / "jwicket_install" / "workstation.py").read_text(encoding="utf-8")
+        summary = workstation.split("def _uninstall_command", 1)[1].split("\n    def ", 1)[0]
+        self.assertNotIn("password", summary)
+        m1 = self.paths()["M1"]
+        self.assertIn("`--password-prompt` if you chose a password in the guide", m1)
+        self.assertIn("`--identity-file <path>`", m1)
+        status = flat(section(self.guide, "J-Wicket did not answer"))
+        self.assertIn("add `--password-prompt` or `--identity-file <path>` as for the install", status)
+        for command in ("uninstall", "status"):
+            with self.subTest(command=command):
+                parsed = install_cli.build_parser().parse_args(
+                    [command, "--host", "192.0.2.1", "--user", "lab", "--password-prompt", "--identity-file", "k"]
+                )
+                self.assertTrue(parsed.password_prompt)
 
     def test_windows_notes_are_in_the_table_and_at_unit_0(self) -> None:
         row = next(line for line in self.guide.splitlines() if line.startswith("| Windows 10 or 11 without WSL |"))
