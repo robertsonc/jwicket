@@ -1,8 +1,10 @@
 Only the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
 Rendered offline, without reading the device. Before unit 1, check that your CLI prompt shows labadmin@<the lab device you intend>, and do every STOP check ('show system commit', 'show | compare'): nothing here knows what the device already has.
 LAB ONLY. This adds 'set system scripts language python3'. That lets any unsigned Python script owned by a super-user-class account run on this device's routing engine, not only J-Wicket: a change to the device's security posture. J-Wicket is not qualified for production (gate G1 has not passed). Continue only on a disposable lab device you are allowed to change.
-With --access tunnel, J-Wicket listens on 127.0.0.1 only and is reached through 'ssh -L', which needs SSH TCP forwarding on the device. On a lab SRX4100 running Junos 25.2R1-S1.4 the tunnel was refused ('administratively prohibited') and 'set system services ssh tcp-forwarding' is a syntax error there (verified, docs/evidence/2026-11-24-srx4100-lab). The SRX configuration schema at 23.2R1 marks tcp-forwarding deprecated and names 'set system services ssh allow-tcp-forwarding'; that statement was not tried (unverified, Q-NET-03). Health check C8 is not available with this mode. --access tls is the alternative.
+LAB ONLY. With --access tls the runtime commit opens a new HTTPS listener on this device's management address: the --listen-address, by default --host, which the installer does not check is the management address (an address of a revenue interface would put the listener there; in the mgmt_junos routing instance when 'system management-instance' is set). It is reachable by anything that reaches that address: J-Wicket's sign-in page becomes one more way into this device, beside SSH and NETCONF. Its certificate is self-signed; compare its SHA-256 fingerprint in the browser with the one the installer prints. J-Wicket has not passed gate G1 or a security review (Q-SEC-01). Continue only on a lab device whose management network you control.
 J-Wicket will run with the rights of labadmin, a super-user-class account that can commit configuration ('username labadmin' under 'system extensions extension-service application file jwicket.py'). A compromise of J-Wicket is a compromise of this device.
+This adds 'set system services netconf ssh': NETCONF over SSH on TCP 830 and on the SSH port, reachable on fxp0 and on any interface whose security zone admits netconf (830) or ssh (22), not only J-Wicket's loopback session.
+The netconf backend's reach to the device's own NETCONF ('show configuration system services netconf') rests on the probe (check C3) only: it is not checked end to end, because no check uses an SSH channel (SSH forwarding was refused on the lab SRX4100). Sign in once to prove it.
 In an SSH or console session on the lab device (the shell is outside Juniper support; this is the one read the installers make there):
 Unit 1 (device-shell): veriexec state
 Status: verified (spike ran exactly this command; 'loaded active enforce' also on SRX4100 25.2R1-S1.4)
@@ -19,9 +21,11 @@ Status: commands documented (F10, CMT-01); not recorded on a device; output shap
 show system commit | no-more
 file list /var/db detail
 file list /var/db/scripts/jet detail
+show configuration system management-instance | display inheritance | no-more
 ```
 STOP if, in 'show system commit', the newest entry (0) ends with 'commit confirmed, rollback in <n>mins' (a commit confirmed is waiting) or the output starts with 'commit requested by' (a pending 'commit at'); Juniper's sample wording, unverified on 24.4 (Q-INST-01).
 In 'file list /var/db detail', jwicket must be listed as 'drwx------' and 'labadmin'. If it is absent or listed otherwise, do unit 3 (once, as root), then paste this unit again.
+If 'show configuration system management-instance | display inheritance' printed the statement ('management-instance;', the display form inferred; a value set in a configuration group shows too, with a comment naming the group), fxp0 is in the mgmt_junos routing instance: add the line 'routing_instance = mgmt_junos' under [server] in the settings file below (verified on SRX4100 25.2R1-S1.4), and expect 'routing_instance=mgmt_junos' in check C4.
 
 J-Wicket keeps its settings in /var/db/jwicket, and that directory is absent or J-Wicket cannot trust it: it must be a real directory, not a symbolic link, owned by labadmin, mode 700, so that 'file list /var/db detail' shows 'drwx------' and 'labadmin'. A super-user-class account cannot create it: on a lab SRX4100 running Junos 25.2R1-S1.4 both 'mkdir' and 'file make-directory' were refused with 'Permission denied' (verified). The installer never creates it, never logs in as root and never asks for the root password, and it writes nothing while the directory is not right. Once, in a shell on the lab device as root (outside Juniper support; how you become root is your lab's own procedure), run 'mkdir -m 700 /var/db/jwicket && chown labadmin /var/db/jwicket' (docs/deploy-lab.md step 3; root's directory and chown were verified on that SRX4100, the '-m 700' mode is inferred), then run the installer again. If 'file list /var/db detail' lists jwicket as a symbolic link (its permissions start with 'l'), first remove the link itself, as root, with 'rm /var/db/jwicket' (never 'rm -r'), because chmod and chown change a link's target. If it is a real directory with another owner or mode, run instead, as root, 'chmod 700 /var/db/jwicket && chown labadmin /var/db/jwicket' (unverified). Moving the settings file elsewhere is an owner decision, not a lab workaround.
 Only if unit 2 did not list jwicket as 'drwx------' and 'labadmin', in a shell on the lab device as root:
@@ -53,20 +57,21 @@ file delete /var/db/scripts/jet/jwicket-next.py
 
 Save these lines on the workstation as jwicket.ini:
 Unit 5 (file): the settings file (workstation) [file jwicket.ini]
-Status: render_settings output; parsed by jwicket.settings in the tests
+Status: render_settings output; parsed by jwicket.settings in the tests; the TLS settings verified on SRX4100 25.2R1-S1.4 (deploy-lab TLS variant)
 ```
 # /var/db/jwicket/jwicket.ini: J-Wicket settings, written by jwicket-install (lab only).
-# Every value is checked before anything listens. J-Wicket listens on 127.0.0.1 only and is
-# reached through an SSH tunnel (--access tunnel); run the installer again to change this file.
+# Every value is checked before anything listens. J-Wicket listens with TLS on the device's
+# management address (--access tls); run the installer again to change this file.
 
 [server]
-bind = 127.0.0.1
-port = 8443
-allowed_hosts = 127.0.0.1:8443, localhost:8443
+bind = 192.0.2.10
+port = 9443
+tls_cert = /var/db/jwicket/tls.crt
+tls_key = /var/db/jwicket/tls.key
+allowed_hosts = 192.0.2.10:9443
 
 [auth]
-backend = lab-token
-lab_token_file = /var/db/jwicket/lab-token
+backend = netconf
 
 [log]
 file = /var/db/jwicket/jwicket.log
@@ -74,17 +79,28 @@ audit_file = /var/db/jwicket/audit.jsonl
 ```
 
 Unit 6 (workstation): copy the settings (workstation)
-Status: scp -O verified (spike); the lab-token lines from deploy-lab's variant (not in the recorded results)
+Status: scp -O verified (spike)
 ```
 chmod 600 jwicket.ini
 scp -O jwicket.ini labadmin@<device>:/var/db/jwicket/jwicket.ini
-(umask 077 && openssl rand -hex 24 > lab-token)
-chmod 600 lab-token
-scp -O lab-token labadmin@<device>:/var/db/jwicket/lab-token
-rm lab-token
 ```
 
-Unit 7 (device-operational): check the files
+A self-signed RSA-2048 certificate for 192.0.2.10, made on the device so that its private key never leaves it. In an SSH session on the lab device as labadmin (not root):
+Unit 7 (device-shell): the TLS certificate (on the device)
+Status: verified on SRX4100 25.2R1-S1.4 (deploy-lab TLS variant); the shell openssl's version was not recorded (Python's ssl: OpenSSL 1.1.1zb); outside Juniper support
+```
+start shell sh
+cd /var/db/jwicket
+umask 077
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 90 -keyout tls.key -out tls.crt -subj /CN=192.0.2.10 -addext subjectAltName=IP:192.0.2.10
+chmod 600 tls.key
+chmod 644 tls.crt
+openssl x509 -in tls.crt -noout -fingerprint -sha256
+exit
+```
+Write down the 'SHA256 Fingerprint=' line it printed: the browser's certificate warning is checked against it (unit 'open the UI'). Never copy tls.key off the device.
+
+Unit 8 (device-operational): check the files
 Status: 'file checksum sha-256' and 'file list ... detail' verified (F05, F10)
 ```
 file checksum sha-256 /var/db/scripts/jet/jwicket.py
@@ -93,20 +109,21 @@ file checksum sha-256 /var/db/scripts/jet/jwicket_probe.py
 file list /var/db/scripts/jet detail
 file list /var/db/jwicket detail
 ```
-Expect SHA256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f for each J-Wicket file, '-rw-r--r--' and 'labadmin' for each in /var/db/scripts/jet, and '-rw-------' and 'labadmin' for jwicket.ini. If a mode is wrong: 'file change-permission /var/db/scripts/jet/jwicket.py permission 644' (and the same for the others); outside Juniper support, the shell's 'chmod' does the same.
+Expect SHA256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f for each J-Wicket file, '-rw-r--r--' and 'labadmin' for each in /var/db/scripts/jet, and '-rw-------' and 'labadmin' for jwicket.ini. The same for tls.key, and '-rw-r--r--' and 'labadmin' for tls.crt. If a mode is wrong: 'file change-permission /var/db/scripts/jet/jwicket.py permission 644' (and the same for the others); outside Juniper support, the shell's 'chmod' does the same.
 
 Save these lines as jwicket-diagnostics.set:
-Unit 8-diagnostics (file): the diagnostics set file [file jwicket-diagnostics.set]
+Unit 9-diagnostics (file): the diagnostics set file [file jwicket-diagnostics.set]
 ```
 set system scripts language python3
 set system extensions extension-service application file jwicket_selftest.py username labadmin
 set system extensions extension-service application file jwicket_selftest.py checksum sha-256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
 set system extensions extension-service application file jwicket_probe.py username labadmin
 set system extensions extension-service application file jwicket_probe.py checksum sha-256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
+set system services netconf ssh
 ```
 
 Save these lines as jwicket-runtime.set:
-Unit 8-runtime (file): the runtime set file [file jwicket-runtime.set]
+Unit 9-runtime (file): the runtime set file [file jwicket-runtime.set]
 ```
 set system extensions extension-service application file jwicket.py daemonize
 set system extensions extension-service application file jwicket.py respawn-on-normal-exit
@@ -114,15 +131,15 @@ set system extensions extension-service application file jwicket.py username lab
 set system extensions extension-service application file jwicket.py checksum sha-256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f
 ```
 
-Unit 8 (workstation): copy the set files (workstation)
+Unit 9 (workstation): copy the set files (workstation)
 Status: scp -O verified (spike); the home directory as target inferred
 ```
 scp -O jwicket-diagnostics.set labadmin@<device>:jwicket-diagnostics.set
 scp -O jwicket-runtime.set labadmin@<device>:jwicket-runtime.set
 ```
 
-Stage diagnostics: 5 configuration line(s), one 'commit confirmed 5', confirmed only after the checks.
-Unit 9A (device-configuration): stage diagnostics: open configuration mode
+Stage diagnostics: 6 configuration line(s), one 'commit confirmed 5', confirmed only after the checks.
+Unit 10A (device-configuration): stage diagnostics: open configuration mode
 Status: 'run' verified ([run-cmd]); '| no-more' inferred
 ```
 configure exclusive
@@ -130,7 +147,7 @@ run show system commit | no-more
 ```
 STOP if the newest entry (0) ends with 'commit confirmed, rollback in <n>mins' (a commit confirmed is waiting) or the output starts with 'commit requested by' (a pending 'commit at'); Juniper's sample wording, unverified on 24.4 (Q-INST-01): type 'exit' and wait until it is settled. Otherwise paste the next unit.
 
-Unit 9B (device-configuration): stage diagnostics: the configuration change
+Unit 10B (device-configuration): stage diagnostics: the configuration change
 Status: 'load set <file>' documented (verified); a relative name loading from the home directory inferred
 ```
 load set jwicket-diagnostics.set
@@ -147,10 +164,13 @@ STOP unless 'show | compare' shows the same statements and nothing else. This re
     +    sha-256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f;
     [edit system scripts]
     +    language python3;
+    [edit system services netconf]
+    +    ssh;
 If the comparison does not list 'language python3', it was already set: that is fine.
+If the comparison does not list 'netconf ssh', it was already set: that is fine.
 If it shows anything else, type 'rollback 0' and 'exit'.
 
-Unit 9C (device-configuration): stage diagnostics: commit confirmed
+Unit 10C (device-configuration): stage diagnostics: commit confirmed
 Status: 'commit confirmed <minutes> comment' inferred to combine (documented: commit confirmed comment)
 ```
 run file delete /var/db/jwicket/selftest-result.json
@@ -159,7 +179,7 @@ commit confirmed 5 comment "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f diagnostics l
 ```
 Deadline: 5 minutes from now. Unless the confirming unit below is pasted before then, Junos rolls this stage back by itself.
 
-Unit 9D (device-configuration): stage diagnostics: checks
+Unit 10D (device-configuration): stage diagnostics: checks
 Status: checks unverified on a device (Q-INST-06); 'request extension-service start' printed the self-test and probe JSON on the CLI on SRX4100 25.2R1-S1.4 (verified)
 ```
 run request extension-service start jwicket_selftest.py
@@ -173,7 +193,7 @@ Compare with what each check expects:
 C2: The self-test copy ('request extension-service start jwicket_selftest.py') reports ok, with the version and payload SHA-256 of this bundle.
     expect "ok": true, "version": "0.1.0.dev1", "payload_sha256": "2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e"
 C3: The probe copy ('request extension-service start jwicket_probe.py') reports every module the chosen backend needs as ok.
-    expect ok for: http.server, json, hmac, threading
+    expect ok for: http.server, json, hmac, threading, jnpr.junos, lxml, ncclient, paramiko, ssl
 C10: Before confirming: the committed statements of the touched subtrees equal the plan, and the committed delta ('show | compare rollback 1') changes nothing outside them.
     expect 'show | compare rollback 1' to show only the change of unit B
 C11: Before confirming: 'show system commit' shows this stage's commit as the newest, by the daemon account, with this stage's comment, and no 'commit at' or prepared commit.
@@ -182,7 +202,7 @@ Leave at least one minute before the deadline. Only if all of that matches, past
 Otherwise type 'exit' (answer 'yes' if asked to exit with uncommitted changes) and let Junos roll the stage back at the deadline.
 
 Only if every check above matched:
-Unit 9E (device-configuration): stage diagnostics: confirm
+Unit 10E (device-configuration): stage diagnostics: confirm
 Status: confirming with 'commit comment' (force-commit-log safe, verified)
 ```
 commit comment "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f diagnostics confirmed"
@@ -190,7 +210,7 @@ exit
 ```
 
 Stage runtime: 4 configuration line(s), one 'commit confirmed 5', confirmed only after the checks.
-Unit 10A (device-configuration): stage runtime: open configuration mode
+Unit 11A (device-configuration): stage runtime: open configuration mode
 Status: 'run' verified ([run-cmd]); '| no-more' inferred
 ```
 configure exclusive
@@ -198,7 +218,7 @@ run show system commit | no-more
 ```
 STOP if the newest entry (0) ends with 'commit confirmed, rollback in <n>mins' (a commit confirmed is waiting) or the output starts with 'commit requested by' (a pending 'commit at'); Juniper's sample wording, unverified on 24.4 (Q-INST-01): type 'exit' and wait until it is settled. Otherwise paste the next unit.
 
-Unit 10B (device-configuration): stage runtime: the configuration change
+Unit 11B (device-configuration): stage runtime: the configuration change
 Status: 'load set <file>' documented (verified); a relative name loading from the home directory inferred
 ```
 load set jwicket-runtime.set
@@ -213,7 +233,7 @@ STOP unless 'show | compare' shows the same statements and nothing else. This re
     +    sha-256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f;
 If it shows anything else, type 'rollback 0' and 'exit'.
 
-Unit 10C (device-configuration): stage runtime: commit confirmed
+Unit 11C (device-configuration): stage runtime: commit confirmed
 Status: 'commit confirmed <minutes> comment' inferred to combine (documented: commit confirmed comment)
 ```
 run file delete /var/db/jwicket/startup-refused.txt
@@ -221,7 +241,7 @@ commit confirmed 5 comment "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f runtime lab-i
 ```
 Deadline: 5 minutes from now. Unless the confirming unit below is pasted before then, Junos rolls this stage back by itself.
 
-Unit 10D (device-configuration): stage runtime: checks
+Unit 11D (device-configuration): stage runtime: checks
 Status: checks unverified on a device (Q-INST-06)
 ```
 run file show /var/db/jwicket/jwicket.log | no-more
@@ -232,14 +252,14 @@ show | compare rollback 1 | no-more
 run show system commit | no-more
 ```
 Compare with what each check expects:
-C4: Exactly one new 'listening on <address>:8443' line in /var/db/jwicket/jwicket.log since the commit ('file show /var/db/jwicket/jwicket.log'); two mean a restart loop.
-    expect exactly one new line containing: listening on 127.0.0.1:8443 tls=False backend=lab-token routing_instance=default version=0.1.0.dev1 payload=2e2e2e2e2e2e2e2e
+C4: Exactly one new 'listening on <address>:9443' line in /var/db/jwicket/jwicket.log since the commit ('file show /var/db/jwicket/jwicket.log'); two mean a restart loop.
+    expect exactly one new line containing: listening on 192.0.2.10:9443 tls=True backend=netconf routing_instance=default version=0.1.0.dev1 payload=2e2e2e2e2e2e2e2e
 C5: Exactly one new audit record with event start and this bundle's version in /var/db/jwicket/audit.jsonl.
 C6: No new /var/db/jwicket/startup-refused.txt (a stale one is deleted before the commit).
     expect an error saying the file does not exist
 C7: 'show extension-service status jwicket.py' shows the same process id at two reads at least 30 seconds apart.
-C8: --access tls: an HTTPS GET /api/session from the workstation to <address>:8443, trusting only the certificate whose SHA-256 the installer generated (pinned: no CA store, and the pin stands in for the host name check), answers 200 with this version (and build). --access tunnel: not available (no check uses an SSH channel).
-    not available with --access tunnel: no check uses an SSH channel (forwarding was refused on SRX4100 25.2R1-S1.4)
+C8: --access tls: an HTTPS GET /api/session from the workstation to <address>:9443, trusting only the certificate whose SHA-256 the installer generated (pinned: no CA store, and the pin stands in for the host name check), answers 200 with this version (and build).
+    by hand, from your workstation: open https://192.0.2.10:9443/api/session in the browser, compare the certificate's SHA-256 fingerprint with the 'SHA256 Fingerprint=' line unit 'the TLS certificate' printed, and expect "version": "0.1.0.dev1" and "build": "2e2e2e2e2e2e2e2e"
 C10: Before confirming: the committed statements of the touched subtrees equal the plan, and the committed delta ('show | compare rollback 1') changes nothing outside them.
     expect 'show | compare rollback 1' to show only the change of unit B
 C11: Before confirming: 'show system commit' shows this stage's commit as the newest, by the daemon account, with this stage's comment, and no 'commit at' or prepared commit.
@@ -248,7 +268,7 @@ Leave at least one minute before the deadline. Only if all of that matches, past
 Otherwise type 'exit' (answer 'yes' if asked to exit with uncommitted changes) and let Junos roll the stage back at the deadline.
 
 Wait at least 30 seconds after unit D, then paste:
-Unit 10D2 (device-configuration): stage runtime: process still the same after 30 seconds
+Unit 11D2 (device-configuration): stage runtime: process still the same after 30 seconds
 Status: the status command verified ([show-ext]); its use for this inferred
 ```
 run show extension-service status jwicket.py | no-more
@@ -256,17 +276,16 @@ run show extension-service status jwicket.py | no-more
 STOP unless the process id is the same as in unit D and the log still has exactly one new 'listening on' line.
 
 Only if every check above matched:
-Unit 10E (device-configuration): stage runtime: confirm
+Unit 11E (device-configuration): stage runtime: confirm
 Status: confirming with 'commit comment' (force-commit-log safe, verified)
 ```
 commit comment "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f runtime confirmed"
 exit
 ```
 
-Unit 11 (workstation): open the UI through an SSH tunnel (workstation)
-Status: explicit 127.0.0.1 bind (INV-10); SSH forwarding refused on SRX4100 25.2R1-S1.4 (verified)
+Unit 12 (workstation): open the UI in a browser (workstation)
+Status: HTTPS on the management address verified on SRX4100 25.2R1-S1.4 (TLS 1.2 and 1.3)
 ```
-ssh -L 127.0.0.1:8443:127.0.0.1:8443 labadmin@<device>
+https://192.0.2.10:9443/
 ```
-Then browse to http://127.0.0.1:8443/ while the SSH session stays open.
-With --access tunnel, J-Wicket listens on 127.0.0.1 only and is reached through 'ssh -L', which needs SSH TCP forwarding on the device. On a lab SRX4100 running Junos 25.2R1-S1.4 the tunnel was refused ('administratively prohibited') and 'set system services ssh tcp-forwarding' is a syntax error there (verified, docs/evidence/2026-11-24-srx4100-lab). The SRX configuration schema at 23.2R1 marks tcp-forwarding deprecated and names 'set system services ssh allow-tcp-forwarding'; that statement was not tried (unverified, Q-NET-03). Health check C8 is not available with this mode. --access tls is the alternative.
+Browse to https://192.0.2.10:9443/ from a host on the management network. The browser warns about a self-signed certificate: accept it only if its SHA-256 fingerprint is the 'SHA256 Fingerprint=' line unit 'the TLS certificate' printed.

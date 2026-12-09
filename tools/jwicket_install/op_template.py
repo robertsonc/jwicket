@@ -48,16 +48,16 @@ One run, in the order of spec 6.5 and 9.2:
    land only in the unconfigured staging name ``/var/db/scripts/jet/jwicket-next.py`` and are checked
    with ``get-sha256-checksum-information`` against the SHA-256 embedded in this file. A fixed name in a
    shared temporary directory is never used.
-5. Access (revision R2), typed at a prompt: ``tls`` (the default) or ``tunnel``. With ``tls`` the daemon
-   listens with TLS on the device address the operator types, port 9443, in ``mgmt_junos`` when
-   ``system management-instance`` is set (the plan's ``[server] routing_instance``). This script does not
-   make the key pair: whether an op script may run ``openssl`` under veriexec is unknown, and the key must
-   never leave the device. The operator makes ``tls.key`` (0600) and ``tls.crt`` in ``/var/db/jwicket``
+5. Access (revision R2): ``tls``, the only mode since the owner withdrew ``tunnel`` on 2026-12-08
+   (governance D27). The daemon listens with TLS on the device address the operator types, port 9443,
+   in ``mgmt_junos`` when ``system management-instance`` is set (the plan's ``[server]
+   routing_instance``). This script does not make the key pair: whether an op script may run
+   ``openssl`` under veriexec is unknown, and the key must never leave the device. The operator makes
+   ``tls.key`` (0600) and ``tls.crt`` in ``/var/db/jwicket``
    once, in the shell as the daemon account, with ``plan.shell_tls_lines`` (deploy-lab's TLS unit,
    verified on SRX4100 25.2R1-S1.4); until both are there, owned by the account, the run is refused before
    any write and prints that unit. The script reads only the certificate, prints its SHA-256 fingerprint
-   for the browser comparison and records it. ``tunnel`` keeps 127.0.0.1 behind 'ssh -L' (refused on the
-   SRX4100, ``plan.TUNNEL_WARNING``).
+   for the browser comparison and records it. The listen address is typed at a prompt.
 6. The plan, its diff, the warnings and the production signs are printed. The state directory is root's
    (revision R4): a super-user-class account could not create /var/db/jwicket on the SRX4100 ('mkdir' and
    'file make-directory' both refused, verified), so this script never creates or removes it; while it is
@@ -89,8 +89,8 @@ matches the fingerprint read from ``tls.crt`` (``transport.https_get``), and onl
 the default routing instance: with ``mgmt_junos`` it is recorded not available, because this script
 runs in the default instance and ``jcs.set_routing_instance`` is process-wide (on the SRX4100 it stopped
 the process's own NETCONF to 127.0.0.1:830, verified). Whether an op script may open that connection at
-all is unknown (Q-INST-05): a connection that cannot be made is "not available", not a failure. C8 with
-``--access tunnel`` is not available. C8 is never required for the confirm on the box.
+all is unknown (Q-INST-05): a connection that cannot be made is "not available", not a failure. C8 is
+never required for the confirm on the box.
 
 Verified on the SRX4100 run (by the manual procedure, not by this script): ``language python3``, the
 ``daemonize``, ``respawn-on-normal-exit`` and ``username`` statements of the daemon's stanza and the
@@ -183,11 +183,10 @@ TLS_CONTENTS = ("tls-key", "tls-cert")
 
 # Revision R2 on the box: the access mode and the listen address are typed (an op script takes no option
 # this script declares; jcs.get_input is the documented way to ask, [op-py-config], verified).
-ACCESS_PROMPT_HEAD = "How will you reach J-Wicket?"
 LISTEN_PROMPT_HEAD = "Type the device address your browser reaches"
 LISTEN_ADDRESS_NEEDED = (
     "--access tls needs the device address your browser reaches, as an IP address (fxp0's when you manage "
-    "the device through fxp0; 'show interfaces terse' lists its addresses); or choose tunnel"
+    "the device through fxp0; 'show interfaces terse' lists its addresses)"
 )
 # Why this script never makes the TLS key pair, and where the operator's pair must be.
 TLS_NOT_MADE = (
@@ -198,8 +197,7 @@ TLS_NOT_MADE = (
 TLS_FILES_NEEDED = (
     "Make the pair once, in a shell on this device as {user} (deploy-lab's TLS unit, verified on SRX4100 "
     "25.2R1-S1.4; the shell openssl's version was not recorded; the shell is outside Juniper support), then "
-    "run this script again, or "
-    "choose tunnel. The last line prints the certificate's SHA-256 fingerprint: this script prints the same "
+    "run this script again. The last line prints the certificate's SHA-256 fingerprint: this script prints the same "
     "one, and your browser must show it too."
 )
 # C8 on the box with --access tls when the listener is in mgmt_junos (revision R3 and the lab's finding 2).
@@ -209,15 +207,6 @@ ONBOX_MGMT_C8_REASON = (
     "SRX4100, verified), so browse to the URL below and compare the certificate's fingerprint"
 )
 _FROM_OP_SCRIPT_RE = re.compile(r"^(?P<lead>  )write    (?P<path>\S+) mode (?P<mode>[0-7]{4}) from op-script\Z")
-
-
-def access_prompt(default: str) -> str:
-    return (
-        f"{ACCESS_PROMPT_HEAD} Type tls (it listens with TLS on a device address you choose, port "
-        f"{plan.DEFAULT_TLS_PORT}; this script needs {plan.TLS_KEY_PATH} and {plan.TLS_CERT_PATH} made by you "
-        f"first) or tunnel (127.0.0.1 behind 'ssh -L', which a lab SRX4100 on 25.2R1-S1.4 refused). Press Enter "
-        f"for {default}: "
-    )
 
 
 def listen_prompt(default: Optional[str]) -> str:
@@ -1030,18 +1019,16 @@ class OpExecutor:
         return BundleSource("url", self.payload.bundle_url)
 
     def _access(self, prior: plan.PriorState) -> Tuple[str, Optional[str]]:
-        """Revision R2 on the box: tls (the default) or tunnel, and for tls the listen address. The advisory
-        device receipt (INV-11) only suggests the defaults; the operator's answer decides."""
+        """Revision R2 on the box: tls, the only mode (the owner withdrew tunnel on 2026-12-08, governance
+        D27), and the listen address. The advisory device receipt (INV-11) only suggests the address; the
+        operator's answer decides."""
         receipt = prior.device_receipt
-        default = receipt.access if receipt is not None else plan.DEFAULT_ACCESS
-        typed = self.console.ask(access_prompt(default))
-        if typed is None:
-            raise plan.InputError("no access mode was typed")
-        access = typed.strip() or default
-        if access not in plan.ACCESS_MODES:
-            raise plan.InputError(f"access {plan.sanitize_display(access)[:40]!r} must be tls or tunnel")
-        if access == "tunnel":
-            return access, None
+        access = plan.DEFAULT_ACCESS
+        if receipt is not None and receipt.access == "tunnel":
+            self.say(
+                "The previous install used --access tunnel, withdrawn by the owner (governance D27); "
+                "this run moves it to TLS."
+            )
         known = receipt.listen_address if receipt is not None and receipt.access == "tls" else None
         typed = self.console.ask(listen_prompt(known))
         address = (typed or "").strip() or known
@@ -1958,13 +1945,13 @@ class OpExecutor:
         return Result(cid, health.FAIL, f"check {cid} is not known to this executor")
 
     def _c8(self, check: plan.Check) -> Result:
-        """C8 on the box (revision R3): --access tunnel, not available (no SSH channel); --access tls in
-        mgmt_junos, not available (this script stays in the default instance); --access tls in the default
-        instance, a pinned HTTPS GET /api/session to the listen address, where a connection that cannot be
-        made is not available (whether an op script may open it is unknown, Q-INST-05)."""
+        """C8 on the box (revision R3): in mgmt_junos, not available (this script stays in the default
+        instance); --access tls in the default instance, a pinned HTTPS GET /api/session to the listen
+        address, where a connection that cannot be made is not available (whether an op script may
+        open it is unknown, Q-INST-05)."""
         expect = check.expect
         if check.target == "not-available" or expect.get("access") != "tls":
-            return health.not_available("C8", expect.get("reason") or plan.TUNNEL_C8_REASON)
+            return health.not_available("C8", expect.get("reason") or plan.TUNNEL_WITHDRAWN)
         if self.routing_instance is not None:
             return health.not_available("C8", ONBOX_MGMT_C8_REASON)
         options = self.options
@@ -2471,18 +2458,12 @@ class OpExecutor:
         return Preflight(facts, prior, evidence, self._method(prior))
 
     def _summary(self, built: InstallPlan) -> None:
-        """How to reach the UI (render.render_open): --access tls, the URL and the fingerprint to compare;
-        --access tunnel, the 'ssh -L' line and TUNNEL_WARNING (forwarding refused on SRX4100 25.2R1-S1.4)."""
+        """How to reach the UI (render.render_open): the URL and the fingerprint to compare."""
         self.say("")
         self.say(f"J-Wicket {built.bundle.version} is installed on {built.facts.hostname} (lab only).")
-        opened = render.render_open(built, cert_sha256=self.cert_sha256 if built.options.tls else None)
-        if built.options.tls:
-            self.say("Open it: " + opened[0])
-            self.say(opened[1])
-        else:
-            self.say("Open it from your workstation: " + opened[0])
-            self.say(opened[1])
-            self.say(plan.TUNNEL_WARNING)
+        opened = render.render_open(built, cert_sha256=self.cert_sha256)
+        self.say("Open it: " + opened[0])
+        self.say(opened[1])
         self.say("Sign in with a Junos account (the netconf backend).")
         for line in render.render_signin_accounts():
             self.say(line)
@@ -2765,7 +2746,6 @@ __all__ = [
     "OpExecutor",
     "Payload",
     "Stop",
-    "access_prompt",
     "listen_prompt",
     "main",
     "pinned_https",

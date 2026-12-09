@@ -74,7 +74,7 @@ It starts with these lines (the timestamp at the start of each line left out):
 
 ```text
 WARNING jwicket.devserver FIXTURE MODE: tests/fixtures/branch; users admin, auditor accept any non-empty password
-WARNING jwicket TLS is off; listening on loopback only (127.0.0.1). Reach it through an SSH tunnel.
+WARNING jwicket TLS is off; listening on loopback only (127.0.0.1), for a browser on this machine.
 INFO jwicket listening on 127.0.0.1:8080 tls=False backend=fixture routing_instance=default version=0.1.0.dev1 payload=none
 INFO jwicket.audit {"backend": "fixture", "event": "start", "payload_sha256": null, "source": "local", "ts": "2026-11-24T16:40:48Z", "user": null, "version": "0.1.0.dev1"}
 ```
@@ -117,7 +117,7 @@ Every installer prints that sentence first. J-Wicket is **not installable on a p
 - nothing written until you type the lab device's host name; nothing but a vSRX accepted, unless you pass `--lab-hardware` and type `lab only` for a physical SRX that carries only lab traffic;
 - every change a `commit confirmed`, confirmed only after J-Wicket's health checks pass on the device; Junos rolls back anything left unconfirmed;
 - `/var/db/jwicket` made once by root, never by an installer: the installer prints root's one-time step and checks it before any write (a super-user-class account could not create the directory on the lab SRX4100);
-- J-Wicket reached over HTTPS on the management address you name (`--access tls`, the default: a new listener on port 9443, in `mgmt_junos` when `system management-instance` is set, with a self-signed certificate made on your workstation (M1 to M3), its key uploaded with mode 0600 and never kept, and its SHA-256 fingerprint printed for you to compare in the browser), or through `ssh -L` (`--access tunnel`, which the SRX4100's Junos 25.2 refused).
+- J-Wicket reached over HTTPS on the management address you name (`--access tls`, the default: a new listener on port 9443, in `mgmt_junos` when `system management-instance` is set, with a self-signed certificate made on your workstation (M1 to M3), its key uploaded with mode 0600 and never kept, and its SHA-256 fingerprint printed for you to compare in the browser). That is the only access mode: `--access tunnel` (`ssh -L` to a loopback listener, which the SRX4100's Junos 25.2 refused) was withdrawn ([governance D27](docs/governance.md#25-decisions-pending)).
 
 The lab-hardware attestation, root's directory step and the TLS default are the owner's decision of 2026-11-25 ([ADR 0011](docs/adr/0011-owner-decisions-lab-gated-install.md), decision 4).
 
@@ -128,7 +128,7 @@ The lab-hardware attestation, root's directory step and the TLS default are the 
 | M3 | M1 inside a locally built image ([deploy/container](deploy/container/README.md)) | No Python packages on the workstation |
 | M4, M4U | On the device: copy the op script, paste its bootstrap units, then `op jwicket-install-op.py`; M4U runs it with `op url` and the hash from `main` | Only the Junos CLI |
 | M5 | M1 with `--transfer file-copy` or `refresh-from` and a URL you provide | The device pulls the bundle itself |
-| M6 | `jwicket-install render --method cli --release <tag> --user <account> --listen-address <address>` (or `--access tunnel`; add `--host <device>` for units checked against the device) | Paste units to check and type by hand |
+| M6 | `jwicket-install render --method cli --release <tag> --user <account> --listen-address <address>` (add `--host <device>` for units checked against the device) | Paste units to check and type by hand |
 | M7 | The [lab procedure](docs/deploy-lab.md) | The manual reference: its steps are the only ones that have run on a device, in the spike and by hand on the lab SRX4100 |
 
 Download by tag, then check one source independent of the release page: `SHA256SUMS` on the same page guards against a corrupted download, not a replaced release.
@@ -357,7 +357,7 @@ Sign-in delegated to Junos, a read-only RPC allowlist, a bounded web server with
 - `built` **Sign-in throttling that only failed sign-ins count against:** limits per source address and user name and per source address, and by default at most 2 sign-ins checked by Junos at once, so requests that never reach Junos cannot lock anyone out.
 - `built` **Audit trail** as JSON lines: credential fields dropped, failed sign-ins recorded under a keyed hash of the name, floods of refusals aggregated. Local only and not tamper-evident ([SECURITY.md, known gaps](SECURITY.md#known-gaps)).
 - `built` **Fail-closed settings:** one INI file, unknown keys refuse the start, any non-loopback bind requires TLS 1.2 or later, and settings, token and key files must pass ownership and mode checks.
-- `built` **Lab-token backend, lab only:** one shared token, loopback only, reads as the daemon's account and says so in amber on every screen. Not least privilege.
+- `built` **Lab-token backend, development server only:** one shared token, loopback only, reads as the daemon's account and says so in amber on every screen. Not least privilege. The installers no longer offer it ([governance D27](docs/governance.md#25-decisions-pending)): a device is reached over TLS only.
 
 </details>
 
@@ -388,7 +388,7 @@ Built and tested against fake device sessions. The workstation installer (M1) ha
 <summary>All 7 installation features</summary>
 
 - `built` **One shared plan:** `tools/jwicket_install/plan.py` decides every statement, file, mode, check and warning; every method renders or executes it, and a test requires their set lines to be equal.
-- `built` **Workstation installer** `jwicket-install` (M1): `install`, `uninstall`, `status`, `open`, `render`, `bootstrap` and `fetch`; a dry run unless `--apply`; PyEZ over NETCONF on the SSH port, its own SSH client for copies and the veriexec read, host keys checked on every connection; no password option (agent, key or a prompt). By default (`--access tls`) J-Wicket listens with TLS on the management address you name, with a self-signed certificate made in memory (the key never on the workstation's disk), and the last health check is an HTTPS read pinned to that certificate; `--access tunnel` keeps the loopback bind. No check opens an SSH forwarding channel.
+- `built` **Workstation installer** `jwicket-install` (M1): `install`, `uninstall`, `status`, `open`, `render`, `bootstrap` and `fetch`; a dry run unless `--apply`; PyEZ over NETCONF on the SSH port, its own SSH client for copies and the veriexec read, host keys checked on every connection; no password option (agent, key or a prompt). By default (`--access tls`) J-Wicket listens with TLS on the management address you name, with a self-signed certificate made in memory (the key never on the workstation's disk), and the last health check is an HTTPS read pinned to that certificate; `--access tunnel` and `--backend lab-token` were withdrawn (governance D27) and are refused with their reason. No check opens an SSH forwarding channel.
 - `built` **Gated, confirmed writes:** the typed host name is compared with the one the device reports; every stage is a `commit confirmed` checked against the plan before it commits and before it is confirmed; no path sends `commit check`; a failed health check is never confirmed, and a revert stage removes what the run added.
 - `built` **One-time bootstrap:** when NETCONF is off, the installer prints paste units that end at an unconfirmed `commit confirmed 10`; it confirms that commit itself only after the gate, so a stopped run leaves Junos to roll it back.
 - `built` **Provenance:** `--apply` needs one source independent of the release page (an attestation, the release record on `main`, a reproduction or a hash you hold); downloads by tag only, with a size cap and https-only redirects.
@@ -472,7 +472,7 @@ flowchart TB
     NC --> MGD
   end
   AAA["RADIUS or TACACS+"]
-  WS -->|"lab: SSH tunnel to loopback; other binds need TLS"| RE
+  WS -->|"TLS to the management address (no SSH tunnel, D27)"| RE
   RE -.->|"Junos authentication order"| AAA
 ```
 
@@ -481,14 +481,14 @@ The routing-engine half has run on one lab SRX4100 ([evidence](docs/evidence/202
 - **Who runs it:** one Python process on the routing engine, started and restarted by Junos as an extension-service application. J-Wicket's bundle ran that way on a lab SRX4100 (Q-RT-02, partial). Where fxp0 is in `mgmt_junos`, `[server] routing_instance` creates the listener there and keeps the NETCONF sessions in the default instance.
 - **Who it reads as:** each operator signs in with their Junos user name and password, and J-Wicket opens one NETCONF session per operator to the device's own loopback, as that operator, so Junos decides who they are and what they may see.
 - **What it may send:** only RPCs on a read-only allowlist; configuration is read through constant filters from the committed database, and no request value becomes CLI text.
-- **The browser path:** the browser receives JSON and assets from J-Wicket alone; in the lab it reaches J-Wicket over TLS on the management address (the SRX4100 run, and the installers' default) or, where the release allows SSH forwarding, the loopback listener through an SSH tunnel.
+- **The browser path:** the browser receives JSON and assets from J-Wicket alone; it reaches J-Wicket over TLS on the management address (the SRX4100 run, and the installers' default). SSH-tunnel access is not used ([governance D27](docs/governance.md#25-decisions-pending)).
 
 Components, trust boundaries and known gaps: [architecture](docs/architecture.md).
 
 ## What it is not
 
 - **Not a way to change a firewall.** There is no write path in the daemon (the lab installers write only what installs J-Wicket); adding one before gate G4 is not accepted ([CONTRIBUTING.md](CONTRIBUTING.md#what-is-welcome-now)).
-- **Not for production, and not proven on a device.** The installers are lab-only and built against fakes; only the workstation installer has run on a device, on one lab SRX4100, owner-verified and not certified ([docs/install.md](docs/install.md)); the reference way onto a device is still the [lab procedure](docs/deploy-lab.md): one lab device, a loopback bind and an SSH tunnel, or TLS on fxp0 where the tunnel is refused (as on the lab SRX4100), every change made with `commit confirmed 5`. Even there, `set system scripts language python3` lets unsigned Python run on the routing engine, which is a security posture change in its own right.
+- **Not for production, and not proven on a device.** The installers are lab-only and built against fakes; only the workstation installer has run on a device, on one lab SRX4100, owner-verified and not certified ([docs/install.md](docs/install.md)); the reference way onto a device is still the [lab procedure](docs/deploy-lab.md): one lab device, TLS on fxp0 (the SSH tunnel was withdrawn, D27), every change made with `commit confirmed 5`. Even there, `set system scripts language python3` lets unsigned Python run on the routing engine, which is a security posture change in its own right.
 - **Not a request.** The project does not ask anyone to enable a listener, disable J-Web or change a firewall.
 - **Not proven safer than J-Web.** It is new code in the same position on the routing engine, with no security review yet; its [known gaps](SECURITY.md#known-gaps) are listed openly.
 - **Not a multi-device manager.** It manages the device it runs on; Security Director, Security Director Cloud and Mist are treated as co-owners of the configuration.

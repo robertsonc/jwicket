@@ -56,7 +56,6 @@ flowchart LR
     BR["Browser<br/>UI assets come from the device"]
   end
   subgraph RE["SRX routing engine"]
-    SSHD["sshd<br/>end of the operator's SSH tunnel"]
     subgraph JW["J-Wicket process"]
       LIS["Listener<br/>web/server.py, web/http.py"]
       HND["Routes and handlers<br/>api.py, live.py"]
@@ -72,9 +71,7 @@ flowchart LR
   end
   AAA["RADIUS or TACACS+ servers"]
 
-  BR -->|"lab: ssh -L tunnel, plain HTTP on loopback"| SSHD
-  SSHD --> LIS
-  BR -.->|"later: TLS to a non-loopback bind, Q-TLS-01"| LIS
+  BR -->|"TLS to the management address (D27; no SSH tunnel)"| LIS
   LIS --> HND
   HND --> AUTH
   HND --> ADP
@@ -157,7 +154,7 @@ flowchart TB
   AAA["RADIUS or TACACS+"]
   CM["Central managers over outbound SSH"]
 
-  BR -->|"B1: tunnel or TLS"| LIS
+  BR -->|"B1: TLS"| LIS
   OTHER -.->|"B2: cross-site requests, framing"| LIS
   LIS -->|"B3: unauthenticated to signed-in"| APP
   APP -->|"B4: NETCONF as the operator"| SSHD
@@ -172,7 +169,7 @@ flowchart TB
 
 | Boundary | What crosses it | Enforced by the device (Junos) | Enforced by J-Wicket | Proven? |
 | --- | --- | --- | --- | --- |
-| **B1** Workstation to listener | HTTP requests and responses: the password once at sign-in, the session cookie, the CSRF token, device data | Lab path: sshd authenticates the tunnel user and decides whether TCP forwarding is allowed. A non-loopback bind would also need the zone's host-inbound services (spike: `webapi-ssl` admitted TCP 8443) or fxp0 reachability, and firewall filters. | Default bind `127.0.0.1`. Any other bind address needs a certificate and key; there is no plaintext switch ([ADR 0003](adr/0003-tls-off-loopback.md)). TLS 1.2 minimum, compression off, HSTS when TLS is on. Optional Host allowlist (HTTP 421 otherwise). | Tunnel: refused on the lab SRX4100 (Q-NET-03 fails there). TLS on the device: served on that SRX4100's fxp0, TLS 1.0 and 1.1 refused (Q-TLS-01, met except a provisioning path). Host-inbound by port: one observation on one release (spike T4). |
+| **B1** Workstation to listener | HTTP requests and responses: the password once at sign-in, the session cookie, the CSRF token, device data | TLS on the management address is the only access path (governance D27, 2026-12-08). A bind on a revenue interface would also need the zone's host-inbound services (spike: `webapi-ssl` admitted TCP 8443) or fxp0 reachability, and firewall filters. | Default bind `127.0.0.1`. Any other bind address needs a certificate and key; there is no plaintext switch ([ADR 0003](adr/0003-tls-off-loopback.md)). TLS 1.2 minimum, compression off, HSTS when TLS is on. Optional Host allowlist (HTTP 421 otherwise). | Tunnel: not used (D27); it was refused on the lab SRX4100 (Q-NET-03). TLS on the device: served on that SRX4100's fxp0, TLS 1.0 and 1.1 refused (Q-TLS-01, met except a provisioning path). Host-inbound by port: one observation on one release (spike T4). |
 | **B2** Other origins in the same browser | Nothing should: cross-site requests, framing, injected script | Nothing | Content-Security-Policy `default-src 'none'`, scripts and styles from `'self'` only, Trusted Types required, `frame-ancestors 'none'`. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` under TLS, named with a random suffix chosen at each start; cookies are not isolated by port, so other services on the same host can receive it ([gap 8](#15-known-gaps-in-the-current-code)). `Origin` must equal the page origin on both POST routes; sign-out also needs the `X-CSRF-Token` header. No CORS headers. `nosniff`, `no-referrer`, `Cache-Control: no-store`. | Implemented |
 | **B3** Unauthenticated to signed-in | Request line and headers (at most 16 KiB together), query (at most 20 fields), body (at most 8 KiB, `Content-Length` required) | Nothing | Without a session a client can fetch only `/`, `/static/*`, `/healthz` and `GET /api/session`, and can call `POST /api/login` and `POST /api/logout`. Every other route refuses to read without a session (401, with a `reason` that says why when J-Wicket knows; [section 3.4](#34-session-end)). One checks a parameter first: `GET /api/export?format=xml` without a session is 400, not 401, with no device read either way. Connection cap (8); the TLS handshake and the whole request must arrive within the socket timeout (10 s); one request per connection; route and method allowlist; scope pattern, filter and log-parameter validation; read-rate floors; sign-in limits. | Implemented |
 | **B4** J-Wicket to mgd, as the operator | User name and password once per sign-in. Allowlisted RPCs with validated parameters. Replies: the configuration subtrees J-Wicket parses (for the inventory, `[edit security]` `policies`, `zones` and `address-book`, plus `applications`, per scope; never all of `[edit security]`, which holds IKE pre-shared keys) and operational data. | Authentication (local password, RADIUS, TACACS+, in the configured authentication order). The operator's login class on every RPC and configuration hierarchy, including logical-system and tenant confinement. NETCONF `connection-limit` and `rate-limit`. Login retry options. Each RPC logged as `UI_NETCONF_CMD`. | NETCONF host must be a loopback address and the port below 1024 (settings refuse anything else). Password only: PyEZ is told not to offer the daemon account's SSH keys and not to read its `~/.ssh/config`. RPC allowlist; RPC names are constants, or come from a fixed list (`REPORT_TYPES`) selected by a checked parameter, and every name is checked against the allowlist; configuration filters are constants. Committed database only. One RPC in flight per operator. At most 4 signed-in operators (`max_sessions`), two sessions per Junos user by default. RPC timeout 30 s. No password stored by J-Wicket. | Q-AUTH-01 met except the SSH-key case on one lab SRX4100; Q-AUTH-02 not run; Q-AUTH-03 partial ([dev3 evidence](evidence/2026-11-26-srx4100-dev3/README.md)) |
@@ -481,8 +478,10 @@ never merges them.
   deactivated LSYS or TSYS is marked and warned (`test_inactive_tenant_is_marked_and_warned`).
 - If the device rejects the full filter (for example a release without `tenants`), J-Wicket retries
   with the root's security policies, zones and address books and its applications only, and the
-  snapshot says that logical systems, tenant systems, central-management connections, the
-  configured time zone and Multinode HA settings are not shown.
+  snapshot says that logical systems, tenant systems, central-management connections
+  and the configured time zone are not shown. If there is no confirmed chassis cluster, one separate
+  committed configuration read asks only for the MNHA peer fields. A missing peer is not evidence
+  of standalone mode.
 - Flow sessions are root only: `/api/sessions` with any other scope is refused with 400. Whether an
   unscoped session list on a device with logical systems returns only the root logical system or
   all of them is **unknown** (Q-REL-01).
@@ -681,10 +680,11 @@ those attempts, or RADIUS and TACACS+ load, at speed, without letting someone wh
 lock everyone else out: only failed sign-ins that reached Junos count, per user name and source (5
 a minute) and per source (20 a minute), and at most 2 sign-ins are checked at once. Two lockouts
 remain possible by design. Failing a named account's sign-in 5 times a minute blocks that account
-from that source address, as Junos retry options can. Through the SSH tunnel every client address
-is `127.0.0.1`, so the per-source budget is shared by every tunnel user: 20 failed sign-ins a minute
-under any names delay everyone's sign-in for up to a minute, and each of those failures reached
-Junos, which logs it ([gap 3](#15-known-gaps-in-the-current-code)). Q-AUTH-04 compares the J-Wicket
+from that source address, as Junos retry options can. Operators who share one source address
+(behind one NAT, say) share the per-source budget: 20 failed sign-ins a minute under any names from
+that address delay all their sign-ins for up to a minute, and each of those failures reached Junos,
+which logs it ([gap 3](#15-known-gaps-in-the-current-code)). The SSH tunnel, which made every client
+`127.0.0.1`, is not used (governance D27). Q-AUTH-04 compares the J-Wicket
 and Junos limits.
 
 ### Omit or refuse?
@@ -778,7 +778,13 @@ Where Feature Explorer 8049 does not cover the model or mode (event or stream-ev
 and other unlisted models) the source carries a `note` that reads may fail. Before Junos 23.1R1
 ("Command introduced in Junos OS Release 23.1R1" for `show security log report in-detail`,
 **verified**, [cmd-detail]) it has `supported: false` and a note, and a report read answers
-`unsupported` without an RPC. Stream destinations are listed by host, RADIUS server or local file
+`unsupported` without an RPC. A populated report reply is one `entry` whose text holds one RFC 5424
+structured-syslog line per record (no SD-ID, `session-id`), indented and separated by newlines; with
+no records the `entry` is empty (**verified** on SRX4100 25.2R1-S1.4, recorded 2026-12-08).
+[`logs.report_lines`](../src/jwicket/junos/logs.py) reads every entry's text as stripped lines and
+drops blanks; an `entry` made of child elements, a layout no device has shown, is read as one
+`key="value"` line (synthetic fixtures only). Other releases and platforms are unverified (Q-REL-01).
+Stream destinations are listed by host, RADIUS server or local file
 so the operator sees where logs went. A local stream file is named ("written to local stream
 file(s) X on this device (J-Wicket cannot read stream files yet)") but not read. Log lines are
 returned raw, without control characters; tokenising and highlighting happen in the browser, keeping CPU work off small
@@ -1008,9 +1014,9 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 
 - J-Wicket has had no security review against these classes (Q-SEC-01, G1) and no external
   penetration test (Q-SEC-02, G4).
-- Authentication is checked in each handler, not centrally ([gap 4](#15-known-gaps-in-the-current-code)).
-- Without a Host allowlist, a DNS-rebinding page in the operator's browser can reach the
-  unauthenticated routes through the tunnel ([gap 5](#15-known-gaps-in-the-current-code)).
+- A DNS-rebinding page is refused by the Host allowlist, which is now on by default
+  ([gap 5](#15-known-gaps-in-the-current-code)); an `allowed_hosts` set by hand to a name that an
+  attacker's DNS can also answer would undo that.
 - The operator's password passes through the J-Wicket process, as it does through J-Web. J-Wicket
   keeps no copy; PyEZ's `Device` object holds it for the life of that operator's device session.
   Python cannot guarantee it is wiped.
@@ -1033,8 +1039,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
   device, and its retention is unmeasured ([SECURITY.md, known gap 9](../SECURITY.md#known-gaps)).
   Junos's own `UI_NETCONF_CMD` records are the device-side trail.
 - The session cookie is not isolated by port ([gap 8](#15-known-gaps-in-the-current-code)).
-- A named account can be locked out on purpose by failing its sign-in, and behind the tunnel 20
-  failed sign-ins a minute delay every operator's sign-in ([section 7](#7-junos-aaa)).
+- A named account can be locked out on purpose by failing its sign-in, and 20 failed sign-ins a
+  minute from one source address delay every operator's sign-in from it ([section 7](#7-junos-aaa)).
 - `language python3` lets unsigned Python run on the routing engine, which is a posture change in
   its own right.
 
@@ -1042,8 +1048,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 
 Each is an observation from reading the code on 2026-11-24, for the owners of those files and the
 Q-SEC-01 review, checked again against the code on 2026-11-25 after the UI follow-up. Gaps 1 and 2
-were closed in the code on 2026-11-24 and gap 3 was narrowed; they keep their numbers, with what
-changed, so that links to them still lead here.
+were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were closed on
+2026-12-08. They keep their numbers, with what changed, so that links to them still lead here.
 
 1. **Closed: the session-list guard failed open.** It used to pull the rows with no 5,000-session
    check when the summary read failed or a filtered summary had no match count. Now
@@ -1059,20 +1065,34 @@ changed, so that links to them still lead here.
    than one node it is null, and each node's own value stays in `nodes`, because whether each node
    counts its own failures is **unknown**. Whether one node's count includes its `Backup` copies is
    still **unknown** (Q-HA-01, Q-LOAD-02).
-3. **Narrowed: one sign-in budget behind the tunnel.** The throttle used to count every attempt,
+3. **Narrowed: one sign-in budget per source address.** The throttle used to count every attempt,
    successful or malformed, per client address, so five bad requests a minute from anyone who could
    open a tunnel locked every operator out. Now only failed sign-ins that reached Junos count, per
    user name and source and per source, and concurrency is capped instead of a daemon-wide budget
-   ([section 3.2](#32-sign-in)). What remains: behind the tunnel the per-source budget (20 failures a
-   minute) is shared by every operator, and a named account can be locked out from one address by
-   failing its sign-in ([section 7](#7-junos-aaa)).
-4. **Authentication is per handler.** Each route calls the session check itself; tests list the
-   protected paths by hand. A new route that forgets the check would not be caught. The 401 body now
-   comes from one helper ([`api.signin_required`](../src/jwicket/api.py)), but each route still
-   decides to call it. A test that walks the router and expects 401 on every non-public route would
-   close this.
-5. **No Host allowlist by default.** `allowed_hosts` is empty unless set, so any `Host` is accepted.
-   [deploy-lab.md](deploy-lab.md) sets it; the default does not ([`settings.py`](../src/jwicket/settings.py)).
+   ([section 3.2](#32-sign-in)). The tunnel, behind which every operator was `127.0.0.1`, is not
+   used (governance D27, 2026-12-08). What remains: operators who share one source address share
+   its per-source budget (20 failures a minute), and a named account can be locked out from one
+   address by failing its sign-in ([section 7](#7-junos-aaa)).
+4. **Closed: authentication was per handler.** Each route called the session check itself, and tests
+   listed the protected paths by hand, so a new route that forgot the check would not have been
+   caught. Since 2026-12-08 the [`Router`](../src/jwicket/web/server.py) refuses every route that is
+   not added with `public=True` until its guard, [`api.signed_in_guard`](../src/jwicket/api.py),
+   finds a live session; the 401 comes from [`api.signin_required`](../src/jwicket/api.py), and a
+   router built without a guard answers 500 on its protected routes rather than serving them. The
+   public routes are the page and `/static/`, `/healthz`, `/api/session`, `/api/login` and
+   `/api/logout`. Handlers keep their own checks. [`test_route_auth.py`](../tests/test_route_auth.py)
+   walks the router the daemon serves: every protected route answers 401 without a cookie and with
+   an unknown one, a route added without its own check is still refused, and the public set is
+   pinned, so adding a public route changes that test in the same commit.
+5. **Closed: no Host allowlist by default.** `allowed_hosts` used to be empty unless set, so any
+   `Host` was accepted. Since 2026-12-08, when it is not set,
+   [`settings.default_allowed_hosts`](../src/jwicket/settings.py) derives it from the listen address
+   and port: a loopback bind (the development server) accepts `127.0.0.1:<port>`, `[::1]:<port>`,
+   `localhost:<port>` and its own address, as a browser on the same machine sends them; any other
+   bind, such as a device's management address under TLS, accepts only `<address>:<port>`. A
+   wildcard bind (`0.0.0.0` or `::`) has no name to derive, so it is refused at startup unless
+   `allowed_hosts` is set. Any other `Host` gets 421 before routing. The installer already sets
+   `allowed_hosts`, so installed settings do not change.
 6. **Confined users' scope label.** [`list_scopes`](../src/jwicket/junos/inventory.py) always
    labels the top of the reply "Root system". For an LSYS- or TSYS-bound user that label would be
    wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
@@ -1080,12 +1100,11 @@ changed, so that links to them still lead here.
    one that is not configured ([section 7](#omit-or-refuse)).
 8. **The session cookie is not isolated by port.** Cookies do not separate services by port
    ([RFC 6265, section 8.5][rfc6265-85]): any other web service the operator's browser reaches on the
-   same host name receives the J-Wicket cookie. Through a tunnel that is any service on
-   `127.0.0.1` on the workstation, including another SSH tunnel's far end; under TLS, where the
-   cookie is `Secure`, it is any HTTPS service on the same host name. The random per-start suffix in the cookie name
-   ([`web/http.py`](../src/jwicket/web/http.py)) only stops two J-Wicket daemons from overwriting
-   each other's cookie; it hides nothing. The plain-HTTP tunnel is for lab use
-   ([deploy-lab.md](deploy-lab.md)).
+   same host name receives the J-Wicket cookie. Under TLS, where the cookie is `Secure`, that is any
+   HTTPS service on the same host name, such as J-Web on the same management address. On the
+   development server it is any service on `127.0.0.1`. The random per-start suffix in the cookie
+   name ([`web/http.py`](../src/jwicket/web/http.py)) only stops two J-Wicket daemons from
+   overwriting each other's cookie; it hides nothing.
 
 ## 16. Where the product departs from the spike
 

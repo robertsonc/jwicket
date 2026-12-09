@@ -99,9 +99,17 @@ def standalone() -> Json:
     return {"status": "ok", "mode": "standalone"}
 
 
-def mnha_configured(config: Optional[Element]) -> bool:
-    """Multinode High Availability is configured and in effect (not deactivated, nor its chassis)."""
-    return active_path(config, "chassis", "high-availability") is not None
+def mnha_peer_configured(config: Optional[Element]) -> Optional[bool]:
+    """True for a visible active peer, false for explicit deactivation, None for ambiguous visibility."""
+    chassis = kid(config, "chassis")
+    settings = kid(chassis, "high-availability")
+    if is_inactive(chassis) or is_inactive(settings):
+        return False
+    if any(text_of(active_path(peer, "name")) and text_of(active_path(peer, "peer-ip"))
+           for peer in kids(settings, "peer-id")):
+        return True
+    # Junos can quietly omit configuration outside the current login class's view.
+    return None
 
 
 def time_zone(config: Optional[Element]) -> Json:

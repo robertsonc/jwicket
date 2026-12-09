@@ -1437,14 +1437,14 @@ class SnapshotVisibilityTests(unittest.TestCase):
 
         payload = self.snapshot(self.device("<configuration><applications/></configuration>", RpcUnsupported("x")))
         self.assertTrue(any("no security section" in w for w in payload["warnings"]), payload["warnings"])
-        self.assertEqual(payload["ha"]["mode"], "standalone")
+        self.assertEqual(payload["ha"]["mode"], "unknown")
 
-    def test_unexpected_cluster_error_reads_as_standalone_with_reason(self) -> None:
+    def test_unexpected_cluster_error_reads_as_unknown_with_reason(self) -> None:
         from jwicket.junos.errors import RpcFailed
 
         payload = self.snapshot(self.device("<configuration><security/></configuration>", RpcFailed("weird text")))
-        self.assertEqual(payload["ha"]["mode"], "standalone")
-        self.assertIn("not available", payload["ha"]["message"])
+        self.assertEqual(payload["ha"]["mode"], "unknown")
+        self.assertEqual(payload["ha"]["status"], "failed")
         self.assertFalse(any("no security section" in w for w in payload["warnings"]))
 
     def test_denied_cluster_status_stays_denied(self) -> None:

@@ -1157,7 +1157,7 @@ function haSummary(ha) {
     return { text: primary ? `RG0 primary ${primary.name}` : `cluster ${ha.cluster_id || ''}`.trim(), cls: 'cluster', title: ha.message ? plain(ha.message) : null };
   }
   if (ha.mode === 'mnha') return { text: 'MNHA', cls: 'cluster', title: ha.message ? plain(ha.message) : null };
-  return { text: 'HA unknown', cls: '', title: null };
+  return { text: 'HA unknown', cls: '', title: ha.message ? plain(ha.message) : null };
 }
 
 /** Management clients split into those in effect and those deactivated (CRT-01). */

@@ -1,0 +1,6 @@
+<nc:rpc-reply  xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos" xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0" message-id="urn:uuid:e1ea7af9-c805-42ea-9060-11cb503b1bf6">
+<security-log-report-in-detail xmlns="http://xml.juniper.net/junos/25.2R0/junos-rtlogd">
+<entry>
+</entry>
+</security-log-report-in-detail>
+</nc:rpc-reply>

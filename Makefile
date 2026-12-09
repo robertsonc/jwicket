@@ -85,8 +85,8 @@ op-script: bundle
 # local build's SHA-256 as its provenance. A dry run unless APPLY=1; with APPLY=1 the installer still
 # shows the plan and the warnings and asks for the device's host name before it writes anything.
 # USER must be given on the command line: the environment's USER is this workstation's login.
-# Optional (OPX-06): LISTEN=<address> (--listen-address, needed when HOST is a DNS name with the default
-# --access tls), ACCESS=tls|tunnel, DAEMON_PORT=<port>, SSH_PORT=<port>, LAB_HARDWARE=1 (--lab-hardware),
+# Optional (OPX-06): LISTEN=<address> (--listen-address, needed when HOST is a DNS name), ACCESS=tls (the
+# only mode; tunnel was withdrawn, governance D27), DAEMON_PORT=<port>, SSH_PORT=<port>, LAB_HARDWARE=1 (--lab-hardware),
 # and INSTALL_ARGS='<more installer options>' (for example '--ack-managed'), appended last. INSTALL_ARGS
 # may not hold --apply: APPLY=1 is the only switch that writes. The installer checks every option itself.
 lab-install: lab-install-inputs bundle

@@ -12,8 +12,8 @@ from helpers import BRANCH, FakeClock, FakeDevice, make_app, xml
 
 from jwicket import api, resources
 from jwicket.auth.sessions import WebSession
-from jwicket.junos.errors import RpcDenied, RpcFailed, RpcTimeout, RpcUnsupported
-from jwicket.junos.session import INVENTORY_FILTER, INVENTORY_FILTER_MINIMAL
+from jwicket.junos.errors import RpcDenied, RpcFailed, RpcTimeout, RpcUnsupported, SessionLost
+from jwicket.junos.session import INVENTORY_FILTER, INVENTORY_FILTER_MINIMAL, MNHA_FILTER
 from jwicket.web import http as H
 from jwicket.web.server import Router
 
@@ -27,6 +27,11 @@ CFG = xml(
 )
 
 
+PEER = "<peer-id><name>peer-b</name><peer-ip>192.0.2.2</peer-ip></peer-id>"
+MNHA_CFG = xml(f"<configuration><chassis><high-availability>{PEER}</high-availability></chassis></configuration>")
+CLUSTER_OFF = xml("<error><message>Chassis cluster is not enabled</message></error>")
+
+
 class FilterAwareDevice(FakeDevice):
     """Rejects the full inventory filter, like a release without tenant systems."""
 
@@ -34,6 +39,11 @@ class FilterAwareDevice(FakeDevice):
         self.calls.append(("get-configuration", filter_xml))
         if filter_xml == INVENTORY_FILTER:
             raise RpcUnsupported("syntax error: tenants")
+        if filter_xml == MNHA_FILTER:
+            reply = self.replies.get("mnha", xml("<configuration/>"))
+            if isinstance(reply, BaseException):
+                raise reply
+            return reply
         return CFG
 
 
@@ -61,7 +71,7 @@ class ReadSnapshotTests(unittest.TestCase):
         self.assertEqual(payload["meta"]["fixture"], True)
         self.assertEqual([s["id"] for s in payload["meta"]["scopes"]], ["root", "lsys:LS-1"])
         self.assertEqual(payload["device"]["hostname"], "fw1")
-        self.assertEqual(payload["ha"], {"status": "ok", "mode": "standalone"})
+        self.assertEqual(payload["ha"]["mode"], "unknown")
         self.assertEqual(payload["management"], {"status": "ok", "clients": [], "managed": False})
         self.assertEqual(payload["warnings"], ["extra warning"])
         self.assertEqual([c[0] for c in dev.calls],
@@ -79,9 +89,7 @@ class ReadSnapshotTests(unittest.TestCase):
         self.assertEqual([s["id"] for s in payload["scopes"]], ["root", "lsys:LS-1"])
 
     def test_mnha_detected_when_cluster_rpc_unsupported(self) -> None:
-        cfg = xml("<configuration><chassis><high-availability><local-id>1</local-id></high-availability></chassis>"
-                  "</configuration>")
-        _, payload, _ = self.snapshot({"get-software-information": SW, "get-configuration": cfg,
+        _, payload, _ = self.snapshot({"get-software-information": SW, "get-configuration": MNHA_CFG,
                                        "get-chassis-cluster-status": RpcUnsupported("not enabled")})
         self.assertEqual(payload["ha"]["mode"], "mnha")
 
@@ -106,7 +114,7 @@ class ReadSnapshotTests(unittest.TestCase):
         self.assertEqual(payload["config"]["status"], "failed")
         self.assertTrue(payload["config"]["message"])
         self.assertEqual(payload["device"]["hostname"], "fw1")
-        self.assertEqual(payload["ha"]["mode"], "standalone")
+        self.assertEqual(payload["ha"]["mode"], "unknown")
         self.assertIsNone(payload["scope"])
 
     def test_device_error_text_goes_to_the_diagnostic_log_only(self) -> None:
@@ -130,13 +138,13 @@ class ReadSnapshotTests(unittest.TestCase):
 
     def test_filter_fallback_warning_reaches_the_snapshot(self) -> None:
         dev = FilterAwareDevice("alice", {"get-software-information": SW,
-                                          "get-chassis-cluster-status": RpcUnsupported("x")})
+                                          "get-chassis-cluster-status": CLUSTER_OFF})
         with self.assertLogs("jwicket.junos", level="WARNING"):
             status, payload = api.read_snapshot(self.app, self.session(dev), "root")
         self.assertEqual(status, 200)
         self.assertEqual(payload["config"], {"status": "ok", "filter": "minimal"})
         self.assertEqual([c[1] for c in dev.calls if c[0] == "get-configuration"],
-                         [INVENTORY_FILTER, INVENTORY_FILTER_MINIMAL])
+                         [INVENTORY_FILTER, INVENTORY_FILTER_MINIMAL, MNHA_FILTER])
         self.assertTrue(any("rejected" in w for w in payload["warnings"]))
         self.assertEqual(payload["warnings"][0], "extra warning")
         # CRT-02: what the minimal filter does not read is "not read", never "not configured".
@@ -146,22 +154,57 @@ class ReadSnapshotTests(unittest.TestCase):
                         "includes it."),
         })
         self.assertNotIn("managed", payload["management"])
-        self.assertEqual(payload["ha"]["mode"], "standalone")
+        self.assertEqual(payload["ha"]["mode"], "unknown")
         self.assertEqual(payload["ha"]["message"],
-                         "Multinode HA settings were not read (the device rejected the full configuration filter).")
+                         "No active Multinode HA peer was visible. The configuration may be absent or restricted.")
         self.assertEqual(payload["clock"]["status"], "unsupported")
         self.assertEqual(payload["clock"]["message"],
                          "The time zone was not read: the device rejected the configuration filter that includes it.")
 
-    def test_minimal_filter_note_follows_an_existing_ha_message(self) -> None:
-        dev = FilterAwareDevice("alice", {"get-software-information": SW,
-                                          "get-chassis-cluster-status": RpcFailed("odd reply")})
+    def test_minimal_filter_reads_visible_peer_once(self) -> None:
+        for cluster in (CLUSTER_OFF, RpcUnsupported("unknown command"), RpcDenied("not visible")):
+            with self.subTest(cluster=cluster), self.assertLogs("jwicket.junos", level="WARNING"):
+                dev = FilterAwareDevice("alice", {"get-software-information": SW,
+                                                  "get-chassis-cluster-status": cluster, "mnha": MNHA_CFG})
+                _, payload = api.read_snapshot(self.app, self.session(dev), "root")
+                self.assertEqual(payload["ha"]["mode"], "mnha")
+                self.assertIn("Peer health was not checked", payload["ha"]["message"])
+                self.assertNotIn("192.0.2.2", json.dumps(payload))
+                self.assertEqual(dev.calls[-1], ("get-configuration", MNHA_FILTER))
+                self.assertEqual(sum(call == dev.calls[-1] for call in dev.calls), 1)
+
+    def test_cluster_reply_is_authoritative_and_skips_the_extra_read(self) -> None:
+        dev = FilterAwareDevice("alice", {"get-software-information": SW, "mnha": MNHA_CFG,
+                                "get-chassis-cluster-status": xml("<chassis-cluster-status/>")})
         with self.assertLogs("jwicket.junos", level="WARNING"):
-            _status, payload = api.read_snapshot(self.app, self.session(dev), "root")
-        message = payload["ha"]["message"]
-        self.assertTrue(message.startswith("Chassis cluster status was not available ("), message)
-        self.assertTrue(message.endswith(".). Multinode HA settings were not read (the device rejected the full "
-                                         "configuration filter)."), message)
+            _, payload = api.read_snapshot(self.app, self.session(dev), "root")
+        self.assertEqual(payload["ha"]["mode"], "chassis-cluster")
+        self.assertNotIn(("get-configuration", MNHA_FILTER), dev.calls)
+
+    def test_standalone_requires_positive_evidence_for_both_modes(self) -> None:
+        off = xml(f'<configuration><chassis><high-availability inactive="inactive">{PEER}'
+                  '</high-availability></chassis></configuration>')
+        _, payload, _ = self.snapshot({"get-software-information": SW, "get-configuration": off,
+                                       "get-chassis-cluster-status": CLUSTER_OFF})
+        self.assertEqual(payload["ha"], {"status": "ok", "mode": "standalone"})
+
+    def test_minimal_mnha_denied_timeout_or_malformed_does_not_look_standalone(self) -> None:
+        for reply, expected in ((RpcDenied("hidden"), "denied"), (RpcTimeout("late"), "failed"),
+                                (xml("<rpc-reply><ok/></rpc-reply>"), "failed"),
+                                (xml("<configuration><chassis><high-availability/></chassis></configuration>"), "ok")):
+            with self.subTest(reply=reply), self.assertLogs("jwicket.junos", level="WARNING"):
+                dev = FilterAwareDevice("alice", {"get-software-information": SW,
+                                "get-chassis-cluster-status": CLUSTER_OFF, "mnha": reply})
+                _, payload = api.read_snapshot(self.app, self.session(dev), "root")
+                self.assertEqual(payload["ha"]["status"], expected)
+                self.assertEqual(payload["ha"]["mode"], "unknown")
+                self.assertIsNotNone(payload["scope"])
+
+    def test_minimal_mnha_session_loss_propagates(self) -> None:
+        dev = FilterAwareDevice("alice", {"get-software-information": SW,
+                                "get-chassis-cluster-status": CLUSTER_OFF, "mnha": SessionLost("closed")})
+        with self.assertLogs("jwicket.junos", level="WARNING"), self.assertRaises(SessionLost):
+            api.read_snapshot(self.app, self.session(dev), "root")
 
     def test_full_filter_reads_the_time_zone(self) -> None:
         cfg = xml("<configuration><system><time-zone>Europe/Paris</time-zone></system><security/></configuration>")
@@ -425,10 +468,10 @@ class RequestTests(unittest.TestCase):
 class RouterTests(unittest.TestCase):
     def make(self) -> Router:
         router = Router()
-        router.add("GET", "/a", lambda r: H.Response.json(200, {"route": "a"}))
-        router.add("POST", "/a", lambda r: H.Response.json(200, {"route": "post-a"}))
-        router.add("POST", "/b", lambda r: H.Response.json(200, {"route": "b"}))
-        router.add_prefix("GET", "/static/", lambda r, rest: H.Response.json(200, {"rest": rest}))
+        router.add("GET", "/a", lambda r: H.Response.json(200, {"route": "a"}), public=True)
+        router.add("POST", "/a", lambda r: H.Response.json(200, {"route": "post-a"}), public=True)
+        router.add("POST", "/b", lambda r: H.Response.json(200, {"route": "b"}), public=True)
+        router.add_prefix("GET", "/static/", lambda r, rest: H.Response.json(200, {"rest": rest}), public=True)
         return router
 
     def dispatch(self, method: str, path: str) -> H.Response:

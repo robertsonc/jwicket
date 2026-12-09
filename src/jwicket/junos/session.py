@@ -79,6 +79,9 @@ CONFIG_OPTIONS: Dict[str, str] = {"database": "committed", "inherit": "inherit",
 # management). Reading time-zone uses the same RPC and, inferred, the same system view permission the
 # outbound-ssh part already needs; no new RPC.
 _SCOPE_SECURITY = "<security><policies/><zones/><address-book/></security>"
+# Read just the configured peer identity and IP, not the full HA subtree or its key material.
+_MNHA_SUBTREE = "<chassis><high-availability><peer-id><name/><peer-ip/></peer-id></high-availability></chassis>"
+MNHA_FILTER = f"<configuration>{_MNHA_SUBTREE}</configuration>"
 INVENTORY_FILTER = (
     "<configuration>"
     f"{_SCOPE_SECURITY}"
@@ -90,7 +93,7 @@ INVENTORY_FILTER = (
     # 25.2R1-S1.4; Junos honours the narrower filter there).
     "<system><time-zone/>"
     "<services><outbound-ssh><client><name/><services/><servers/></client></outbound-ssh></services></system>"
-    "<chassis><high-availability/></chassis>"
+    f"{_MNHA_SUBTREE}"
     "</configuration>"
 )
 # Where logs are: syslog files and the security log settings (Spec 004).
@@ -263,7 +266,7 @@ def open_config(
         LOG.warning("full inventory filter rejected (%s); retrying with security and applications only", exc)
         warnings.append(
             "The device rejected J-Wicket's full configuration filter, so logical systems, tenant systems, "
-            "central-management connections, Multinode HA settings and the time zone are not shown."
+            "central-management connections and the time zone are not shown."
         )
         found = session.get_configuration(INVENTORY_FILTER_MINIMAL)
         if report is not None:

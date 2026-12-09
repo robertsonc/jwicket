@@ -68,7 +68,7 @@ audit_file = /var/db/jwicket/audit.jsonl
 ```
 
 Unit 5 (workstation): copy the settings (workstation)
-Status: scp -O verified (spike); the lab-token lines from deploy-lab's variant (not in the recorded results)
+Status: scp -O verified (spike)
 ```
 chmod 600 jwicket.ini
 scp -O jwicket.ini labadmin@<device>:/var/db/jwicket/jwicket.ini
@@ -243,7 +243,7 @@ C5: Exactly one new audit record with event start and this bundle's version in /
 C6: No new /var/db/jwicket/startup-refused.txt (a stale one is deleted before the commit).
     expect an error saying the file does not exist
 C7: 'show extension-service status jwicket.py' shows the same process id at two reads at least 30 seconds apart.
-C8: --access tls: an HTTPS GET /api/session from the workstation to <address>:9443, trusting only the certificate whose SHA-256 the installer generated (pinned: no CA store, and the pin stands in for the host name check), answers 200 with this version (and build). --access tunnel: not available (no check uses an SSH channel).
+C8: --access tls: an HTTPS GET /api/session from the workstation to <address>:9443, trusting only the certificate whose SHA-256 the installer generated (pinned: no CA store, and the pin stands in for the host name check), answers 200 with this version (and build).
     by hand, from your workstation: open https://192.0.2.10:9443/api/session in the browser, compare the certificate's SHA-256 fingerprint with the 'SHA256 Fingerprint=' line unit 'the TLS certificate' printed, and expect "version": "0.1.0.dev1" and "build": "2e2e2e2e2e2e2e2e"
 C10: Before confirming: the committed statements of the touched subtrees equal the plan, and the committed delta ('show | compare rollback 1') changes nothing outside them.
     expect 'show | compare rollback 1' to show only the change of unit B

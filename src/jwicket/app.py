@@ -167,7 +167,7 @@ def serve(settings: Settings, app: App) -> int:
     signal.signal(signal.SIGINT, on_signal)
 
     if tls is None:
-        LOG.warning("TLS is off; listening on loopback only (%s). Reach it through an SSH tunnel.", srv.bind)
+        LOG.warning("TLS is off; listening on loopback only (%s), for a browser on this machine.", srv.bind)
     # The build is in the start line and record so an installer can tell this process from an earlier
     # one (installation spec, bundle change D3); payload is the payload digest, "none" from src/. The
     # installer's check C4 (tools/jwicket_install/plan.py start_line) matches this text exactly.

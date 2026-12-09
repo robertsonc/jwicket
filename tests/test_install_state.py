@@ -128,7 +128,6 @@ class ConfigTests(unittest.TestCase):
         ports = s.prior_of("port-collision")
         self.assertEqual((ports.web_ports, ports.rest_ports), ((9443,), (8443,)))
         self.assertIn("R-PORT", {r.code for r in s.plan_for("port-collision").refusals})
-        self.assertIn("R-PORT", {r.code for r in s.plan_for("port-collision", access="tunnel").refusals})
         self.assertTrue(s.prior_of("load-scripts-from-flash").load_scripts_from_flash)
         self.assertEqual(s.prior_of("language-python").language, "python")
         self.assertTrue(s.prior_of("mnha").mnha_configured)
@@ -362,13 +361,16 @@ class ReceiptTests(unittest.TestCase):
         self.assertIsNone(state.receipt_from_text(None))
 
     def test_receipt_holds_no_secret(self) -> None:
-        install = s.plan_for("python3-netconf-present", backend="lab-token")
-        receipt = plan.receipt_for_run(install, host_key_sha256=(s.FINGERPRINT,), time="2026-11-24T21:00:00Z")
+        install = s.plan_for("python3-netconf-present")
+        receipt = plan.receipt_for_run(
+            install, host_key_sha256=(s.FINGERPRINT,), time="2026-11-24T21:00:00Z", tls_cert_sha256=s.CERT_SHA
+        )
         text = receipt.to_json()
         self.assertNotIn("token_hex", text)
         self.assertEqual(plan.Receipt.from_json(text), receipt)
-        lab_token = next(f for f in install.files if f.content == "lab-token")
-        self.assertIsNone(lab_token.sha256)
+        self.assertNotIn("-----BEGIN", text)
+        key = next(f for f in install.files if f.content == "tls-key")
+        self.assertIsNone(key.sha256)  # the key's digest is never planned or recorded
 
 
 if __name__ == "__main__":

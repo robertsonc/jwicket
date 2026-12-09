@@ -165,25 +165,36 @@ class ManagementTests(unittest.TestCase):
                 self.assertFalse(got["managed"])
                 self.assertEqual([(c["client"], c["inactive"]) for c in got["clients"]], [("sdc", True)])
 
-    def test_deactivated_mnha_is_not_configured(self) -> None:
-        for doc in ('<configuration><chassis><high-availability inactive="inactive"><local-id>1</local-id>'
-                    "</high-availability></chassis></configuration>",
-                    '<configuration><chassis inactive="inactive"><high-availability><local-id>1</local-id>'
-                    "</high-availability></chassis></configuration>"):
-            with self.subTest(doc=doc[:50]):
-                self.assertFalse(F.mnha_configured(xml(doc)))
-
     def test_unmanaged(self) -> None:
         self.assertEqual(F.central_management(None), {"status": "ok", "clients": [], "managed": False})
         self.assertFalse(F.central_management(xml("<configuration><system/></configuration>"))["managed"])
 
-    def test_mnha_configured(self) -> None:
-        self.assertTrue(F.mnha_configured(xml("<configuration><chassis><high-availability><local-id>1</local-id>"
-                                              "</high-availability></chassis></configuration>")))
-        self.assertFalse(F.mnha_configured(xml("<configuration><chassis><cluster/></chassis></configuration>")))
-        self.assertFalse(F.mnha_configured(None))
-        cfg = ElementTree.parse(BRANCH / "config.xml").getroot()
-        self.assertFalse(F.mnha_configured(cfg))
+
+class MnhaTests(unittest.TestCase):
+    PEER = "<peer-id><name>peer-b</name><peer-ip>192.0.2.2</peer-ip></peer-id>"
+
+    def test_visible_inherited_peer(self) -> None:
+        cfg = xml('<configuration xmlns:junos="http://xml.juniper.net/junos">'
+                  '<chassis><high-availability junos:group="lab-ha">'
+                  f"{self.PEER}</high-availability></chassis></configuration>")
+        self.assertIs(F.mnha_peer_configured(cfg), True)
+
+    def test_deactivated_mnha_is_not_configured(self) -> None:
+        for chassis, ha in ((' inactive="inactive"', ''), ('', ' inactive="inactive"')):
+            with self.subTest(chassis=chassis, ha=ha):
+                cfg = xml(f"<configuration><chassis{chassis}><high-availability{ha}>{self.PEER}"
+                          "</high-availability></chassis></configuration>")
+                self.assertIs(F.mnha_peer_configured(cfg), False)
+
+    def test_absent_incomplete_or_inactive_peer_does_not_prove_standalone(self) -> None:
+        self.assertIsNone(F.mnha_peer_configured(None))
+        self.assertIsNone(F.mnha_peer_configured(xml("<configuration/>")))
+        for peer in ("", "<peer-id><name>peer-b</name></peer-id>",
+                     self.PEER.replace("<peer-id>", '<peer-id inactive="inactive">')):
+            with self.subTest(peer=peer):
+                cfg = xml(f"<configuration><chassis><high-availability>{peer}"
+                          "</high-availability></chassis></configuration>")
+                self.assertIsNone(F.mnha_peer_configured(cfg))
 
 
 class TimeZoneTests(unittest.TestCase):

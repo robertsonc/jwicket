@@ -589,3 +589,122 @@ test('control-character helpers are re-exported from format.js and still work', 
   assert.deepEqual(toks.filter((t) => t.t === 'ctl').map((t) => t.v), [RLO]);
   assert.equal(toks.map((t) => t.v).join(''), `Nov 24 07:00:00 fw mgd[1]: UI_COMMIT: User 'a${RLO}b' x`, 'lossless');
 });
+
+test('reportCommand spells each report type as the CLI takes it (recorded on SRX4100 25.2R1-S1.4)', () => {
+  // `| display xml rpc` on the device paired each CLI form with get-sec-log-report-detail-<type>.
+  const cli = {
+    'session-all': 'session all', 'session-close': 'session close', 'session-create': 'session create',
+    'session-deny': 'session deny', screen: 'screen', 'idp-all': 'idp all', 'utm-all': 'utm all',
+    'ipsec-vpn': 'ipsec-vpn', threat: 'threat', all: 'all',
+  };
+  for (const [type, words] of Object.entries(cli)) {
+    assert.equal(lp.reportCommand(type), `show security log report in-detail ${words}`, type);
+  }
+});
+
+test('the recorded SRX4100 messages excerpt parses as BSD syslog, either host spacing', () => {
+  // tests/fixtures/recorded-srx4100-25.2R1-S1.4/get-log-messages.xml: 15 lines kept from a get-log reply.
+  const xml = readFileSync(new URL('../fixtures/recorded-srx4100-25.2R1-S1.4/get-log-messages.xml', import.meta.url), 'utf8');
+  const text = xml.split('encoding="text">')[1].split('</file-content>')[0]
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const lines = text.split('\n').filter((l) => l.length > 0);
+  assert.equal(lines.length, 15);
+  assert.match(lines[0], /^Dec {2}7 12:45:00 LAB_HOSTNAME newsyslog/, 'the rotation line has one space before the host');
+  assert.match(lines[1], /^Dec {2}7 12:45:00 {2}LAB_HOSTNAME nstraced/, 'the others have two');
+  const parsed = lines.map((l) => lp.parse(l));
+  for (const p of parsed) {
+    assert.equal(p.format, 'bsd');
+    assert.equal(p.host, 'LAB_HOSTNAME');
+  }
+  assert.deepEqual(parsed.map((p) => p.daemon), ['newsyslog', 'nstraced', null, 'sshd', 'nstraced', null, 'sshd', 'sshd',
+    'inetd', 'sshd', 'nstraced', 'mgd', 'craftd', 'cscript', 'aamwd']);
+  assert.equal(parsed[11].tag, 'UI_DBASE_LOGIN_EVENT');
+  assert.equal(parsed[14].message.slice(0, 3), '<2>', 'entities decoded once, by the XML reader');
+});
+
+/** The text of each <entry> of a report reply, split and stripped as logs.report_lines does. */
+function reportEntryLines(path) {
+  const xml = readFileSync(new URL(path, import.meta.url), 'utf8');
+  const out = [];
+  for (const m of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+    const text = m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    for (const l of text.split('\n')) if (l.trim()) out.push(l.trim());
+  }
+  return out;
+}
+
+test('populated on-box report lines recorded on SRX4100 25.2R1-S1.4 decode as RT_FLOW (session-id, reason, bytes)', () => {
+  const rec = '../fixtures/recorded-srx4100-25.2R1-S1.4/';
+  const close = reportEntryLines(`${rec}get-sec-log-report-detail-session-close-populated.xml`);
+  const all = reportEntryLines(`${rec}get-sec-log-report-detail-all-populated.xml`);
+  assert.equal(close.length, 3);
+  assert.equal(all.length, 3);
+  assert.deepEqual(reportEntryLines(`${rec}get-sec-log-report-detail-session-deny-empty.xml`), []);
+  const before = lp._stats.fallbacks;
+  for (const line of [...close, ...all]) {
+    assert.equal(joined(lp.tokenize(line)), line);
+    const p = checkFlow(line, expectedFromSD(line));
+    assert.equal(p.format, 'rfc5424');
+    assert.equal(p.host, 'LAB_HOSTNAME');
+    assert.equal(p.sdid, null, 'report lines carry no SD-ID');
+    assert.equal(p.fields['session-id-32'], undefined, 'these records carry session-id only');
+    assert.match(p.fields['session-id'], /^\d{12}$/);
+    assert.equal(p.flow.protocol, 'icmp', 'protocol-id is a name here');
+  }
+  assert.equal(lp._stats.fallbacks, before);
+  const c = lp.parse(close[0], { now: NOW });
+  assert.equal(c.tag, 'RT_FLOW_SESSION_CLOSE');
+  assert.equal(c.family, 'close');
+  assert.equal(c.flow.sessionId, 120263370308);
+  assert.equal(c.flow.reason, 'response received');
+  assert.equal(c.flow.bytesClient, 212);
+  assert.equal(c.flow.bytesServer, 212);
+  assert.equal(c.flow.packetsClient, 1);
+  assert.equal(c.flow.elapsed, 4);
+  assert.ok(c.flow.snat, 'the NAT source differs from the source');
+  assert.equal(c.time, Date.parse('2026-12-08T11:21:32Z'), 'no zone: read as UTC');
+  const create = lp.parse(all[0], { now: NOW });
+  assert.equal(create.family, 'create');
+  assert.equal(create.flow.sessionId, 120263370335);
+});
+
+test('synthetic report entries made of child elements parse as header-less key="value" fields', () => {
+  // tests/fixtures/log-samples/synthetic-report-elements.xml, shortened, as logs.report_lines writes it.
+  const lines = [
+    'event-name="RT_FLOW_SESSION_CREATE" source-address="192.0.2.10" session-id-32="4100001"',
+    'event-name="RT_FLOW_SESSION_DENY" policy-name="deny-all" session-id="4100002" reason="policy deny"',
+    'event-name="RT_FLOW_SESSION_CLOSE" nat.nat-source-address="203.0.113.1" made-up-counter="7" username=""',
+  ];
+  const ps = lines.map((l) => lp.parse(l, { now: NOW }));
+  for (const [i, p] of ps.entries()) {
+    assert.equal(p.format, 'fields');
+    assert.equal(joined(lp.tokenize(lines[i])), lines[i]);
+  }
+  assert.equal(ps[0].fields['session-id'], '4100001', 'session-id-32 also fills session-id');
+  assert.equal(ps[1].fields['session-id'], '4100002');
+  assert.equal(ps[1].fields.reason, 'policy deny');
+  assert.equal(ps[2].fields['made-up-counter'], '7', 'unknown children are kept');
+  assert.equal(ps[2].fields['nat.nat-source-address'], '203.0.113.1');
+  assert.equal(ps[2].fields.username, '');
+});
+
+test('escaped report values read back exactly, a trailing escaped "=" included', () => {
+  // tests/fixtures/log-samples/synthetic-report-hostile.xml, as logs.report_lines writes it.
+  const line = 'policy-name="=HYPERLINK(\\"http://example.invalid/\\",\\"x\\")" username="@cmd|\' /C calc\'!A0" '
+    + 'application="<script>alert(1)</script>" reason="a \\"quoted\\" \\\\ back slash" roles="tail key\\=" '
+    + 'hostname="bell tab" entry-text="loose text"';
+  const p = lp.parse(line, { now: NOW });
+  assert.equal(p.format, 'fields');
+  assert.deepEqual(p.fields, {
+    'policy-name': '=HYPERLINK("http://example.invalid/","x")',
+    username: "@cmd|' /C calc'!A0",
+    application: '<script>alert(1)</script>',
+    reason: 'a "quoted" \\ back slash',
+    roles: 'tail key=',
+    hostname: 'bell tab',
+    'entry-text': 'loose text',
+  });
+  assert.equal(joined(lp.tokenize(line)), line);
+  // Unescaped, the same tail is still read as a missing closing quote, as before.
+  assert.equal(lp.parse('<14>1 2026-12-08T09:00:00 h RT_FLOW - X [a="v b=" c="d"]').fields.a, 'v');
+});
