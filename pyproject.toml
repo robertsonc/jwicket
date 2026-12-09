@@ -50,3 +50,24 @@ files = [
 # installer), the Junos on-box jcs module, and the installer's own SSH and SCP clients (tools/jwicket_install).
 module = ["jnpr.*", "lxml.*", "jcs", "paramiko.*", "scp.*", "ncclient.*"]
 ignore_missing_imports = true
+
+[tool.coverage.run]
+# Unit-test coverage, measured by `make coverage`: the daemon and the tools, with branches.
+branch = true
+source = ["src/jwicket", "tools"]
+
+[tool.coverage.report]
+# The floor is the total measured on 2026-12-09 (86.1%), rounded down: CPython 3.9.6 on macOS with
+# requirements-install.txt's packages, so the PyEZ adapter's tests ran, and coverage 7.2.7. CI does not
+# measure Python coverage yet (CONTRIBUTING.md, "Set up and run"); when it does, set the floor from its
+# first run on CI's interpreter. Raise it on purpose; never lower it to let a change through.
+fail_under = 86
+precision = 1
+# Device-only code, excluded here by pattern rather than by pragmas in the source. Each entry says why
+# no test machine can run it.
+exclude_also = [
+  # pressure.ctypes_cp_time reads FreeBSD's kern.cp_time through the process's own C library. Off the
+  # device it reads nothing: Linux's C library has no sysctlbyname, and macOS has no kern.cp_time (its
+  # reader returns None). The tests hand choose_source and the sampler their own readers instead.
+  "def ctypes_cp_time\\(",
+]

@@ -98,6 +98,7 @@ make test                                      # unit and HTTP integration tests
 make lint RUFF=.venv/bin/ruff                  # ruff check src tests tools deploy
 make typecheck MYPY=.venv/bin/mypy             # mypy --strict, Python 3.8 target (oldest mypy accepts)
 make test-js                                   # Node tests, then regexvm with modifier groups on
+make coverage-js                               # the browser modules' coverage table (a report)
 make bundle                                    # build dist/jwicket.py, then self-test it isolated
 make bundle-check                              # fail if dist/jwicket.py differs from a fresh build
 make test PYTHON=python3.7                     # the floor interpreter, if you have it
@@ -113,6 +114,15 @@ their modifier-group cases. mypy also checks `tests/fakes_junos.py`, `tests/fake
 `tests/install_support.py` and `tests/helpers.py`, so each installer fake keeps the interface it
 stands in for; [`tests/test_fake_interfaces.py`](tests/test_fake_interfaces.py) checks their method
 names and parameters on every Python the tests run on.
+
+Coverage is reported, not yet enforced in CI. The `coverage` job writes the browser modules' table
+to the run's summary, as `make coverage-js` prints it; tests that hold a time budget can fail under
+the instrumentation, so it is not a test result. Python coverage waits until `requirements-dev.txt`
+pins its tools, coverage among them, by hash; today it pins ruff and mypy by version only. The
+settings are already in [`pyproject.toml`](pyproject.toml) (`[tool.coverage.*]`): branches,
+`src/jwicket` and `tools`, the device-only exclusions with their reasons, and the floor, 86% (86.1%
+measured on 2026-12-09: Python 3.9 on macOS with the installer's dependencies, coverage 7.2.7).
+`make coverage COVERAGE=<a coverage you installed>` runs them and fails below the floor.
 
 ### Installer, Ansible, container and workflow checks
 
