@@ -217,7 +217,7 @@ row says what J-Wicket does about it. Details and tests per row are in
 | Cross-site scripting (CVE-2024-21620) | Strict CSP with Trusted Types; DOM built without HTML parsing; a test bans HTML and code injection APIs |
 | Missing authentication; configuration in temporary files (CVE-2023-36846, -36847, -36851, CVE-2024-21619) | A session for every data route; only modelled fields leave the adapters; no device data on disk; `no-store` |
 | XPath or command injection, session reuse after logout (CVE-2024-39565) | RPC allowlist; RPC names are constants or come from a fixed list; configuration filters are constants; validated parameters; one device session per operator, closed on sign-out |
-| Cross-site request forgery (no 2023-2025 J-Web CVE found) | `SameSite=Strict`; `Origin` checked on both POST routes; CSRF token on sign-out; every GET read-only |
+| Cross-site request forgery (no 2023-2025 J-Web CVE found) | `SameSite=Strict`; a `Sec-Fetch-Site` other than `same-origin` or `none` refused on every `/api/` route; CSRF token on every signed-in route, GETs included, and on sign-out; `Origin` checked on both POST routes; every GET read-only |
 | Listener on more interfaces than intended (CVE-2025-6549) | One bind address, loopback by default, TLS required off loopback, Host allowlist (derived from the bind address unless set; a wildcard bind must set it) |
 | Pre-authentication memory corruption (CVE-2024-21591) | Pure Python with bounded inputs (a whole-request read deadline, a 16 KiB head cap); CPython, `ssl` and OpenSSL remain underneath |
 | Privilege-model error in Junos (CVE-2023-44182) | Inherited from Junos; keep Junos current |
