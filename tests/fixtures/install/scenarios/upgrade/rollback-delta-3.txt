@@ -7,11 +7,11 @@
 +           application {
 +               file jwicket_selftest.py {
 +                   username labadmin;
-+                   checksum sha-256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f;
++                   checksum sha-256 3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d;
 +               }
 +               file jwicket_probe.py {
 +                   username labadmin;
-+                   checksum sha-256 1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f;
++                   checksum sha-256 3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d;
 +               }
 +           }
 +       }

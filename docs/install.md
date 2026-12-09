@@ -1209,6 +1209,12 @@ What it removes is decided by what this installer added, as Junos recorded it:
 
   > Removing netconf ssh ('delete system services netconf ssh') stops new NETCONF sessions to this device and may end every open one (unverified, lab test Q-INST-05), including tools that started using it after J-Wicket was installed.
 
+- The commit history counts only when every commit after this installer's last change to its
+  statements is also this installer's. It never reads the change of a commit made by another
+  account, which may hold device secrets. So after such a commit, or after Junos's own rollback of a
+  stage that was not confirmed (a failed run with `--keep-partial`), the history decides nothing and
+  the shared statements stay with `sources disagree`; one line says why
+  ([Spec 006, section 7.9](specs/006-installation.md#79-uninstall-inverse-and-ownership)).
 - Anything present before the install stays, even with `--remove-shared`. Each kept statement is
   printed as a `Stays:` line with the statement, its key and the reason, for example
   `Stays: 'set system scripts language python3' (S1): present before install (workstation record)`.
@@ -1269,7 +1275,8 @@ stays unless you passed `--remove-shared`. The state directory is never removed.
 - `--rollback-now` asks you to type `rollback` after a failed check, to roll back at once instead of
   waiting for the deadline (a write, printed as such).
 - `--keep-partial` skips the revert stage, for debugging; the device keeps what the confirmed stages
-  added, and `uninstall --apply` removes it later.
+  added, and `uninstall --apply` removes it later, except the shared statements when Junos itself
+  rolled the failed stage back (see [Uninstall](#uninstall)).
 - If the connection drops after a `commit confirmed`, Junos rolls the stage back at its deadline (or
   earlier when the session ends; documented for a killed NETCONF session, **inferred** for a drop).
   The installer reconnects only to read and never confirms from a new session.

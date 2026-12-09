@@ -1,0 +1,29 @@
+$ show system rollback 10 compare 11 | no-more
+[edit system]
++   scripts {
++       language python3;
++   }
+[edit system extensions extension-service application]
++      file jwicket_probe.py {
++          checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
++          username jwicket;
++      }
++      file jwicket_selftest.py {
++          checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
++          username jwicket;
++      }
+
+$ show system rollback 11 compare 10 | no-more
+[edit system]
+-   scripts {
+-       language python3;
+-   }
+[edit system extensions extension-service application]
+-      file jwicket_probe.py {
+-          checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
+-          username jwicket;
+-      }
+-      file jwicket_selftest.py {
+-          checksum sha-256 93ec3170a50cc668751fa2d020a6f244f589fb89e96cd72907d4385bf6578558;
+-          username jwicket;
+-      }
