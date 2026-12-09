@@ -1,0 +1,141 @@
+"""First-failure texts from the server: what a sign-in by root and a foreign Host header tell the
+operator.
+
+The texts change; the controls do not: root is still refused by the format check (401, no throttle
+budget, audited as before), the Host allowlist still answers 421 and never names the allowed hosts,
+and the 503 of an unreachable management service carries nothing new for a client without a session.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any, ClassVar, Dict, Tuple
+from unittest import mock
+
+from helpers import BRANCH, FakeClock, LiveServer, StaticBackend, make_app
+
+from jwicket import resources
+from jwicket.auth.backends import ROOT_REFUSED, NetconfBackend, validate_username
+from jwicket.auth.throttle import LoginThrottle
+from jwicket.devserver import FixtureBackend
+from jwicket.junos.errors import LoginRejected, LoginUnavailable
+from jwicket.logs import AuditTrail
+from jwicket.web.http import CSP
+from jwicket.web.server import HOST_REFUSED
+
+ROOT_NAMES = ("root", "Root", "ROOT")
+
+
+class RootSignInTextTests(unittest.TestCase):
+    def test_root_in_any_case_is_refused_with_the_named_account_text(self) -> None:
+        self.assertEqual(
+            ROOT_REFUSED, "The root account cannot sign in to J-Wicket. Sign in with your own named Junos account."
+        )
+        opener = mock.Mock()
+        backend = NetconfBackend(host="127.0.0.1", port=830, timeout_s=3, opener=opener)
+        for name in ROOT_NAMES:
+            with self.subTest(name=name):
+                with self.assertRaises(LoginRejected) as caught:
+                    validate_username(name)
+                self.assertEqual(caught.exception.public, ROOT_REFUSED)
+                self.assertEqual(caught.exception.kind, "rejected")
+                with self.assertRaises(LoginRejected):
+                    backend.authenticate(name, "fixture-password")
+        opener.assert_not_called()
+
+    def test_other_format_refusals_keep_the_generic_text(self) -> None:
+        for name in ("bad name!", "", "root!", "-root"):
+            with self.subTest(name=name):
+                with self.assertRaises(LoginRejected) as caught:
+                    validate_username(name)
+                self.assertEqual(caught.exception.public, "Sign-in failed. Check the user name and password.")
+        self.assertEqual(validate_username("rooted"), "rooted")
+        self.assertEqual(validate_username("root@corp.example"), "root@corp.example")  # a realm name reaches Junos
+
+
+class LiveCase(unittest.TestCase):
+    server_options: ClassVar[Dict[str, Any]] = {}
+
+    def setUp(self) -> None:
+        resources.reset_cache()
+        self.clock = FakeClock()
+        self.app = make_app(FixtureBackend(BRANCH), self.clock)
+        self.srv = LiveServer(self.app, **self.server_options)
+        self.addCleanup(self.srv.stop)
+
+    def audit_file(self) -> Tuple[Path, AuditTrail]:
+        audit_dir = Path(tempfile.mkdtemp(prefix="jwicket-first-failure-"))
+        self.addCleanup(shutil.rmtree, audit_dir, True)
+        trail = AuditTrail(audit_dir / "audit.log")
+        self.addCleanup(trail.close)
+        return audit_dir / "audit.log", trail
+
+
+class RootSignInHttpTests(LiveCase):
+    def test_root_gets_401_with_the_text_and_uses_no_throttle_budget(self) -> None:
+        self.app.throttle = LoginThrottle(per_name=1, per_source=1, clock=self.clock)
+        for _ in range(3):
+            for name in ROOT_NAMES:
+                with self.subTest(name=name):
+                    reply = self.srv.post_json("/api/login", {"username": name, "password": "fixture-password"})
+                    self.assertEqual(reply.status, 401)
+                    body = reply.json()
+                    self.assertEqual(body["error"], ROOT_REFUSED)
+                    self.assertNotIn("set-cookie", reply.headers)
+        # With a budget of one failure per source, nine root refusals still leave it unspent.
+        reply, cookie = self.srv.login("admin")
+        self.assertEqual(reply.status, 200)
+        self.assertTrue(cookie)
+
+    def test_root_refusal_is_audited_as_a_format_refusal_without_the_name(self) -> None:
+        path, trail = self.audit_file()
+        self.app.audit = trail
+        for name in ROOT_NAMES:
+            self.assertEqual(self.srv.post_json("/api/login", {"username": name, "password": "x"}).status, 401)
+        trail.flush(force=True)
+        entries = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+        failed = [e for e in entries if e["event"] == "login_failed"]
+        self.assertTrue(failed)
+        for entry in failed:
+            self.assertEqual((entry.get("kind"), entry.get("reason")), ("rejected", "format"))
+            self.assertIsNone(entry.get("user"))
+            self.assertNotIn("user_hash", entry)
+        self.assertNotIn(ROOT_REFUSED, path.read_text(encoding="utf-8"))
+
+    def test_unavailable_503_carries_no_new_field(self) -> None:
+        def factory(_user: str) -> Any:
+            raise LoginUnavailable("ConnectRefusedError: 127.0.0.1:830")
+
+        self.app.backend = StaticBackend(factory)
+        reply = self.srv.post_json("/api/login", {"username": "alice", "password": "x"})
+        self.assertEqual(reply.status, 503)
+        body = reply.json()
+        self.assertEqual(set(body), {"error", "reason"}, "no refused-or-timeout detail for a client without a session")
+        self.assertEqual(body["reason"], "unavailable")
+        self.assertNotIn("retry-after", reply.headers)
+
+
+class HostRefusedTextTests(LiveCase):
+    server_options: ClassVar[Dict[str, Any]] = {"allowed_hosts": ("fw.example.test:8443", "192.0.2.10:9443")}
+
+    def test_421_body_says_where_to_open_j_wicket_and_never_lists_the_allowed_hosts(self) -> None:
+        self.assertEqual(HOST_REFUSED, "Open J-Wicket at the address the installer printed (unexpected Host header).")
+        for host in ("evil.example", "fw.example.test", "192.0.2.10", f"127.0.0.1:{self.srv.port}"):
+            for path in ("/", "/healthz", "/api/session", "/static/js/main.js"):
+                with self.subTest(host=host, path=path):
+                    reply = self.srv.get(path, host=host)
+                    self.assertEqual(reply.status, 421)
+                    self.assertEqual(reply.json(), {"error": HOST_REFUSED})
+                    self.assertEqual(reply.headers.get("content-security-policy"), CSP)
+                    text = reply.body.decode("utf-8")
+                    for allowed in ("fw.example.test", "192.0.2.10", "8443", "9443"):
+                        self.assertNotIn(allowed, text)
+        self.assertEqual(self.srv.get("/healthz", host="192.0.2.10:9443").status, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()
