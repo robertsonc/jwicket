@@ -476,12 +476,14 @@ never merges them.
 - Each scope has its own zones, address books, applications, policies and default policy. Address
   names resolve only inside the scope's own books (`test_lsys_resolves_in_its_own_books`). A
   deactivated LSYS or TSYS is marked and warned (`test_inactive_tenant_is_marked_and_warned`).
-- If the device rejects the full filter (for example a release without `tenants`), J-Wicket retries
+- If the device rejects the full filter (for example a release without `tenants`), or Junos refuses
+  it to the login class (for example a class that may not view `chassis`), J-Wicket retries once
   with the root's security policies, zones and address books and its applications only, and the
   snapshot says that logical systems, tenant systems, central-management connections
-  and the configured time zone are not shown. If there is no confirmed chassis cluster, one separate
-  committed configuration read asks only for the MNHA peer fields. A missing peer is not evidence
-  of standalone mode.
+  and the configured time zone are not shown; `config.fallback` says which (`unsupported` or
+  `denied`). A refused retry leaves the configuration panel `denied`. If there is no confirmed
+  chassis cluster, one separate committed configuration read asks only for the MNHA peer fields. A
+  missing peer is not evidence of standalone mode.
 - Flow sessions are root only: `/api/sessions` with any other scope is refused with 400. Whether an
   unscoped session list on a device with logical systems returns only the root logical system or
   all of them is **unknown** (Q-REL-01).
@@ -490,10 +492,14 @@ never merges them.
 
 **A user bound to one scope.** Junos confines them (verified). J-Wicket shows whatever Junos
 returns to that user, under their name in `read_as`. If the inference above holds, that reply looks
-like a root configuration, and J-Wicket would label it "Root system", which is wrong. This is
-[gap 6](#15-known-gaps-in-the-current-code). The fixture user `lsys-a-admin` in
-`tests/fixtures/cluster-lsys/` does not model confinement: the fixture returns the full
-configuration to every user. Q-AUTH-03 runs with an LSYS-bound and a TSYS-bound class and records
+like a root configuration, and J-Wicket labels it "Root system", which is wrong. Since 2026-12-09
+`meta.root_confirmed` is false, with a snapshot warning naming the user, unless the reply holds a
+global part J-Wicket asked for (any `system` or `chassis` statement) or a logical or tenant system
+([`inventory.root_confirmed`](../src/jwicket/junos/inventory.py)); after a filter fallback it is
+always false. That such a reply has none of these is **inferred**, pending a restricted-class
+device trial. This is [gap 6](#15-known-gaps-in-the-current-code), narrowed. The fixture user
+`lsys-a-admin` in `tests/fixtures/cluster-lsys/` does not model confinement: the fixture returns
+the full configuration to every user. Q-AUTH-03 runs with an LSYS-bound and a TSYS-bound class and records
 the root element of each reply.
 
 ## 5. Configuration groups
@@ -596,9 +602,13 @@ the RG0-secondary node can read the configuration over NETCONF is **unknown** (Q
   because the reply layout is unverified ([`facts.cluster`](../src/jwicket/junos/facts.py)).
 - `local_node` is always `null`: the reply does not say which node is serving the page (Q-HA-02).
 - `get-software-information` replies per node are shown as a node list.
-- A "not supported" error from the cluster RPC reads as standalone; any other error except denied
-  and timeout reads as standalone *with the reason shown*, because the standalone error wording is
-  undocumented.
+- The standalone reply, "error: Chassis cluster is not enabled" in the reply body or raised, is
+  `checks.cluster: not-enabled`, recorded on SRX4100 25.2R1-S1.4 for a super-user and a
+  `read-only` class ([recorded replies](../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md)). Any other
+  error, in the body or raised, is classified with the narrow patterns of
+  [`errors.classify`](../src/jwicket/junos/errors.py) (`denied`, `unsupported`, otherwise
+  `failed`) and leaves the mode `unknown`. Standalone also needs MNHA explicitly deactivated; each
+  `unknown` carries a reason J-Wicket writes from the checks.
 - Session lists keep each node's copy apart (`id` is `node:session-id`), but the server does not
   de-duplicate `Active` and `Backup` copies and does not pass the `node` option, so a cluster most
   likely sends both copies (**inferred**). On a reply with more than one node, `limit` counts
@@ -624,12 +634,14 @@ the RG0-secondary node can read the configuration over NETCONF is **unknown** (Q
 | `get-chassis-high-availability-information` (`show chassis high-availability information`) exists in the 24.4R2 RPC model | Verified (YANG) | [yang] |
 | Each node commits on its own | Inferred | [mnha] |
 
-**What J-Wicket does today:** if the cluster RPC says standalone and the configuration has an active
-(not deactivated) `chassis high-availability`, the HA panel says "Multinode High Availability is
-configured"
-([`api.read_snapshot`](../src/jwicket/api.py)). The MNHA status RPC is not on the allowlist, so
-node role, peer state and SRG states are not shown. A change preview (Spec 002) must say which
-node or nodes it will be committed on. Q-HA-03 settles detection and behaviour.
+**What J-Wicket does today:** if there is no recognised cluster reply and the configuration has an
+active (not deactivated) `chassis high-availability` peer, the HA panel says that Multinode High
+Availability is configured, that this device is one of two independent devices, that J-Wicket
+shows this device only, and that peer health and failover were not checked (`basis:
+configuration`, `peer_health: not-checked`; [`api._read_ha`](../src/jwicket/api.py)). The MNHA
+status RPC is not on the allowlist, so node role, peer state and SRG states are not shown. A
+change preview (Spec 002) must say which node or nodes it will be committed on. Q-HA-03 settles
+detection and behaviour.
 
 ## 7. Junos AAA
 
@@ -643,7 +655,7 @@ reset, trace, view; `read-only` = view; `unauthorized` = none. Permission flags 
 | Any sign-in | NETCONF over SSH | `system services netconf ssh` must be configured; "If you do not include the netconf statement, NETCONF connections are not permitted." A class restricted with allow/deny-commands must also allow `xml-mode`, `netconf` and `need-trailer`. | Verified ([netconf-stmt], [access-priv]) |
 | Device facts | `get-software-information` | Not researched | Unknown (inferred `view`) |
 | Overview health | `get-route-engine-information`, `get-performance-summary-information` | Not researched | Unknown (inferred `view`); replies recorded on SRX4100 25.2R1-S1.4 |
-| HA status | `get-chassis-cluster-status` | Not researched | Unknown |
+| HA status | `get-chassis-cluster-status` | Not researched | Unknown from the documentation. On SRX4100 25.2R1-S1.4 a `read-only` class (`view` only) got the same standalone reply as a super-user ([recorded replies](../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md)) |
 | Policy inventory | `get-configuration` of `security`, `applications`, `logical-systems`, `tenants`, `system time-zone`, `system services outbound-ssh`, `chassis high-availability` | Viewing `[edit security policies]` needs `security` ([policies-stmt]). `view-configuration` "can view all of the configuration excluding secrets, system scripts, and event options" ([access-priv]). Which bit shows `system time-zone`, `system services outbound-ssh` and `chassis high-availability` is not documented in the pages read; that `time-zone` needs the same bit as `outbound-ssh` is inferred. Reading the `time-zone` leaf is owner decision OD-05: the default ships it (no new RPC), and the owner may veto it. | Verified for `security`; the minimum set is unknown (Q-AUTH-03) |
 | Flow sessions | `get-flow-session-information` | `view` ("Required Privilege Level: view") | Verified ([sfs]) |
 | Syslog files | `get-log` (`show log`) | `trace` | `trace` needed: verified ([show-log], [perm-trace]). Predefined `read-only` therefore denied: inferred (Q-AUTH-03). `operator` includes `trace`: verified ([login-classes]) |
@@ -695,14 +707,19 @@ unconfigured one.
 
 - **Verified:** for hierarchies in `deny-configuration-regexps`, "it is not visible to the users in
   that class" ([access-priv]). So Junos omits, at least for deny rules.
-- **Unknown:** what `<get-configuration>` does when a class simply lacks a permission bit (for
-  example `security`), and the exact error for a denied operational RPC.
+- **Recorded** on SRX4100 25.2R1-S1.4: a `read-only` class's configuration reads are refused with
+  one `rpc-error` ("permission denied") per element J-Wicket asked for, not answered with those
+  parts left out ([recorded replies](../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md)). In the
+  [dev3 trial](evidence/2026-11-26-srx4100-dev3/README.md), the Junos audit named `chassis` as the
+  hierarchy refused to a class without `interface`. So on this release a missing permission bit is
+  refused, element by element, not omitted.
+- **Unknown:** what other releases do, and the exact error for a denied operational RPC on them.
 
 What J-Wicket does with each case today:
 
 | Case | What J-Wicket shows | Test |
 | --- | --- | --- |
-| Refused with an error that reads as permission denied | The configuration panel is `denied`; no policy rows | `test_auditor_is_denied_the_configuration`, `test_denied_configuration` |
+| Refused with an error that reads as permission denied | One retry with the minimal filter (security and applications only), with a warning that the class may not view `[edit system]` or `[edit chassis]`; if that is refused too, the configuration panel is `denied`, with no policy rows | `test_auditor_is_denied_the_configuration`, `test_denied_configuration`, `RefusedFilterFallbackTests` |
 | The whole `<security>` subtree is missing | A warning naming the user: either nothing is configured, or their class cannot view it | `test_missing_security_section_is_not_presented_as_empty` |
 | Part of a subtree is missing (one zone pair, one logical system) | Nothing distinguishes it from "not configured" | None: this is [gap 7](#15-known-gaps-in-the-current-code) |
 
@@ -919,7 +936,7 @@ RPC for these views. Every read costs the device something, and Junos logs every
 
 | View | Server floor per operator | RPCs per request | Device-side cost |
 | --- | --- | --- | --- |
-| Inventory (`/api/inventory`) | 1 per 2 s | 3: `get-software-information`, `get-configuration` (filtered), `get-chassis-cluster-status` | Read on load, scope change and refresh; not polled |
+| Inventory (`/api/inventory`) | 1 per 2 s | 3: `get-software-information`, `get-configuration` (filtered), `get-chassis-cluster-status`. When the full filter is rejected or refused, 1 more `get-configuration` (the minimal filter) and, unless the cluster reply is recognised, 1 for the MNHA peer fields | Read on load, scope change and refresh; not polled |
 | Export (`/api/export`) | 1 per 2 s, its own bucket | 3, the same read | On demand |
 | Flow sessions (`/api/sessions`, the list) | 1 per 1.5 s | 2: a (filtered) summary, then the rows. With a filter, plus one unfiltered summary at most every 30 s. When the match count is not known to be at most 500 the rows are skipped and the poll costs 1 RPC, plus the gauge when due (B6). | A list makes the SPUs send every matching session to the routing engine. A 2015 community-forum reply quoting the title of Juniper KB28956 says a large pull can drive routing-engine CPU to zero idle ([kb28956-thread]; the KB itself was not read). |
 | Session gauge (`/api/sessions?rows=none`, the Overview) | 1 per 1.5 s, its own bucket, so it never makes a Sessions poll answer 429 or the reverse | 1 unfiltered summary, or 0 when the gauge was read in the last 5 s; it takes no filters | A summary only; no session list |
@@ -1049,7 +1066,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 Each is an observation from reading the code on 2026-11-24, for the owners of those files and the
 Q-SEC-01 review, checked again against the code on 2026-11-25 after the UI follow-up. Gaps 1 and 2
 were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were closed on
-2026-12-08. They keep their numbers, with what changed, so that links to them still lead here.
+2026-12-08, and gap 6 was narrowed on 2026-12-09. They keep their numbers, with what changed, so
+that links to them still lead here.
 
 1. **Closed: the session-list guard failed open.** It used to pull the rows with no 5,000-session
    check when the summary read failed or a filtered summary had no match count. Now
@@ -1093,9 +1111,13 @@ were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were 
    wildcard bind (`0.0.0.0` or `::`) has no name to derive, so it is refused at startup unless
    `allowed_hosts` is set. Any other `Host` gets 421 before routing. The installer already sets
    `allowed_hosts`, so installed settings do not change.
-6. **Confined users' scope label.** [`list_scopes`](../src/jwicket/junos/inventory.py) always
-   labels the top of the reply "Root system". For an LSYS- or TSYS-bound user that label would be
-   wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
+6. **Narrowed: confined users' scope label.** [`list_scopes`](../src/jwicket/junos/inventory.py)
+   always labels the top of the reply "Root system". For an LSYS- or TSYS-bound user that label
+   would be wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
+   Since 2026-12-09 the snapshot says so: `meta.root_confirmed` is false, with a warning naming the
+   user, unless the reply holds a global part J-Wicket asked for or a logical or tenant system.
+   What remains: the label itself is unchanged, the rule is **inferred** (no LSYS- or TSYS-bound
+   reply is recorded), and a root read with nothing global in it gets the same warning.
 7. **Partial omission is invisible.** A configuration part hidden by a deny rule cannot be told from
    one that is not configured ([section 7](#omit-or-refuse)).
 8. **The session cookie is not isolated by port.** Cookies do not separate services by port
