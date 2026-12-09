@@ -220,8 +220,13 @@ report that only restates one is not needed.
     reference, Q-INST-03). The daemon
     runs as the installing super-user-class account, so a compromise of J-Wicket is a compromise of
     the device (a G1 least-privilege gap, governance D16). The R-PENDING exception for the
-    installer's own bootstrap, the op script's trust chain, the parsing of device replies and the
-    result files (D2) are for Q-SEC-01. None of it has run on a device.
+    installer's own bootstrap and the op script's trust chain have not run on a device. The
+    installers' parsing of the replies the M1 and M3 runs above received, and the result files (D2),
+    which those runs' diagnostics wrote and read
+    ([dev5 upgrade](docs/evidence/2026-12-07-srx4100-dev5-upgrade/README.md),
+    [M3 install](docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)), ran on the lab SRX4100,
+    owner-verified, not certified, against that device's own replies only: no hostile reply and no
+    planted or redirected result file was tried. All four are for Q-SEC-01.
 
 ## Threat summary
 
