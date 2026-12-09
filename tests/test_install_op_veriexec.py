@@ -157,9 +157,35 @@ class ReaderTests(unittest.TestCase):
             self.assertIn("ctypes does not import", why)
             self.assertEqual(op_template.read_veriexec_sysctl(), (None, why))
 
-    def test_the_c_library_function_has_explicit_types(self) -> None:
+    def test_the_c_library_function_gets_the_declared_prototype(self) -> None:
+        """``libc_sysctlbyname`` loads ``CDLL(None, use_errno=True)`` and sets the five argument types and
+        the ``int`` result on the function it returns. The C library is replaced by one whose
+        ``sysctlbyname`` is a real ctypes function (``getpid``, from a library object of its own, so no
+        shared function is changed), so ctypes itself checks each assignment; this runs on glibc too, which
+        has no ``sysctlbyname``."""
+        real = ctypes.CDLL(None).getpid
+        library = mock.NonCallableMock(spec=["sysctlbyname"], sysctlbyname=real)
+        with mock.patch.object(ctypes, "CDLL", return_value=library) as cdll:
+            function, why = op_template.libc_sysctlbyname()
+        cdll.assert_called_once_with(None, use_errno=True)
+        self.assertIs(function, real)
+        self.assertEqual(why, "")
+        self.assertEqual(
+            list(real.argtypes),
+            [
+                ctypes.c_char_p,
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_size_t),
+                ctypes.c_void_p,
+                ctypes.c_size_t,
+            ],
+        )
+        self.assertIs(real.restype, ctypes.c_int)
+
+    def test_the_host_c_library_read_returns_without_raising(self) -> None:
         """The real C library of this test host: macOS has sysctlbyname (without this name), glibc has
-        none. Either way the read returns, and never raises."""
+        none. Either way the read returns, and never raises. On glibc (the CI jobs) only the "not available"
+        path runs here; the test above checks the declared types there."""
         function, why = op_template.libc_sysctlbyname()
         if function is None:
             self.assertIn("sysctlbyname", why)
