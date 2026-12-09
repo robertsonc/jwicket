@@ -5,8 +5,9 @@ test_recorded.py runs each parser on one recorded reply. Here the same files
 ``api.read_snapshot`` and, on a real server signed in through a backend, ``/api/inventory``,
 ``/api/export``, ``/api/sessions``, ``/api/logs/sources`` and ``/api/logs``. The device session is the
 daemon's ``PyEzUserSession`` over ``RecordedDevice``, which stands in for PyEZ's ``Device``: it answers
-each request with the reply recorded for that request and records any other request, which fails the
-test.
+only the requests in a replay map keyed by today's requests, and records any other request, which fails
+the test. For some keys the map serves a reply recorded for an earlier form of the request or for
+another account; the list below names them.
 
 This is partial Q-REL-01 evidence: one platform, one release, standalone, one SPU. The platform is not
 qualified, so nothing here meets AC-001-22 or AC-004-21; SOURCE.md lists the acceptance criteria these
