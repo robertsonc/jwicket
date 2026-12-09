@@ -46,7 +46,8 @@ The browser check of 29 November 2026
 states with the fixtures of that day. They are synthetic, like the rest of these fixtures: they show
 how the browser renders a state, not how a device produces it. `tests/test_fixture_cases.py` holds
 each one. That the browser renders them as the requirements say has not been checked yet; that is
-the re-run.
+the re-run. The Logs rows name `admin`: on `branch`, `auditor` cannot read the log configuration
+(`errors.json` denies its `get-configuration`), so every Logs source is denied for it.
 
 | Requirement | Fixture, user | What to do | What the data holds |
 | --- | --- | --- | --- |
@@ -54,6 +55,6 @@ the re-run.
 | UI-004-12 denied and failed session reads | `branch-edge`, `sessions-denied` and `sessions-failed` | Sign in as each and open Sessions | `errors.json` answers `get-flow-session-information` with `denied` for one and `failed` for the other. The failed summary makes the list `count-unknown` with reason `summary-failed`. A failed list after a good summary, and stale rows, are not produced: `errors.json` maps whole RPC names |
 | UI-004-13 amber validity dot | `branch`, any user | Open Sessions and show the Validity column | Profile `web-out-pending`: a few sessions at a time (about 4.5 on average) with `sess-state` `Pending`. The value is invented: only `Valid` is recorded, and whether a listed session can carry `Pending` is unknown |
 | UI-004-16 a copy the device marks Backup | `cluster-lsys`, `admin` | Open Sessions and show backup copies | Profile `web-out-ha-state`: about 16 sessions at a time whose node1 copy carries `session-state` `Backup`. That this element holds the HA role is inferred from the 24.4R2 YANG; no recorded reply carries it |
-| UI-004-37 an undocumented close reason | `branch`, any user | Logs, `traffic-log`, search `SYNTHETIC` | Profile `web-out-undocumented`: every close has the reason `SYNTHETIC undocumented reason`, which is deliberately not one of the 28 documented reasons |
-| UI-004-38 a reset after rotation | `branch`, any user | Logs, `interactive-commands`; wait for the next multiple of 5 minutes (UTC) | `rotate` turns the file over every 300 s: it then starts with the `newsyslog` line recorded on the lab SRX4100 (`logfile turned over due to size>1024K`) and holds only newer lines, so a cursor from before is a reset. A real file turns over on size, not on a timer |
-| UI-004-40 own reads hidden, another user's shown | `branch`, `admin` or `auditor` | Logs, `interactive-commands` | `netconf_reads`: a `UI_NETCONF_CMD` line for the signed-in user every 5 s and one for `nms-poller`, another NETCONF client, every 30 s, in the wording and file recorded on SRX4100 25.2R1-S1.4 ([evidence](../../docs/evidence/2026-12-07-srx4100-g1-reads/README.md)). The command texts and intervals are the fixture's choice |
+| UI-004-37 an undocumented close reason | `branch`, `admin` | Logs, `traffic-log`, search `SYNTHETIC` | Profile `web-out-undocumented`: every close has the reason `SYNTHETIC undocumented reason`, which is deliberately not one of the 28 documented reasons |
+| UI-004-38 a reset after rotation | `branch`, `admin` | Logs, `interactive-commands`; wait for the next multiple of 5 minutes (UTC) | `rotate` turns the file over every 300 s: it then starts with the `newsyslog` line recorded on the lab SRX4100 (`logfile turned over due to size>1024K`) and holds only newer lines, so a cursor from before is a reset. A real file turns over on size, not on a timer |
+| UI-004-40 own reads hidden, another user's shown | `branch`, `admin` | Logs, `interactive-commands` | `netconf_reads`: a `UI_NETCONF_CMD` line for the signed-in user every 5 s and one for `nms-poller`, another NETCONF client, every 30 s, in the wording and file recorded on SRX4100 25.2R1-S1.4 ([evidence](../../docs/evidence/2026-12-07-srx4100-g1-reads/README.md)). The command texts and intervals are the fixture's choice |

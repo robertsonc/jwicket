@@ -69,10 +69,12 @@ class SelfReadLineTests(unittest.TestCase):
     """UI-004-40: own reads (hidden and counted in the browser) and another user's (never hidden)."""
 
     def test_own_read_lines_carry_the_reading_user(self) -> None:
+        # Two users whose Logs reads the server allows (branch's auditor is denied the log configuration,
+        # so its Logs are denied); branch-edge has the same netconf_reads as branch.
         now = TIMES[0]
-        for user, other in (("admin", "auditor"), ("auditor", "admin")):
-            with self.subTest(user=user):
-                lines = [ln for ln in log_lines(BRANCH, user, now, "interactive-commands") if "UI_NETCONF_CMD" in ln]
+        for directory, user, other in ((BRANCH, "admin", "sessions-denied"), (EDGE, "sessions-denied", "admin")):
+            with self.subTest(fixture=directory.name, user=user):
+                lines = [ln for ln in log_lines(directory, user, now, "interactive-commands") if "UI_NETCONF_CMD" in ln]
                 users = [NETCONF_LINE.match(ln).group(1) for ln in lines]  # type: ignore[union-attr]
                 self.assertGreater(users.count(user), 20)  # one every 5 s
                 self.assertGreater(users.count("nms-poller"), 3)  # another NETCONF client, every 30 s
@@ -320,6 +322,31 @@ class RotationHttpTests(MovingClockHttpBase):
         _, _, rotated = self.get(f"/api/logs?source=file:interactive-commands&cursor={same['log']['cursor']}")
         self.assertTrue(rotated["log"]["reset"])
         self.assertIn("logfile turned over", rotated["log"]["lines"][0])
+
+    def test_auditor_logs_are_denied(self) -> None:
+        # Why the fixture README names admin for the branch Logs cases: errors.json denies auditor's
+        # configuration read, so the log sources, and with them every file, are denied.
+        auditor = self.login("auditor")
+        for name in ("interactive-commands", "traffic-log"):
+            with self.subTest(name=name):
+                self.advance(2)
+                status, _, data = self.get(f"/api/logs?source=file:{name}", auditor)
+                self.assertEqual(status, 200)
+                self.assertEqual((data["log"]["status"], data["log"]["lines"]), ("denied", []))
+
+
+class OwnReadHttpTests(MovingClockHttpBase):
+    """UI-004-40 through the real /api/logs: the own-read lines are those of the signed-in user."""
+
+    def test_own_read_lines_follow_the_signed_in_user(self) -> None:
+        for user, other in (("admin", "sessions-denied"), ("sessions-denied", "admin")):
+            with self.subTest(user=user):
+                self.advance(2)
+                _, _, data = self.get("/api/logs?source=file:interactive-commands&lines=2000", self.login(user))
+                self.assertEqual(data["log"]["status"], "ok")
+                users = {m.group(1) for m in map(NETCONF_LINE.match, data["log"]["lines"]) if m}
+                self.assertEqual(users, {user, "nms-poller"})
+                self.assertNotIn(other, users)
 
 
 if __name__ == "__main__":
