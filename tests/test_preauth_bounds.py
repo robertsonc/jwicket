@@ -3,6 +3,7 @@
 * The diagnostic log: request data in a line is clipped, so one request writes a line of a few
   hundred bytes, not one of up to 64 KB (a 16 KiB request line of control bytes, each escaped to
   four characters).
+* The audit trail cannot share the diagnostic log's file, which any client can rotate.
 """
 
 from __future__ import annotations
@@ -10,8 +11,10 @@ from __future__ import annotations
 import io
 import logging
 import socket
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 from typing import List
 
 from helpers import BRANCH, LiveServer, make_app, parse_raw_response, wait_until
@@ -19,6 +22,13 @@ from helpers import BRANCH, LiveServer, make_app, parse_raw_response, wait_until
 from jwicket import resources
 from jwicket.devserver import FixtureBackend
 from jwicket.logs import MAX_LOGGED_REQUEST, clip_request_text, escape_controls, escape_handlers
+from jwicket.settings import (
+    ConfigError,
+    LogSettings,
+    _check_separate_log_files,
+    check_log_paths,
+    parse_settings,
+)
 from jwicket.web.http import Request, Response
 from jwicket.web.server import JWicketServer, Router
 
@@ -182,6 +192,77 @@ class ErrorLogBoundTests(unittest.TestCase):
         message = self.error_message("route GET ")
         self.assertIn("/guarded/" + "c" * 247 + "[+14753 bytes]", message)
         self.assertLessEqual(len(message), 120 + MAX_LOGGED_REQUEST + MAX_MARKER)
+
+
+INI_SERVER = "[server]\n[auth]\n"
+LOG_DIR = "/var/db/jwicket"
+
+
+def log_ini(**keys: str) -> str:
+    return INI_SERVER + "[log]\n" + "".join(f"{k} = {v}\n" for k, v in keys.items())
+
+
+class SeparateLogFilesTests(unittest.TestCase):
+    def test_file_without_audit_file_refuses_the_start(self) -> None:
+        with self.assertRaises(ConfigError) as ctx:
+            parse_settings(log_ini(file=f"{LOG_DIR}/jwicket.log"))
+        message = str(ctx.exception)
+        self.assertIn("[log] file", message)
+        self.assertIn("[log] audit_file", message)
+        self.assertIn("any client", message)
+        self.assertIn("rotate", message)
+
+    def test_separate_files_load(self) -> None:
+        # The installer's and the lab procedure's settings (tools/jwicket_install/plan.py, docs/deploy-lab.md).
+        got = parse_settings(log_ini(file=f"{LOG_DIR}/jwicket.log", audit_file=f"{LOG_DIR}/audit.jsonl"))
+        self.assertEqual(got.log.file, Path(f"{LOG_DIR}/jwicket.log"))
+        self.assertEqual(got.log.audit_file, Path(f"{LOG_DIR}/audit.jsonl"))
+        for keys in ({}, {"audit_file": f"{LOG_DIR}/audit.jsonl"},
+                     {"file": f"{LOG_DIR}/jwicket.log", "audit_file": f"{LOG_DIR}/jwicket.log1"},
+                     {"file": f"{LOG_DIR}/jwicket.log", "audit_file": f"{LOG_DIR}/jwicket.log.old"},
+                     {"file": f"{LOG_DIR}/jwicket.log", "audit_file": "/var/db/other/jwicket.log"}):
+            with self.subTest(keys=keys):
+                parse_settings(log_ini(**keys))
+
+    def test_one_file_or_a_rotated_copy_refuses_the_start(self) -> None:
+        for diagnostic, audit in (
+            ("jwicket.log", "jwicket.log"),
+            ("jwicket.log", "jwicket.log.1"),
+            ("jwicket.log.3", "jwicket.log"),
+            ("x.log", "x.log.20"),
+        ):
+            for spelt in (f"{LOG_DIR}/{audit}", f"{LOG_DIR}//./{audit}"):
+                with self.subTest(file=diagnostic, audit_file=spelt), self.assertRaises(ConfigError) as ctx:
+                    parse_settings(log_ini(file=f"{LOG_DIR}/{diagnostic}", audit_file=spelt))
+                message = str(ctx.exception)
+                self.assertIn("[log] file", message)
+                self.assertIn("[log] audit_file", message)
+                self.assertIn("any client", message)
+
+    def test_startup_check_compares_the_files_on_disk(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            directory.chmod(0o700)
+            check_log_paths(LogSettings(file=directory / "a.log", audit_file=directory / "audit.jsonl"))
+            for audit in ("a.log", "a.log.2"):
+                with self.subTest(audit=audit), self.assertRaises(ConfigError):
+                    check_log_paths(LogSettings(file=directory / "a.log", audit_file=directory / audit))
+            self.assertFalse((directory / "a.log").exists())  # still a check only: nothing created
+
+    def test_a_directory_reached_through_a_link_is_the_same_directory(self) -> None:
+        # check_log_paths follows only a link owned by root; the comparison itself resolves any link.
+        with tempfile.TemporaryDirectory() as tmp:
+            real = Path(tmp) / "real"
+            real.mkdir(mode=0o700)
+            alias = Path(tmp) / "alias"
+            alias.symlink_to(real)
+            _check_separate_log_files(real / "a.log", alias / "b.log")
+            for name in ("a.log", "a.log.1"):
+                with self.subTest(name=name), self.assertRaises(ConfigError):
+                    _check_separate_log_files(real / "a.log", alias / name)
+            (real / "a.log").touch(mode=0o600)
+            (real / "b.log").touch(mode=0o600)
+            _check_separate_log_files(real / "a.log", alias / "b.log")
 
 
 if __name__ == "__main__":

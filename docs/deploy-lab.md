@@ -308,10 +308,12 @@ lab_token_file =
 # DEBUG, INFO, WARNING or ERROR. Default INFO.
 level = INFO
 # Diagnostic log file, absolute path. Default: unset (stderr only). Lab: a file, because where a
-# daemonized app's stderr goes is not known.
+# daemonized app's stderr goes is not known. Needs audit_file: any client can make the daemon
+# write to this file, and so rotate it.
 file = /var/db/jwicket/jwicket.log
 # Audit trail, one JSON object per line: who did what, from where, when. Default: unset (written
-# to the diagnostic log, which by default is stderr only). Lab: its own file, which is
+# to the diagnostic log, which by default is stderr only). Required when file is set: a different
+# file, and not one of file's rotated copies (jwicket.log.1 and so on). Lab: its own file, which is
 # qualification evidence. A failed sign-in is recorded with a keyed hash of the user name
 # (user_hash), never the name; refusals of clients without a session are counted per minute.
 audit_file = /var/db/jwicket/audit.jsonl
