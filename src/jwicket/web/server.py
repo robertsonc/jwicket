@@ -63,6 +63,8 @@ CONNECTION_QUEUE_S = 1.5
 # at once fit (4 x 8 = 32 places at the default cap, at most 24 for one peer).
 QUEUE_PLACES_PER_SLOT = 4
 HEAD_TIMEOUT_S = 3.0
+# The 421 body for a Host header outside allowed_hosts (a name or address the installer did not set).
+HOST_REFUSED = "Open J-Wicket at the address the installer printed (unexpected Host header)."
 
 
 class HeadTooLarge(http.client.HTTPException):
@@ -487,7 +489,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _handle(self, method: str) -> None:
         if not self._host_ok():
-            self._respond(Response.error(421, "unexpected Host header"))
+            # A browser shows this body as the page. It never names the allowed hosts.
+            self._respond(Response.error(421, HOST_REFUSED))
             return
         target, _, raw_query = self.path.partition("?")
         if not target.startswith("/") or "\x00" in target:
