@@ -4,6 +4,7 @@
   hundred bytes, not one of up to 64 KB (a 16 KiB request line of control bytes, each escaped to
   four characters).
 * The audit trail cannot share the diagnostic log's file, which any client can rotate.
+* A JSON body nested too deeply for the parser is a 400, not a 500 with a traceback at ERROR.
 """
 
 from __future__ import annotations
@@ -52,6 +53,11 @@ def raw_get(port: int, path: str) -> int:
                 break
             chunks.append(chunk)
     return parse_raw_response(b"".join(chunks)).status
+
+
+def json_request(body: bytes) -> Request:
+    return Request(method="POST", path="/api/login", query={}, headers={"Content-Type": "application/json"},
+                   client="192.0.2.1", tls=False, body=body)
 
 
 class _Records(logging.Handler):
@@ -263,6 +269,35 @@ class SeparateLogFilesTests(unittest.TestCase):
             (real / "a.log").touch(mode=0o600)
             (real / "b.log").touch(mode=0o600)
             _check_separate_log_files(real / "a.log", alias / "b.log")
+
+
+class NestedJsonTests(unittest.TestCase):
+    def test_deep_nesting_is_a_value_error(self) -> None:
+        for body in (b"[" * 8000, b'{"a":' * 1600, b"[" * 8000 + b"]" * 8000):
+            with self.subTest(body=body[:8]), self.assertRaises(ValueError) as ctx:
+                json_request(body).json()
+            self.assertNotIsInstance(ctx.exception, RecursionError)
+
+    def test_ordinary_bodies_still_parse(self) -> None:
+        self.assertEqual(json_request(b'{"username": "admin", "password": "x"}').json(),
+                         {"username": "admin", "password": "x"})
+        with self.assertRaises(ValueError):
+            json_request(b"[[[]]]").json()  # not an object
+
+    def test_login_with_a_deeply_nested_body_is_400_and_logs_no_error(self) -> None:
+        resources.reset_cache()
+        log = CapturedLog(self, "jwicket")
+        app = make_app(FixtureBackend(BRANCH))
+        srv = LiveServer(app)
+        self.addCleanup(srv.stop)
+        reply = srv.post_json("/api/login", b"[" * 8000)
+        self.assertEqual(reply.status, 400, reply.body)
+        self.assertEqual(reply.json(), {"error": "expected a JSON object"})
+        self.assertNotIn("set-cookie", reply.headers)
+        self.assertTrue(wait_until(lambda: any('"POST /api/login' in line for line in log.lines())))
+        errors = [r.getMessage() for r in log.records.records if r.levelno >= logging.ERROR]
+        self.assertEqual(errors, [])
+        self.assertEqual(app.sessions.count(), 0)
 
 
 if __name__ == "__main__":

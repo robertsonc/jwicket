@@ -68,7 +68,13 @@ class Request:
         ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         if ctype != "application/json":
             raise ValueError("Content-Type must be application/json")
-        data = json.loads(self.body.decode("utf-8"))
+        try:
+            data = json.loads(self.body.decode("utf-8"))
+        except RecursionError as exc:
+            # Nesting deeper than the interpreter's recursion limit (8,000 '[' fit in the default
+            # 8 KiB body cap). Malformed input like any other: a 400, not a 500 with a traceback
+            # logged at ERROR before anyone has signed in.
+            raise ValueError("JSON body is nested too deeply") from exc
         if not isinstance(data, dict):
             raise ValueError("JSON body must be an object")  # noqa: TRY004 - callers map ValueError to 400
         return data
