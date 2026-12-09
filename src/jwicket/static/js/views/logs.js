@@ -227,17 +227,22 @@ function hasMs(p) {
 const SAFE_VALUE = /^[A-Za-z0-9._\-/*@:]+$/;
 const SAFE_FREE = /^[A-Za-z0-9._\-/*@]+$/;
 
-/** Query text for a value: bare when the grammar reads it back unchanged, quoted otherwise. */
-export function quoteValue(v, keyed) {
+/**
+ * Query text for a value: bare when the grammar reads it back unchanged, quoted otherwise. A bare word
+ * holding "*" is a wildcard, so a value with a literal "*" is quoted and matches only itself. `wild`
+ * keeps such a word bare: for values whose "*"s J-Wicket put there as wildcards (tokenTerm, for hidden
+ * characters).
+ */
+export function quoteValue(v, keyed, wild = false) {
   const s = String(v);
   const ok = keyed ? SAFE_VALUE : SAFE_FREE;
-  if (s && ok.test(s) && !/^[-!]/.test(s) && !/^(and|or|not)$/i.test(s)) return s;
+  if (s && ok.test(s) && (wild || !s.includes('*')) && !/^[-!]/.test(s) && !/^(and|or|not)$/i.test(s)) return s;
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
 /** "key:value" (or the bare value without a key), the value as quoteValue writes it. */
-export function termText(key, value) {
-  return key ? `${key}:${quoteValue(value, true)}` : quoteValue(value, false);
+export function termText(key, value, wild = false) {
+  return key ? `${key}:${quoteValue(value, true, wild)}` : quoteValue(value, false, wild);
 }
 
 function escapeRe(s) {
@@ -2407,11 +2412,13 @@ class LogsView {
     if (tk.t === 'port' && !tk.q) value = value.replace(/^[/:]/, '');
     if (tk.t === 'str') value = value.replace(/^['"]|['"]$/g, '');
     // Invisible and direction-changing characters never go into the query: they match as a wildcard.
-    if (this.lp.CONTROL_RE && this.lp.CONTROL_RE.test(value)) value = value.split('').map((c) => (this.lp.CONTROL_RE.test(c) ? '*' : c)).join('').replace(/\*+/g, '*');
+    // Otherwise a "*" is the device's own and is matched literally (quoteValue).
+    const wild = Boolean(this.lp.CONTROL_RE && this.lp.CONTROL_RE.test(value));
+    if (wild) value = value.split('').map((c) => (this.lp.CONTROL_RE.test(c) ? '*' : c)).join('').replace(/\*+/g, '*');
     if (!value || value === '*') return null;
-    if (tk.k) return termText(tk.k, value);
-    if (tk.t === 'pid') return termText(null, value.replace(/^\[|\]$/g, ''));
-    return termText(null, value);
+    if (tk.k) return termText(tk.k, value, wild);
+    if (tk.t === 'pid') return termText(null, value.replace(/^\[|\]$/g, ''), wild);
+    return termText(null, value, wild);
   }
 
   rowsForSuggest() {

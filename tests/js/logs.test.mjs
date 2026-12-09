@@ -176,6 +176,38 @@ test('termText leaves a value bare only when the grammar reads it back unchanged
   assert.equal(q.parse(L.termText(null, '-x'), { view: 'logs' }).ast.type, 'term');
 });
 
+test('a literal "*" in a clicked value is quoted, so the filter matches that value only (UI-004-35)', () => {
+  // A bare word holding "*" is a wildcard in the query language; the device's own "*" is not one.
+  assert.equal(L.termText('policy', 'a*b'), 'policy:"a*b"');
+  assert.equal(L.termText(null, 'a*b'), '"a*b"');
+  assert.equal(L.termText('src', '10.0.0.*'), 'src:"10.0.0.*"');
+  assert.equal(L.quoteValue('*', true), '"*"');
+  for (const key of [null, 'policy']) {
+    for (const v of ['a*b', '*', '**', '*x', 'x*', '10.0.0.*']) {
+      const { text, value } = readBack(key, v);
+      assert.equal(value.kind, 'quoted', text);
+      assert.equal(value.text, v, text);
+    }
+  }
+  // The "*"s Logs puts in for hidden characters (tokenTerm, with `wild`) stay wildcards.
+  assert.equal(L.termText('policy', 'web*proxy', true), 'policy:web*proxy');
+  assert.equal(L.termText(null, 'web*proxy', true), 'web*proxy');
+  assert.equal(L.termText(null, 'a b*', true), '"a b*"', 'a value the grammar cannot hold bare is still quoted');
+
+  const rows = [
+    '<14>1 2026-11-24T07:40:00.000Z fw RT_FLOW - RT_FLOW_SESSION_CLOSE [junos@2636.1.1.1.2.129 reason="TCP FIN" policy-name="a*b" session-id="1"]',
+    '<14>1 2026-11-24T07:40:01.000Z fw RT_FLOW - RT_FLOW_SESSION_CLOSE [junos@2636.1.1.1.2.129 reason="TCP FIN" policy-name="axxb" session-id="2"]',
+  ].map((line) => lp.parse(line));
+  const hits = (text) => {
+    const f = q.compile(q.parse(text, { view: 'logs' }).ast, q.FIELDS.logs, {});
+    return rows.map((r, i) => (f(r) ? i : -1)).filter((i) => i >= 0);
+  };
+  assert.deepEqual(hits(L.termText('policy', 'a*b')), [0], 'policy:"a*b" is literal');
+  assert.deepEqual(hits(L.termText(null, 'a*b')), [0], '"a*b" is literal');
+  assert.deepEqual(hits(L.termText('policy', 'a*b', true)), [0, 1], 'policy:a*b is a wildcard');
+  assert.deepEqual(hits(L.termText(null, 'a*b', true)), [0, 1], 'a*b is a wildcard');
+});
+
 // ---- line fields --------------------------------------------------------------------------------------
 
 test('hostOnly drops the prefix length and the placeholders', () => {
