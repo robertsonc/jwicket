@@ -808,9 +808,9 @@ M4U. The executor cannot add it, so decision 2 is kept this way:
 3. **Recognised before the gate, read-only:** `get-commit-information` shows the newest entry with
    `commit-confirmed` set, by `<u>`, comment `jwicket-bootstrap <method> <nonce>` (M1 takes
    `--bootstrap-nonce`; on-box the method and the running user suffice), no `pending-commit` or
-   `prepared-commit`, and that entry's committed delta (`show system rollback 1 compare 0`, `+`
-   being what entry 0 added, 12) holds exactly the bootstrap's lines. Anything else pending is
-   R-PENDING.
+   `prepared-commit`, and that entry's committed delta (`get-rollback-information` with `rollback=0`, `compare=1`;
+   `+` is what entry 0 added, see section 12) holds exactly the bootstrap's lines and agrees with the
+   committed configuration (the direction guard, 7.9). Anything else pending is R-PENDING.
 4. **Health check, then confirm, after the gate:** the NETCONF connection (M1) or the running op
    script (M4, M4U) is the proof (K2). After the gate the executor locks, re-reads the history (K1, INV-03) and confirms with an empty
    candidate, comment `jwicket-bootstrap <method> [<nonce>] confirmed`; then the stages start.
@@ -884,9 +884,31 @@ characters, with no quote or backslash, because 24.2R1 and later can require one
 
 - **Ownership** (INV-11), in order: (1) Junos's history: the installer's commits, by comment
   (`jwicket ... lab-install`, `jwicket-bootstrap ...`) and user, and what each added, from its
-  committed delta (`show system rollback <n+1> compare <n>`, 12); (2) the workstation receipt, keyed
+  committed delta (NETCONF `rollback=n`, `compare=n+1`, see section 12); (2) the workstation receipt, keyed
   by host-key fingerprint, host name and serial (another fingerprint is refused); (3) the device receipt, advisory. History is finite
   (**inferred**), so old installs may have rotated out of (1).
+- **Direction guard** on (1): which way round `get-rollback-information` answers is **verified** on
+  vSRX 24.4R2.21 only (section 12), and a delta read the other way round is the inverse of its
+  commit. So (1) counts only when the installer's newest commit in it whose delta changes a
+  statement the installer writes (anything at or under S1 to S14 or a J-Wicket stanza, and
+  `apply-groups jwicket`, either layout) agrees with the committed configuration the preflight read
+  (the raw select-only view, which walks each of those subtrees whole): every pair it adds is
+  configured exactly and no pair it removes is. A value on both sides (a leaf-list printed whole) is
+  unchanged. A presence statement counts by its own pair, so `ssh;` is not configured when
+  `ssh { port 830; }` is, and a value the read keeps only as a hash cannot be compared, so it
+  disagrees. Every newer entry must be one of the installer's own commits whose delta was read and
+  parses. Only deltas of the installer account's entries with an installer comment are read (INV-08:
+  another account's delta is unfiltered device text and may hold secrets), so a newer commit by
+  anyone else, Junos's own rollback of an unconfirmed stage included, means the check cannot be made.
+  Nothing changed those statements after the installer's commit, so a disagreement is taken to mean
+  the direction (**inferred**). When it disagrees, or cannot be checked (a newer commit that is not
+  the installer's, a delta not read or that does not parse, or no installer commit changes such a
+  statement), (1) is still available but credits nothing (`OwnershipEvidence.mismatch`): S1, S8
+  and S9 stay with "sources disagree", even when (2) and (3) agree, because their fallback is for a
+  history that is absent, not one that contradicts the device; the pending commit is not the own
+  bootstrap (7.7, R-PENDING); an installed jwicket stanza is the installer's only by (2), and
+  `groups jwicket` is R-FOREIGN unless `--adopt`; and the run prints one line saying why
+  (`HISTORY_MISMATCH`). The guard relaxes no refusal.
 - **jwicket statements** (S2 to S5, S10 to S14): each `jwicket*.py` stanza and the op stanza is
   deleted whole (`delete system extensions extension-service application file <name>`); unknown
   leaves are listed in the preview.
@@ -1100,7 +1122,7 @@ The default run sends only reads:
 | `get-chassis-inventory` | — | Serial (**inferred** source) |
 | `<get-configuration>`, raw and `inherit="inherit"` | Select-only: `system scripts` (`language`, `load-scripts-from-flash`, file names under `commit`, `op`, `snmp`, `op allow-url-for-python`); `event-options event-script file` names (event scripts; `system scripts` has no `event` container, junos-es-conf-event-options 23.2R1, **verified**); `system extensions extension-service application file` (names; `username`, `checksum`, `daemonize`, `respawn-on-normal-exit`); `system services netconf`; `outbound-ssh client` names only (never `secret`, typed `jt:unreadable`, [yang-conf], **verified**); `web-management` `https` `port` ([yang-conf], **verified**; no `http` container at 23.2R1; 24.4 Q-INST-01); `rest` `http`/`https` `port` ([rest-stmt], **verified**); `system fips` presence ([yang-conf], **verified** `container fips`); `system management-instance` presence (an empty leaf, [yang-conf], **verified**; it decides `routing_instance`, 7.5); `chassis high-availability` presence; `groups jwicket` paths; top-level `apply-groups` | Prior state, refusals, ports |
 | `get-commit-information` | — | Pending, prepared and scheduled commits, history (8.5) |
-| `show system rollback 1 compare 0` (base 1, the older; XML form [netconf-pdf], reply shape Q-INST-01) | Only when the newest entry may be the own bootstrap, or for ownership | 7.7, 7.9 |
+| `get-rollback-information`: `rollback=n`, `compare=n+1` (direction verified on vSRX 24.4R2.21 over NETCONF and on SRX4100 25.2R1-S1.4 through the CLI, [device record](../evidence/2026-12-09-srx4100-rollback-direction/README.md)) | Only when the newest entry may be the own bootstrap, and for ownership: the installer account's entries with an installer comment, never another account's commit (INV-08; the direction guard fails closed instead) | 7.7, 7.9 |
 | `file-list detail` | `/var/db/scripts/jet`, `/var/db/scripts/op`, `/var/db`, `/var/db/jwicket` (`plan.READ_DIRS`) | Owners and modes; `/var/db` and `/var/db/jwicket` decide R-STATEDIR (9.3); an absent path answers an error meaning "absent" (**inferred**; Q-INST-01) |
 | `file-list detail` | `/var/db/scripts/commit`, `/var/db/scripts/event`, `/var/db/scripts/snmp` (`plan.S1_SCRIPT_DIRS`) | Only for S1's rule (7.9): a listed `*.py` keeps `language python3`; an absent directory is fine; an unreadable one keeps S1 and blocks nothing else |
 | `get-sha256-checksum-information` | Each listed J-Wicket file, `jwicket.ini` and `tls.crt` (never `tls.key`) | Idempotency, R-MISMATCH; a kept TLS pair (7.5) |
@@ -1273,14 +1295,18 @@ attacker's hash. So `--apply` (and `fetch`) needs **one** source independent of 
 | ID | Source | Check | Status |
 | --- | --- | --- | --- |
 | P-A | The immutable release's attestation | `gh release verify-asset <tag> <file> --repo <owner>/<repo>` (argument list, 60 s). Immutable releases lock tag and assets and generate a release attestation ([gh-immutable], **verified**: "creating an immutable release automatically generates a release attestation"); `gh release verify` checks "that the specified release ... has a valid attestation" ([gh-release-verify], **verified**) | Needs `gh`; private repositories **unknown** |
-| P-B | The build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit>`, where `<commit>` is the bundle header's source ref, so the attested source commit must be that commit ([gh-att-verify], **verified** flags, gh 2.89.0; that `--source-digest` is the commit SHA **inferred**); then that attested commit an ancestor of `main` (`git merge-base --is-ancestor <commit> origin/main`; without a checkout the compare API, **inferred**). The header's commit alone is never trusted: the workflow run that built the bundle wrote it, and `--signer-workflow` checks the workflow's path, not its content at the tag | Public repository or GitHub Enterprise Cloud ([gh-attest-docs], **verified**) |
+| P-B | The build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit> --deny-self-hosted-runners`, where `<commit>` is the bundle header's source ref, so the attested source commit must be that commit ([gh-att-verify], **verified** flags, gh 2.89.0; that `--source-digest` is the commit SHA **inferred**), and an attestation made on a self-hosted runner fails (the flag **verified** in gh 2.97.0's manual page, "Fail verification for attestations generated on self-hosted runners"; that 2.93.0 has it **inferred**; every `release.yml` job runs on `ubuntu-24.04` or `ubuntu-22.04`, GitHub-hosted); then that attested commit an ancestor of `main` (`git merge-base --is-ancestor <commit> origin/main`; without a checkout the compare API, **inferred**). The header's commit alone is never trusted: the workflow run that built the bundle wrote it, and `--signer-workflow` checks the workflow's path, not its content at the tag | Public repository or GitHub Enterprise Cloud ([gh-attest-docs], **verified**) |
 | P-C | The release record on `main` | `docs/releases/<tag>.sha256sums`, merged by reviewed pull request after publication (11.5), read with `git show origin/main:docs/releases/<tag>.sha256sums` or from `https://raw.githubusercontent.com/<owner>/<repo>/main/docs/releases/<tag>.sha256sums`; owner-signed in a private repository (11.5; `release_record.py` checks the signature, the installer does not) | Once merged |
 | P-D | A local reproduction | `tools/bundle.py --source-ref <commit> --check` (and `python -m jwicket_install.build_op`, `tools/build_wheel.py`) at the tagged commit give the same SHA-256 | Needs a checkout |
 | P-E | An operator-supplied hash | `--expect-sha256 <hex>` with `--expect-source <text>`, recorded as operator-supplied | Weakest; own records, the developer path (6.2) |
 
 With none, `--apply`, `--device-diff` and `fetch` exit 7 before any device contact (a dry run shows
 R-PROVENANCE, exit 1), unless `--trust-release-page-only` stamps the receipt "not qualification
-evidence". Also:
+evidence". P-A and P-B need `gh` 2.93.0 or later (`GH_MIN_VERSION`; the install guide's floor, after
+GitHub's token-handling advisory GHSA-8xvp-7hj6-mcj9): the installer reads `gh --version` once (an
+argument list, an absolute path, 60 s), and an older `gh`, or a version it cannot read, records P-A
+and P-B as failed ("gh older than 2.93.0") before either runs; P-C and P-D are tried as before.
+`release_record.py record` and `fetch` refuse such a `gh` (exit 1) before any download. Also:
 
 1. Downloads use per-tag URLs only (`/releases/download/<tag>/...`; never `/releases/latest`, which
    cannot point at a pre-release, [gh-latest], **verified**), the default verified TLS context and a
@@ -1663,6 +1689,40 @@ check provenance (8.9), and that `SHA256SUMS` on the same page is not enough; th
 (7.7), which `release_record.py notes` requires to equal `plan.py`'s rendering, the op script's hash
 marked "compare with `docs/releases/<tag>.sha256sums` on `main`".
 
+What changed comes from [`CHANGELOG.md`](../../CHANGELOG.md), not from the template: one `## <tag>`
+section per release, each with a `### Changed` and a `### Known limitations` part. `notes` fills
+`@@CHANGES@@` with the tag's section, unchanged, under "What changed since `@@PREVIOUS_TAG@@`", the
+newest release record in `docs/releases/` older than the tag. It exits 1 when the section is
+missing, when either part is empty, when the section has a relative link or `@@`, when the release
+before the tag in `CHANGELOG.md` is not that record (the previous release is not yet recorded on
+`main`, or a section is missing), and when any "What changed since" in the notes names another
+release (text left by hand in the template). It also exits 1 when a paragraph or list item of the
+section or the template runs on to a second line: the copy is unchanged, and the release page is
+taken to show every line break, as GitHub shows one in a comment (**inferred**). The template also
+carries a standing `## Known limitations` block: G1 not passed and Q-SEC-01 not run; results
+owner-verified, never certified; R-17; `language python3`; the self-signed certificate checked by
+fingerprint; `MAX_UNFILTERED` at 500 (D25); the HA refusals and `HA unknown` for restricted
+operators; the shared per-source sign-in budget (architecture gap 3); and that only M1 and M3 have
+run on a device. A test ties its session cap, its sign-in budget and the device status to the code.
+
+The block ends with one line for an Alpha Exit record (`ALPHA_EXIT_SLOT`). The notes are built from
+the tagged commit, before any Alpha Exit record can exist, so the line says there is none. After
+publication, once an Alpha Exit record for the tag is on `main` by a reviewed pull request, the owner
+fetches `main`, saves the published notes and runs `alpha-exit`:
+
+```
+gh release view <tag> --repo <owner>/<repo> --json body --jq .body > notes.md
+python3 tools/release_record.py alpha-exit --tag <tag> --repo <owner>/<repo> --notes notes.md --record docs/<path>.md --record-commit <commit on main> --out notes-alpha.md
+```
+
+It checks, with local `git` only, that the commit is on `origin/main` and holds the record, that the
+record names the tag and has a `## Known limitations` section with text, each paragraph and list
+item on one line, and that the notes are the tag's and hold the line once. Then it writes the notes
+with the line replaced by the record's link (pinned to that commit) and its known limitations, and
+prints the `gh release edit <tag> --repo <owner>/<repo> --notes-file notes-alpha.md` command. It
+never runs `gh`: the owner reads the file and runs that command. That an immutable release keeps its
+notes editable is **inferred**; the owner confirms it under D14 before relying on this step.
+
 ### 11.7 Operator side
 
 `jwicket-install fetch --release <tag>` (or `install --release <tag>`), or by hand `gh release
@@ -1684,7 +1744,7 @@ fixture.
 | Configuration | `<get-configuration>`, fixed select-only filters, `inherit="inherit"` and raw, `database="candidate"` and `"committed"` | **Verified** ([xml-groups]); `database` used by J-Wicket |
 | Diff | `<get-configuration compare="rollback" rollback="0" format="text"/>`; `rollback="1"` for C10 | `rollback="0"` **verified** ([xml-compare]); `rollback="1"` on an unchanged candidate **inferred** |
 | Commit state | `get-commit-information` | **Verified**, SRX YANG 23.2R1 ([yang-system-rpc]); values Q-INST-01 |
-| An entry's delta | `show system rollback <n+1> compare <n>`: `<get-rollback-information>` with `<rollback>` the older index (the base) and `<compare>` the newer, so `+` is what entry `<n>` added | **Verified** ([show-rollback]; [netconf-pdf] "Compare Two Previous (Rollback) Configurations Using NETCONF": "The plus sign indicates that adding the statement to the base configuration results in the second configuration"); reply shape Q-INST-01 |
+| An entry's delta | `<get-rollback-information>` with `<rollback>` set to `n` (newer) and `<compare>` to `n+1` (older); `+` is what entry `n` added | **Verified on vSRX 24.4R2.21** against known diagnostics commits; the reverse sends the inverse delta. **Verified on SRX4100 25.2R1-S1.4** through the CLI, which sends the same RPC with the same arguments (`| display xml rpc`), against the dev5 diagnostics commit that added `language python3` ([device record](../evidence/2026-12-09-srx4100-rollback-direction/README.md), 2026-12-09, owner-verified); its NETCONF reply there is not recorded. Other releases are unverified (Q-INST-01); the direction guard (7.9) fails closed on a reply read the other way round |
 | Lock, load, unlock, discard | `<lock-configuration/>` and `<unlock-configuration/>` (the Junos XML operations PyEZ's `Config.lock` and `Config.unlock` send, **verified** PyEZ 2.8.3 source), `<load-configuration action="set" format="text">`, rollback 0 | **Verified** ([load-guide], [nc-sessions]; [netconf-pdf]: "A client application obtains the lock by emitting the <lock-configuration/> tag element", the equivalent of `configure exclusive`) |
 | Commit | `<commit-configuration>` with `<confirmed/>`, `<confirm-timeout>` and `<log>`, or `<log>` alone | **Verified** ([xml-confirm]); never `<check/>` |
 | Files | `file-list`, `file-show`, `file-change-permission` (files only), `file-delete`, `get-sha256-checksum-information` | SRX YANG 23.2R1 ([yang-file], **verified**); 24.4 **inferred**; behaviour Q-INST-01 |
@@ -1877,13 +1937,13 @@ that disagrees with the history; a half-finished install; commit comments with `
 | AC-006-02 | `render_cli_units`, `render_set_file`, `plan_to_json` and the op payload give identical set lines for every fixture; the group layout expands to the direct one; M6's primary path has the effect of deploy-lab's spike-verified steps | `test_install_render.py`: `NoDriftTests` |
 | AC-006-03 | Install then uninstall on a configuration model gives the original back, every fixture | `test_install_plan.py`: `InverseTests` |
 | AC-006-04 | `check_invariants` rejects writing in place, renaming over or deleting a configured path outside the copy-before-checksum-commit step; upgrades restore by copy, never delete | `test_install_plan.py`: `ConfiguredPathTests` |
-| AC-006-05 | Shared statements go only when the history and the workstation receipt agree (or, without history, both receipts) and are unchanged; an inflated device receipt removes nothing; S1 stays while other Python is configured or listed; S8 stays without `--remove-shared` and is refused with outbound-SSH clients; present-before statements never appear | `test_install_plan.py`: `OwnershipTests` |
+| AC-006-05 | Shared statements go only when the history and the workstation receipt agree (or, without history, both receipts) and are unchanged; an inflated device receipt removes nothing; S1 stays while other Python is configured or listed; S8 stays without `--remove-shared` and is refused with outbound-SSH clients; present-before statements never appear; a history that fails the direction guard credits nothing, so S1, S8 and S9 stay whatever the receipts say | `test_install_plan.py`: `OwnershipTests`; `test_install_direction_guard.py` |
 | AC-006-06 | Hostile inputs (user names with spaces, quotes, `;`, newlines, `root`; URLs with user info; non-hex hashes; bad ports; a foreign `cert_file`) refused before rendering; device text with braces, quotes or `{{ ... }}` never reaches a rendered line or the plan JSON, whose strings match a strict set without `{` or `}`; each refusal of 8.11 fires on its fixture with its code and override; an unreadable commit state refuses | `test_install_plan.py`: `ValidationTests`, `RefusalTests`; `test_install_render.py`: `JsonTokenTests` |
 | AC-006-07 | `lab_gate_matches` is exact after stripping, never matching empty or `None`; no name printed before the prompt; the executors take it only from device facts; nothing bypasses it; no terminal is exit 3; R-NOHOST without a host name | `test_install_plan.py`: `GateTests`; `test_install_workstation.py`: `GateTests` |
 | AC-006-08 | `render_settings` passes `parse_settings`: it binds the listen address with `tls_cert`, `tls_key`, `allowed_hosts = <address>:<port>` and `routing_instance = mgmt_junos` exactly when `management-instance` is set; no JET `routing-instance`; `lab-token`, `tunnel` (D27) and a bad address refused; the certificate is RSA-2048 with the address as subjectAltName, its key never on disk or in a log; no unit opens an SSH channel | `test_install_plan.py`: `SettingsTests`; `test_install_render.py`: `OpenUnitTests` |
 | AC-006-09 | Paste units: nothing commits after `commit confirmed`; a confirm alone with `exit`; configuration units open with `configure exclusive` and `run show system commit \| no-more`; no `commit check`, `load ... terminal` or `^D`; `show` carries `\| no-more` | `test_install_render.py`: `PasteUnitTests` |
 | AC-006-10 | Each warning and `DEVICE_STATUS` is one constant, verbatim in every rendering, executor output, bootstrap unit and the release-notes template | `test_install_render.py`: `WarningTests`; `test_release_check.py`: `ReleaseNotesTests` |
-| AC-006-11 | Bootstrap units never confirm; `own_bootstrap_pending` matches only the exact comment, nonce, user and delta, every near miss R-PENDING; the executor confirms only after the gate, never after a refusal | `test_install_plan.py`: `BootstrapTests`; `test_install_workstation.py`: `BootstrapTests` |
+| AC-006-11 | Bootstrap units never confirm; `own_bootstrap_pending` matches only the exact comment, nonce, user and delta, every near miss R-PENDING; the executor confirms only after the gate, never after a refusal; a delta read the other way round is R-PENDING | `test_install_plan.py`: `BootstrapTests`; `test_install_workstation.py`: `BootstrapTests`; `test_install_direction_guard.py` |
 | AC-006-12 | `STATE_DIR` and `SETTINGS_PATH` match `DEFAULT_CONFIG_PATH`; `DIAGNOSTIC_FILES` the bundle's `ALIASES` keys; `FEATURES` the header's | `test_install_plan.py`: `ConstantsTests`; `test_bundle.py`: `BundleFeatureTests` |
 | AC-006-13 | A dry run sends only 8.3's reads: no lock, load, commit, check, SCP or file write; `--device-diff` only after the gate, never checking or committing | `test_install_workstation.py`: `DryRunTests` |
 | AC-006-14 | Order: gate, bootstrap confirm, files verified, load; a candidate unlike the plan or a header outside the stage's hierarchies is discarded uncommitted (exit 6); Junos's diff printed and journaled | `test_install_workstation.py`: `ApplyOrderTests` |
@@ -1894,7 +1954,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | AC-006-19 | Upgrade: new bytes to the staging name; diagnostic copies replaced only right before their checksum commit; `jwicket-prev.py` kept; after the runtime commit one restart, and none when the commit restarted the daemon; a refused restart keeps the old build; a failed check restores by copy before the deadline, and after the rollback restarts the previous build and deletes the two copies; a refused overwrite stops before the commit, nothing deleted; after a drop the committed checksum is read before any restore | `test_install_workstation.py` and `test_install_op.py`: `UpgradeTests` |
 | AC-006-20 | A re-run on the installed state plans no stage or write, only the read checks | `test_install_workstation.py`: `IdempotencyTests` |
 | AC-006-21 | Static: no `shell=True`, `eval`, `exec`, `os.system` in `tools/jwicket_install/`; no `FS.mkdir`, `FS.rmdir`, `FS.symlink`, `SW.safe_copy`, `request_shell_execute`, `kill_session`, `commit_check`, `make-directory`, `direct-tcpip`; no reachable `<check`, `<validate` or `commit check`; ruff `S` clean | `test_install_cli.py`: `StaticTests`; `ruff check tools` |
-| AC-006-22 | No password option; `getpass`; no password or token in logs, standard output, receipt, journal or plan JSON; `secret`, `$9$`, `encrypted-password` and URLs with user info never reach parsed state or outputs; no filter asks for `secret` | `test_install_cli.py`: `CredentialTests`; `test_install_state.py`: `SecretTests` |
+| AC-006-22 | No password option; `getpass`; no password or token in logs, standard output, receipt, journal or plan JSON; `secret`, `$9$`, `encrypted-password` and URLs with user info never reach parsed state or outputs; no filter asks for `secret`; no other account's commit delta is read (7.9) | `test_install_cli.py`: `CredentialTests`; `test_install_state.py`: `SecretTests`; `test_install_direction_guard.py` |
 | AC-006-23 | `hostkey_verify=True`; a reject policy; an unknown key stops the run unless `--accept-new-host-key` (fingerprint printed, private file written); two ports with different keys refuse before any write; SCP and NETCONF share host and port by default | `test_install_hostkeys.py` |
 | AC-006-24 | No provenance source: exit 7; P-A to P-E each accepted through fakes, `gh` and `git` by argument lists; `--trust-release-page-only` stamps the receipt; the local self-test only after provenance, scrubbed | `test_install_provenance.py` |
 | AC-006-25 | `fetch` refuses a SHA-256 or version mismatch, an oversize file, an `http` URL, a redirect to `http` or an unlisted host, a fourth redirect (local HTTP fixture, `127.0.0.1` port 0); reads retry with back-off, writes never; every network call has a timeout | `test_install_provenance.py`: `FetchTests` |
@@ -1902,7 +1962,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | AC-006-27 | State directory (revision 4): no path sends `make-directory` or `delete-directory`; an absent, wrong-owner, wrong-mode or linked `/var/db/jwicket` is R-STATEDIR in the dry run, with root's step, and `--apply` exits 1 before any write, never confirming a pending bootstrap; a trusted one is kept without a write | `test_install_plan.py`: `RefusalTests`, `StateDirectoryTests`; `test_install_workstation.py`: `StateDirTests`; `test_install_op.py`: `DirectoryTests` |
 | AC-006-28 | A stale result file fails C2; two new `listening` lines fail C4; a changed Process-id fails C7; a rotated log is read from its start; C8 accepts only the pinned certificate (another certificate, a wrong `version` or `build`, or a timeout fails it; a local HTTPS fixture on `127.0.0.1` port 0); with `tunnel` C8 is "not available" and no SSH channel opens; C9 never runs; a bundle without D2 and D3 takes the degraded path | `test_install_adversarial.py`: `HealthTests` |
 | AC-006-29 | Every `INSTALL_RPCS` argument is an input leaf of the YANG fixture; with `JWICKET_REQUIRE_PYEZ=1` and hash-pinned `junos-eznc==2.8.3`, fakes of `Device`, `Config`, `FS`, `paramiko.SSHClient` and `scp.SCPClient` come from `create_autospec`, so a wrong keyword fails; otherwise these tests skip | `test_install_autospec.py`; CI `install-autospec` |
-| AC-006-30 | Exit codes of 9.7; `--json` prints one document; `DEVICE_STATUS` opens every human-readable run | `test_install_cli.py`: `SurfaceTests` |
+| AC-006-30 | Exit codes of 9.7; `--json` prints one document; `DEVICE_STATUS` opens every human-readable run | `test_install_cli.py`: `SurfaceTests`; `test_install_cli_exits.py`: `MainExitTests`, `FetchTests` |
 | AC-006-31 | Every playbook passes `--syntax-check`; each asserts `jwicket_gate_typed` and `jwicket_device_hostname` undefined before its `pause`; the `--apply` input comes from the `pause`; the plan only by `from_json` of a registered result, never `-e @`, `include_vars` or `vars_files`; no `juniper.device` or `ansible.netcommon` module; `serial: 1`; no `ansible_password`, `ansible_ssh_pass`, `ANSIBLE_NET_PASSWORD` or `:latest`; without PyYAML the CI test fails, not skips (`JWICKET_REQUIRE_YAML=1`) | `test_ansible_contract.py`; CI `ansible` |
 | AC-006-32 | `build_op.py` is reproducible and embeds the bundle's SHA-256; the op script checks Python and the PyEZ import first; with fake `jcs` and device it dry-runs by default, recognises only its own bootstrap, refuses R-STATEDIR before its prompt, gates, runs the stages, reverts in `finally`, removes bootstrap statements only by history, reads a home-directory file with `O_NOFOLLOW` and `fstat` checks, never uses `/var/tmp`, writes `uninstall-cli.txt` 0600, falls back to the typed veriexec attestation | `test_install_op.py` |
 | AC-006-33 | **Withdrawn** (cut C3): ZTP is documented only | — |
@@ -2021,7 +2081,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 28 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): the path stays under `/var/db`; root's one-time step for `/var/db/jwicket` is printed and checked by the installers, never run by them (R-STATEDIR, 9.3). A super-user account cannot create the directory (verified on SRX4100). [ADR 0015](../adr/0015-verified-installer-profiles.md) (accepted 2026-11-26) supersedes this decision for its offered account-owned alternative only (7.12); the default is unchanged | Owner (decided) | — |
 | 29 | Confirm the lead engineer's cuts C1 to C3 (4.1)? Each narrows "as many install methods as are available" and can be built later without changing the safety contract | Owner | — |
 | 30 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): `--access tls` by default on the management address, port 9443, with `[server] routing_instance mgmt_junos` when `system management-instance` is set; a self-signed certificate generated on the workstation, its key uploaded 0600 and never kept, its fingerprint printed; `tunnel` kept with its warning. Q-TLS-01 and Q-SEC-01 still test the listener | Owner (decided) | — |
-| 31 | M4 and M4U (no workstation): their access mode, and how an on-box certificate is made (the standard library makes no RSA key; 6.5) | Owner, security reviewer | Q-INST-05, Q-TLS-01 |
+| 31 | M4 and M4U (no workstation): their access mode, and how an on-box certificate is made (the standard library makes no RSA key; 6.5). [Spec 008, 6.1](008-tls-and-certificates.md#61-certificate-sources-decision-1) proposes `--access tls` with the operator's pair made in the shell (Proposed, not accepted) | Owner, security reviewer | Q-INST-05, Q-TLS-01 |
 | 32 | **Decided** (owner, 2026-11-26, in the owner's words: "Accept"): [ADR 0015](../adr/0015-verified-installer-profiles.md) and section 7.12 (adaptive preflight), written on 2026-11-26 from the [vSRX lab record](../evidence/2026-11-26-vsrx-vlab/README.md), are accepted as a design; nothing is built. The security review is pending (D1, unnamed), so the acceptance counts toward no gate. For the offered account-owned state directory alternative only, ADR 0015 supersedes ADR 0011 decision 4 item 2 and ADR 0012 decision 4 (open question 28's default unchanged); the Operator NETCONF row narrows ADR 0002's loopback rule (ADR 0002 still Proposed) and changes the sign-in trust boundary; the Web listener row prefers open question 30's decided default, so open question 30 is not reopened. 7.12's cases are AC-006-45 to AC-006-50, all not met | Owner (decided); security reviewer (pending) | Q-INST-06, Q-AUTH-01, Q-NET-01, Q-TLS-01, Q-SEC-01 |
 
 
@@ -2038,6 +2098,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 2026-11-26 | Owner decision ("Accept", open question 32): ADR 0015 and section 7.12 accepted as a design, security review pending (D1); nothing built, so today's defaults and refusals still hold in the code. ADR 0015 supersedes ADR 0011 decision 4 item 2 and ADR 0012 decision 4 for the offered account-owned state directory only (open question 28's default unchanged; open question 30 not reopened). 7.12's acceptance cases numbered AC-006-45 to AC-006-50, all not met; 7.12's heading drops "(proposed)", with an anchor kept for the old link |
 | 2026-12-08 | Owner decision D27 ([governance](../governance.md#25-decisions-pending)): `--access tunnel` withdrawn, since SSH forwarding can be locked down and the SRX4100 refused it, and with it `--backend lab-token` for installs (it needs a loopback listener). `--access tls` is the only mode; both are refused with their reason (`ACCESS_TUNNEL_WITHDRAWN`, `LAB_BACKEND_WITHDRAWN`) before contact; a receipt of an earlier tunnel install is still read, and `status` and `open` say how to move it to TLS (`TUNNEL_WITHDRAWN`). `tunnel.py` became `reach.py`. Mentions of the tunnel elsewhere in this spec record the earlier design |
 | 2026-12-08 | Under D27, the install's NETCONF-removal stage removed: only `lab-token` installs planned it. `Options.remove_netconf_after` is gone; `--remove-netconf-after` is refused with its reason; `--keep-netconf` is accepted with a note that it has no effect. The uninstall's `--remove-shared` NETCONF stage, C12 and `REMOVE_NETCONF_WARNING` stay; an older receipt or commit history naming the stage still reads |
+| 2026-12-09 | Release notes (11.6): the change list and each release's known limitations come from `CHANGELOG.md`, checked against the previous release record and written one paragraph or list item to a line; a standing known-limitations block and an Alpha Exit line filled after publication by `release_record.py alpha-exit`. Provenance (8.9): P-A and P-B need `gh` 2.93.0 or later, read once with `gh --version` (an older one records both as failed; `release_record.py record` and `fetch` refuse it), and P-B adds `--deny-self-hosted-runners`. Trust only narrows |
 
 ## Sources
 
@@ -2081,7 +2142,6 @@ through `ansible-playbook --syntax-check`; `git ls-remote` and shallow fetches f
 [commit-cmd]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/commit.html
 [commit-guide]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli/topics/topic-map/junos-configuration-commit.html
 [show-system-commit]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-system-commit.html
-[show-rollback]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-system-rollback.html
 [rest-stmt]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/rest-edit-system-services.html
 [xml-confirm]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/junos-xml-protocol/topics/task/junos-xml-protocol-configuration-committing-with-confirmation.html
 [nc-confirm]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/netconf/topics/task/netconf-configuration-committing-with-confirmation.html

@@ -64,30 +64,33 @@ make release-record TAG=<tag> REPO=<owner>/<repo>
 That runs `tools/release_record.py record --tag <tag> --repo <owner>/<repo> --verify attestation`,
 which only reads from GitHub and writes one local file:
 
-1. **Download.** `gh release download <tag> --repo <owner>/<repo> --dir <temporary directory>` with a
+1. **Check `gh`.** `gh --version` must report 2.93.0 or later, the install guide's floor
+   ([GitHub's token-handling advisory](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9));
+   an older one, or one whose version cannot be read, stops the run before any download.
+2. **Download.** `gh release download <tag> --repo <owner>/<repo> --dir <temporary directory>` with a
    `--pattern` for each expected file: the four assets and `SHA256SUMS` (and `SHA256SUMS.sig` for
    `VERIFY=signature`). Each read has a timeout and is retried with back-off; the download must
    provide exactly those files.
-2. **Check the files.** `SHA256SUMS` is parsed strictly (the format above); every listed file must be
+3. **Check the files.** `SHA256SUMS` is parsed strictly (the format above); every listed file must be
    a regular file of at most 16 MB whose SHA-256 equals its line.
-3. **Verify independently of the page**, by one of:
+4. **Verify independently of the page**, by one of:
    - `VERIFY=attestation` (the default): `gh release verify <tag>` and then `gh release verify-asset
      <tag> <file>` for each of the four assets and `SHA256SUMS`. This checks the immutable release's
      own attestation, which GitHub creates when an immutable release is published.
    - `VERIFY=signature IDENTITY=<owner principal> NAMESPACE=<namespace>`: for a private repository
      without attestations (below), `ssh-keygen -Y verify -f docs/releases/allowed_signers -I
      <identity> -n <namespace> -s SHA256SUMS.sig`, with `SHA256SUMS` on its standard input.
-4. **Write** `docs/releases/<tag>.sha256sums`: the verified `SHA256SUMS`, unchanged. An identical
+5. **Write** `docs/releases/<tag>.sha256sums`: the verified `SHA256SUMS`, unchanged. An identical
    record already present is reported and left alone; a different one is refused.
 
 Then open a pull request that adds only that file. The reviewer checks that the pull request adds
 exactly one new file under `docs/releases/`, named after a published tag, and that its content equals
 the `SHA256SUMS` shown in that release's notes. Once merged, P-C works for that tag.
 
-`tools/release_record.py` exits 0 when every check passed, 1 when one failed or a tool it needs
-(`gh`, `git` or `ssh-keygen`) is not on `PATH` (each failure printed with what was expected and what
-was found), and 2 on bad arguments. It never uploads anything, and it never sees a token: `gh` keeps
-its own login.
+`tools/release_record.py` exits 0 when every check passed, 1 when one failed, a tool it needs
+(`gh`, `git` or `ssh-keygen`) is not on `PATH` or `gh` is older than 2.93.0 (each failure printed
+with what was expected and what was found), and 2 on bad arguments. It never uploads anything, and
+it never sees a token: `gh` keeps its own login.
 
 ## The private-repository path and `allowed_signers`
 

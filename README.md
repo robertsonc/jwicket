@@ -87,7 +87,7 @@ Open <http://127.0.0.1:8080/> and sign in as `admin` with any non-empty password
 4. **Ctrl+K**, type `deny`; or paste an address such as `10.10.3.4`.
 5. **Sign out and sign in as `auditor`**, a fixture user whose simulated login class is denied the configuration read and the data-plane monitoring read: panels say DENIED instead of showing empty tables.
 6. **The cluster fixture:** stop the server, run `make dev DEV_FIXTURE=tests/fixtures/cluster-lsys` and sign in as `admin` or `lsys-a-admin` to see a two-node chassis cluster, a logical system and a deactivated tenant system in the scope picker, and a synthetic two-node session table in Sessions.
-7. **The edge cases:** `make dev DEV_FIXTURE=tests/fixtures/branch-edge` shows deactivated statements, configuration comments, hidden characters in names and a configured time zone; `tests/fixtures/log-states` shows every log-source state.
+7. **The edge cases:** `make dev DEV_FIXTURE=tests/fixtures/branch-edge` shows deactivated statements, configuration comments, hidden characters in names, a configured time zone and a session table too large to list without a device filter; `tests/fixtures/log-states` shows every log-source state. The cases kept for the Sessions and Logs browser check are listed in [tests/fixtures/README.md](tests/fixtures/README.md#cases-for-the-ac-004-20-browser-check).
 
 Port 8080 taken? Run `PYTHONPATH=src python3 -m jwicket.devserver --fixture tests/fixtures/branch --port 8301`. Stop the server with Ctrl+C.
 
@@ -352,7 +352,7 @@ Sign-in delegated to Junos, a read-only RPC allowlist, a bounded web server with
 - `built` **Read-only RPC allowlist:** 17 `get-*` RPCs plus a separate configuration read with three constant filters that never fetch the whole configuration (password hashes) or all of `[edit security]` (IKE pre-shared keys). A test requires every allowlisted name to start with `get-` and checks that write RPCs are absent.
 - `built` **No request value becomes command text:** scopes, filters, log files, report expressions, times and cursors are validated before any read; session filters travel as RPC parameters.
 - `built` **Bounded web server:** by default at most 8 connections, one 10 s deadline for the whole request and 8 KiB bodies (each setting can only be moved within a fixed range); 16 KiB of headers, fixed; GET and POST only, 12 routes, no upload route; the only POST routes are sign-in and sign-out.
-- `built` **Browser hardening:** a fixed CSP (`default-src 'none'`, `'self'` only, Trusted Types required, no inline script or style), `nosniff`, `DENY` framing, `no-referrer`, `no-store`; `HttpOnly` `SameSite=Strict` cookie (`Secure` and `__Host-` under TLS); `Origin` must equal the page origin on sign-in and sign-out, and sign-out also needs the CSRF token header.
+- `built` **Browser hardening:** a fixed CSP (`default-src 'none'`, `'self'` only, Trusted Types required, no inline script or style), `nosniff`, `DENY` framing, `no-referrer`, `no-store`; `HttpOnly` `SameSite=Strict` cookie (`Secure` and `__Host-` under TLS); `Origin` must equal the page origin on sign-in and sign-out; every signed-in request, GETs included, and sign-out need the CSRF token header; every `/api/` request a browser marks as coming from another site or another port of the host (`Sec-Fetch-Site`) is refused.
 - `built` **Web sessions:** fresh random token per sign-in (only its SHA-256 kept), by default 15-minute idle and 8-hour absolute timeouts, at most 4 web sessions at once (a sign-in over that cap is refused) and 2 per Junos user (a third sign-in by the same user closes their oldest); ending a web session closes its device session. Idle time counts from your last activity, not from the browser's own polls. A signed-out tab says why (idle, the absolute limit, the same user signing in elsewhere, signed out in another tab, device session lost). A sign-in refused at the cap says that all sessions are in use and when one must end at the latest, without naming anyone (owner decision OD-13's default, which the owner may veto). Two tabs of one sign-in share a read made moments earlier (at most 2 s; not system health or export) instead of one being told to wait (owner decision OD-07's default, likewise).
 - `built` **Sign-in throttling that only failed sign-ins count against:** limits per source address and user name and per source address, and by default at most 2 sign-ins checked by Junos at once, so requests that never reach Junos cannot lock anyone out.
 - `built` **Audit trail** as JSON lines: credential fields dropped, failed sign-ins recorded under a keyed hash of the name, floods of refusals aggregated. Local only and not tamper-evident ([SECURITY.md, known gaps](SECURITY.md#known-gaps)).
@@ -421,9 +421,9 @@ A development server on synthetic fixtures with error injection and synthetic li
 | `specified` | Full keyboard reach and AA contrast checked across every view in both themes (UI-001-17; the text colours themselves are already measured) | Spec 001 |
 | `specified` | Site setup wizard, preview only: SOHO, dual-ISP branch with failover on ISP reachability, and branch with a site-to-site VPN to HQ, each as one explained proposal; never commits before G4 | [Spec 007](docs/specs/007-site-setup-wizard.md) (Draft) |
 | `specified` | Explain Junos in place: each Junos concept explained where it appears, with the matching command alongside (read-only) | [ADR 0010](docs/adr/0010-usable-without-knowing-junos.md); [Spec 005](docs/specs/005-explain-junos-in-place.md) (Draft) |
+| `specified` | TLS certificate provisioning: where the certificate and key come from for each install method, the key rules and a fixed protocol policy; then Q-TLS-01 on the platform the owner names | [Spec 008](docs/specs/008-tls-and-certificates.md) (Proposed); [governance, section 8](docs/governance.md#8-what-ships-next) |
 | `planned` | Sessions and logs scoped to a logical or tenant system (root only today) | [Spec 004](docs/specs/004-live-sessions-and-logs.md) open questions |
 | `planned` | More device-side session filters and single-session lookup; device-side report summaries for the histogram; stream files, archived and binary logs; PCAP download | Spec 004 out-of-scope table, ledger |
-| `planned` | TLS certificate provisioning spec, then Q-TLS-01 on a lab vSRX | [governance, section 8](docs/governance.md#8-what-ships-next) |
 | `planned` | The other J-Web dashboard widgets (alarms, resources, storage, interface and zone tops, NAT, IPsec) and the remaining read-only parity rows | [parity ledger](docs/parity/jweb-24.4.md) |
 
 ## Query language
@@ -506,7 +506,7 @@ See [GitHub Releases](https://github.com/robertsonc/jwicket/releases) for publis
 | G4 live writes | Spec 002 built, external penetration test passed, product sponsor named | Not reached |
 | G5 customer production | Signed package, support statement, HA and upgrade qualified | Not reached |
 
-**Parity ledger, 2026-11-24:** 881 J-Web 24.4 pages and operations tracked; 0 `implemented`, 0 `qualified`, 70 `specified`, 739 `planned`, 32 `replace` and 23 `out-of-scope` (each pending owner approval), 17 `unassessed` ([summary](docs/parity/jweb-24.4.md)). No row is `implemented` until its browser acceptance check passes, so no J-Web task is claimed at parity yet.
+**Parity ledger, 2026-12-09:** 881 J-Web 24.4 pages and operations tracked; 0 `implemented`, 0 `qualified`, 71 `specified`, 738 `planned`, 32 `replace` and 23 `out-of-scope` (each pending owner approval), 17 `unassessed` ([summary](docs/parity/jweb-24.4.md)). No row is `implemented` until its browser acceptance check passes, so no J-Web task is claimed at parity yet.
 
 **Next, in order** ([governance, section 8](docs/governance.md#8-what-ships-next)): browser acceptance of the Specs 001 and 004 views (AC-001-21, AC-004-20); finish the lab runs on the SRX4100 (Q-AUTH-01's SSH-key case, Q-RT-02's idle memory) and add a vSRX 24.4 cell with its own recorded replies (Q-REL-01 asks for three releases and two platforms); then TLS provisioning and the G1 security review.
 
@@ -529,6 +529,7 @@ The documentation map: which document answers which question.
 | Who decides, and what ships next? | [Governance and qualification roadmap](docs/governance.md) |
 | Why was each design decision made? | [Architecture decision records](docs/adr/README.md) |
 | How would it be tried on a lab vSRX? | [Lab deployment procedure](docs/deploy-lab.md) (lab only, never production) |
+| Where does the TLS certificate come from, and which TLS does J-Wicket offer? | [Spec 008: TLS and certificate provisioning](docs/specs/008-tls-and-certificates.md) (Proposed, not accepted) |
 | How do the lab installers work, and which one fits? | [Installation guide](docs/install.md) and [Spec 006: installation, upgrade and removal](docs/specs/006-installation.md) (lab-gated, unverified on a device) |
 | Where is a pre-release recorded, and how do I check it? | [Release records](docs/releases/README.md) |
 | How do I propose or extend a feature? | [Contributor guide](CONTRIBUTING.md) and [spec template](docs/specs/000-template.md) |

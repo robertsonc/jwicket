@@ -37,7 +37,8 @@ One run, in the order of spec 6.5 and 9.2:
    (verified).
 3. Its own unconfirmed bootstrap is recognised (``plan.recognise_bootstrap``: the newest pending entry,
    by this account, with the comment ``jwicket-bootstrap op`` or ``jwicket-bootstrap op-url``, whose
-   committed delta adds exactly the bootstrap's statements); anything else pending is R-PENDING. Cut C5:
+   committed delta adds exactly the bootstrap's statements and agrees with the committed configuration,
+   the direction guard of spec 7.9); anything else pending is R-PENDING. Cut C5:
    confirming the operator's own bootstrap after the gate is an owner decision open for veto. The
    bootstrap pattern itself is unverified.
 4. The bundle source: ``<home>/jwicket.py`` when the operator copied it there (opened with
@@ -879,9 +880,9 @@ class OpExecutor:
     def _delta(self, sequence: int) -> Optional[str]:
         if sequence + 1 > transport.MAX_ROLLBACK:
             return None
-        # The older configuration (n+1) is the base and the newer (n) is compared with it, so '+' means added
-        # by commit n ([netconf-pdf] "Compare Two Previous (Rollback) Configurations Using NETCONF", verified).
-        reply = self._read("get-rollback-information", rollback=str(sequence + 1), compare=str(sequence))
+        # Junos vSRX 24.4R2.21 returns the patch from <compare> to <rollback>: n+1 is the
+        # older comparison and n is the newer target. '+' must be what commit n added.
+        reply = self._read("get-rollback-information", rollback=str(sequence), compare=str(sequence + 1))
         return transport.output_text(reply, ("configuration-output", "output", "rollback-information"))
 
     def _veriexec(self) -> Tuple[Optional[str], str]:
@@ -946,7 +947,7 @@ class OpExecutor:
         deltas: Dict[int, str] = {}
         newest = prior.newest
         if prior.pending is plan.Pending.OTHER and newest is not None and newest.sequence == 0:
-            kinds = [m for text, m in BOOTSTRAP_TEXTS.items() if text in newest.texts]
+            kinds = [m for text, m in BOOTSTRAP_TEXTS.items() if text in newest.texts and newest.user == self.user]
             delta = self._delta(0) if kinds else None
             if delta is not None:
                 deltas[0] = delta
@@ -955,12 +956,16 @@ class OpExecutor:
                     if found is not None:
                         prior = plan.mark_own_bootstrap(prior, found)
                         break
+        # Only this account's entries with an installer comment are read (INV-08); the direction guard
+        # (spec 7.9) fails closed when a newer entry is not one of them.
         for entry in prior.history:
-            if entry.sequence not in deltas and any(plan.is_installer_comment(t) for t in entry.texts):
+            if entry.sequence not in deltas and plan.is_own_entry(entry, self.user):
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        evidence = plan.ownership_from_history(prior.history, deltas, user=self.user)
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
+        if evidence.mismatch is not None:
+            self.say(plan.sanitize_display(plan.history_mismatch_line(evidence.mismatch), limit=600))
         self._note_confirmed_by_others(prior)
         return Preflight(facts, prior, evidence, self._method(prior))
 
@@ -2450,11 +2455,12 @@ class OpExecutor:
         facts = state.facts_from_replies(software, cluster, inventory, raw)
         deltas: Dict[int, str] = {}
         for entry in prior.history:
-            if any(plan.is_installer_comment(t) for t in entry.texts):
+            if plan.is_own_entry(entry, self.user):
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        evidence = plan.ownership_from_history(prior.history, deltas, user=self.user)
+        # The direction guard applies here too. Nothing is printed: this read only renders uninstall-cli.txt.
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
         return Preflight(facts, prior, evidence, self._method(prior))
 
     def _summary(self, built: InstallPlan) -> None:

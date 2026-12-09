@@ -9,11 +9,18 @@ Endpoints (all JSON unless noted):
 * ``GET  /api/inventory``  ``?scope=root|lsys:<name>|tenant:<name>``; the Spec 001 snapshot
 * ``GET  /api/export``     ``?scope=...&format=json|csv``; the same snapshot as a download
 
+Every ``/api/`` request that a browser marks as coming from another site, or from another origin of
+this site such as another port of the same host (``Sec-Fetch-Site`` other than ``same-origin`` or
+``none``), is answered 403 with ``reason: fetch-site`` before its session is looked up
+(``fetch_site_refused``). Every route that needs a session also needs the session's CSRF token in
+``X-CSRF-Token``, GETs included; without it the answer is 403 with ``reason: csrf``.
+
 A GET carrying ``X-JWicket-Background: 1`` is a background poll: it is answered as usual but does not
-refresh the session's idle clock (the header can only shorten a session). A request whose session has
-ended is answered 401 with a ``reason`` (see ``signin_required``). A read that would collide with the
-same session's identical read moments earlier gets that read's payload (``meta.reused``) instead of a
-429 (``reuse_or_wait``); nothing is shared across sessions.
+refresh the session's idle clock (the header can only shorten a session). Nor does a request without
+the session's CSRF token. A request whose session has ended is answered 401 with a ``reason`` (see
+``signin_required``). A read that would collide with the same session's identical read moments
+earlier gets that read's payload (``meta.reused``) instead of a 429 (``reuse_or_wait``); nothing is
+shared across sessions.
 """
 
 from __future__ import annotations
@@ -72,6 +79,13 @@ MAX_ACCOUNT_READS = 2
 MAX_ERROR_TEXT = 500
 _SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 BACKGROUND_HEADER = "X-JWicket-Background"
+CSRF_HEADER = "X-CSRF-Token"
+# Fetch Metadata: the browser says where a request came from, and a page cannot set or change the
+# header. "same-site" includes another port of the same host name (J-Web on 443, say), which
+# SameSite=Strict does not tell apart. A request without the header (curl, the installer, the lab
+# tools, an older browser) is let through; the session and CSRF token checks still apply to it.
+FETCH_SITE_HEADER = "Sec-Fetch-Site"
+FETCH_SITE_ALLOWED = frozenset({"same-origin", "none"})
 # Session ends recorded as their own audit event; the others already have one (session_replaced,
 # logout, session_lost).
 AUDITED_ENDS = ("idle", "absolute", "shutdown")
@@ -103,7 +117,14 @@ def is_background(req: Request) -> bool:
 
 
 def _session(app: App, req: Request) -> Optional[WebSession]:
-    sess = app.sessions.get(req.cookie(), touch=not is_background(req))
+    """The request's live session, or None. Only a foreground request that carries the session's CSRF
+    token refreshes its idle clock. The guard refuses a protected route without the token, so the
+    requests this leaves out are ``GET /api/session`` and a refused sign-out: a page on another
+    origin that the browser sends the cookie for cannot keep a session alive through them."""
+    token = req.cookie()
+    sess = app.sessions.get(token, touch=False)
+    if sess is not None and not is_background(req) and _csrf_ok(sess, req):
+        sess = app.sessions.get(token)  # the same session, its idle clock now refreshed
     if sess is not None and sess.reuse:
         _prune(sess, app.mono_clock())  # B-8: any request of the session drops its expired reads
     return sess
@@ -148,8 +169,24 @@ def signin_required(app: App, req: Request) -> Response:
 
 
 def _csrf_ok(sess: WebSession, req: Request) -> bool:
-    presented = req.headers.get("X-CSRF-Token") or ""
+    presented = req.headers.get(CSRF_HEADER) or ""
     return hmac.compare_digest(presented.encode("utf-8"), sess.csrf.encode("utf-8"))
+
+
+def csrf_refused() -> Response:
+    """The 403 for a live session's request without its CSRF token, or with another one (a tab that
+    still holds the token of the browser's previous session: it reads ``GET /api/session`` again)."""
+    return Response.error(403, "missing or wrong CSRF token", reason="csrf")
+
+
+def fetch_site_refused(req: Request) -> Optional[Response]:
+    """The 403 for a request the browser says came from another site, or from another origin of this
+    site such as another port of the same host: ``Sec-Fetch-Site`` present and not ``same-origin`` or
+    ``none``. None to let the request through, including one without the header."""
+    raw = req.headers.get(FETCH_SITE_HEADER)
+    if raw is None or raw.strip().lower() in FETCH_SITE_ALLOWED:
+        return None
+    return Response.error(403, "request from another site or another port of this host refused", reason="fetch-site")
 
 
 def _utc(ts: float) -> str:
@@ -441,11 +478,17 @@ def _session_limit(app: App, refusal: SessionLimit) -> Response:
     )
 
 
+def audit_cross_origin_login(app: App, req: Request) -> None:
+    """A sign-in from another origin: refused by its ``Origin`` header, or earlier by its
+    ``Sec-Fetch-Site`` (``build_router``). Aggregated, as every refusal of a client without a session."""
+    app.audit.record_refusal("login_refused", source=req.client, reason="cross-origin")
+
+
 def login(app: App, req: Request) -> Response:
     """Sign-in. Refusals of a client that has no session are aggregated in the audit trail; only a
     sign-in that reaches the backend and fails uses up the throttle (see auth/throttle.py)."""
     if not req.same_origin():
-        app.audit.record_refusal("login_refused", source=req.client, reason="cross-origin")
+        audit_cross_origin_login(app, req)
         return Response.error(403, "cross-origin sign-in refused")
     try:
         body = req.json()
@@ -532,7 +575,7 @@ def logout(app: App, req: Request) -> Response:
     if sess is None:
         return Response.json(200, {"authenticated": False}, clear)
     if not _csrf_ok(sess, req):
-        return Response.error(403, "missing or wrong CSRF token")
+        return csrf_refused()
     app.sessions.remove(req.cookie())
     app.audit.record("logout", user=sess.user, source=req.client)
     return Response.json(200, {"authenticated": False}, clear)
@@ -903,28 +946,55 @@ def healthz(_req: Request) -> Response:
 
 
 def signed_in_guard(app: App) -> Callable[[Request], Optional[Response]]:
-    """The router's default check for every route not added as public: no live session, the 401.
-    It leaves the idle clock alone (``touch=False``); the handler's own check refreshes it as usual."""
+    """The router's default check for every route not added as public, in this order: a request from
+    another site or another port of this host, the 403 (``fetch_site_refused``, before any session
+    lookup); no live session, the 401; no CSRF token or another one, the 403 (``csrf_refused``). So a
+    request without a cookie still gets its 401 and reason. It leaves the idle clock alone
+    (``touch=False``); the handler's own check refreshes it as usual."""
 
     def guard(req: Request) -> Optional[Response]:
-        if app.sessions.get(req.cookie(), touch=False) is not None:
-            return None
-        return signin_required(app, req)
+        refused = fetch_site_refused(req)
+        if refused is not None:
+            return refused
+        sess = app.sessions.get(req.cookie(), touch=False)
+        if sess is None:
+            return signin_required(app, req)
+        if not _csrf_ok(sess, req):
+            return csrf_refused()
+        return None
 
     return guard
+
+
+def from_this_origin(handler: Callable[[Request], Response],
+                     on_refused: Optional[Callable[[Request], None]] = None) -> Callable[[Request], Response]:
+    """A public ``/api/`` route's handler behind the ``Sec-Fetch-Site`` check that the guard makes
+    for every other route (the router does not call the guard for public routes)."""
+
+    def checked(req: Request) -> Response:
+        refused = fetch_site_refused(req)
+        if refused is None:
+            return handler(req)
+        if on_refused is not None:
+            on_refused(req)
+        return refused
+
+    return checked
 
 
 def build_router(app: App) -> Router:
     """Every route needs a signed-in session unless added with ``public=True`` (architecture section
     15, gap 4). The public ones are the page and its assets, the health probe, and the three session
-    endpoints, which answer without a session by design."""
+    endpoints, which answer without a session by design; those three still refuse a request from
+    another site or another port of this host (architecture section 15, gap 8)."""
     router = Router(guard=signed_in_guard(app))
     router.add("GET", "/", lambda _r: serve_asset("index.html"), public=True)
     router.add_prefix("GET", "/static/", lambda _r, rest: serve_asset(rest), public=True)
     router.add("GET", "/healthz", healthz, public=True)
-    router.add("GET", "/api/session", lambda r: get_session(app, r), public=True)
-    router.add("POST", "/api/login", lambda r: login(app, r), public=True)
-    router.add("POST", "/api/logout", lambda r: logout(app, r), public=True)
+    router.add("GET", "/api/session", from_this_origin(lambda r: get_session(app, r)), public=True)
+    sign_in = from_this_origin(lambda r: login(app, r), lambda r: audit_cross_origin_login(app, r))
+    router.add("POST", "/api/login", sign_in, public=True)
+    router.add("POST", "/api/logout", from_this_origin(lambda r: logout(app, r)), public=True)
     add_read_route(router, "/api/inventory", app, inventory)
     add_read_route(router, "/api/export", app, export)
     from jwicket import live  # live imports helpers from this module, so import it late

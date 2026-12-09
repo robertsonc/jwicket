@@ -462,7 +462,8 @@ class RequestTests(unittest.TestCase):
 
     def test_csp_is_strict(self) -> None:
         for directive in ("default-src 'none'", "script-src 'self'", "style-src 'self'", "object-src 'none'",
-                          "frame-ancestors 'none'", "base-uri 'none'", "require-trusted-types-for 'script'"):
+                          "frame-ancestors 'none'", "base-uri 'none'", "require-trusted-types-for 'script'",
+                          "trusted-types 'none'"):
             self.assertIn(directive, H.CSP)
         self.assertNotIn("unsafe", H.CSP)
         names = [n for n, _v in H.BASE_HEADERS]
