@@ -7,6 +7,9 @@
 PYTHON ?= python3
 RUFF ?= ruff
 MYPY ?= mypy
+# coverage is not in requirements-dev.txt yet (CONTRIBUTING.md): install coverage 7.2 or later for PYTHON,
+# with its toml extra below Python 3.11 (coverage[toml]), or name another.
+COVERAGE ?= $(PYTHON) -m coverage
 NODE ?= node
 ACTIONLINT ?= actionlint
 ANSIBLE_PLAYBOOK ?= ansible-playbook
@@ -38,8 +41,8 @@ IDENTITY ?=
 NAMESPACE ?=
 VSRX_IMAGE ?=
 
-.PHONY: test test-js lint typecheck bundle bundle-check dev clean wheel install-tool op-script lab-install lab-install-inputs \
-	lab-up lab-down container-context release-check release-record reproduce install-test ansible-check actionlint
+.PHONY: test test-js coverage coverage-js lint typecheck bundle bundle-check dev clean wheel install-tool op-script lab-install \
+	lab-install-inputs lab-up lab-down container-context release-check release-record reproduce install-test ansible-check actionlint
 
 test:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v
@@ -51,6 +54,20 @@ test:
 test-js:
 	$(NODE) --test tests/js/*.test.mjs
 	JWICKET_REQUIRE_REGEXP_MODIFIERS=1 $(NODE) --js-regexp-modifiers --test tests/js/regexvm.test.mjs tests/js/query.test.mjs
+
+# Unit-test coverage with pyproject.toml's settings ([tool.coverage.*]): branches, src/jwicket and tools,
+# the device-only exclusions, and the floor (fail_under), below which the report fails. The data file,
+# .coverage, is ignored by git.
+coverage:
+	PYTHONPATH=src $(COVERAGE) run -m unittest discover -s tests
+	$(COVERAGE) report
+
+# The browser-module coverage table that ci.yml's coverage job reports (Node 22.5 or later, the first to
+# take --test-coverage-include; no packages). A report, not a test result: V8's coverage instrumentation
+# slows the code, so tests that hold a time budget can fail here, and make ignores this command's exit
+# status (`make test-js` is the test run). It ignores an older Node's refusal of the option too.
+coverage-js:
+	-$(NODE) --test --experimental-test-coverage --test-coverage-include='src/jwicket/static/**' tests/js/*.test.mjs
 
 lint:
 	$(RUFF) check src tests tools deploy
@@ -187,5 +204,5 @@ actionlint:
 	$(ACTIONLINT) .github/workflows/ci.yml .github/workflows/release.yml
 
 clean:
-	rm -rf dist build $(CONTAINER_BUILD) .mypy_cache .ruff_cache
+	rm -rf dist build $(CONTAINER_BUILD) .mypy_cache .ruff_cache .coverage
 	find src tests tools -name __pycache__ -type d -prune -exec rm -rf {} +
