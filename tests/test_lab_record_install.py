@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import errno
 import importlib.util
 import io
 import os
@@ -559,6 +560,33 @@ class RecordTests(TempDir):
         with self.assertRaises(FileExistsError):
             r.write_private(path, b"<b/>")
         self.assertEqual(path.read_bytes(), b"<a/>")
+
+    def test_a_short_write_is_completed(self) -> None:
+        real = os.write
+        path = self.tmp / "reply.xml"
+        data = b"<rpc-reply>" + b"x" * 1000 + b"</rpc-reply>"
+        with mock.patch.object(r.os, "write", side_effect=lambda fd, view: real(fd, bytes(view[:7]))) as write:
+            r.write_private(path, data)
+        self.assertEqual(path.read_bytes(), data)
+        self.assertGreater(write.call_count, len(data) // 7)
+
+    def test_a_failed_write_stops_the_run_and_leaves_no_partial_file(self) -> None:
+        real = os.write
+        calls: List[int] = []
+
+        def write(fd: int, view: Any) -> int:
+            calls.append(fd)
+            if len(calls) == 2:
+                return real(fd, bytes(view[:5]))  # the second reply: a short write...
+            if len(calls) == 3:
+                raise OSError(errno.ENOSPC, "No space left on device")  # ...then the disk is full
+            return real(fd, view)
+
+        with mock.patch.object(r.os, "write", side_effect=write), self.assertRaises(OSError):
+            self.run_record(FakeConn(fixture_replies()))
+        self.assertTrue((self.out / r.FIXED_REQUESTS[0].file).is_file())
+        self.assertFalse((self.out / r.FIXED_REQUESTS[1].file).exists())
+        self.assertFalse((self.out / "SOURCE.md").exists())
 
 
 # --- redaction ----------------------------------------------------------------------------------------

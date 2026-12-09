@@ -74,6 +74,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import getpass
 import hashlib
 import hmac
@@ -589,12 +590,23 @@ def prepare_out(out: Path) -> None:
 
 
 def write_private(path: Path, data: bytes) -> None:
-    """A new file, mode 0600, never following a link or replacing a file."""
+    """A new file, mode 0600, never following a link or replacing a file. Every byte is written (os.write
+    may write fewer), or the file is removed and the error raised: a truncated reply is never left."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    complete = False
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError(errno.EIO, f"{path.name}: the write made no progress")
+            view = view[written:]
+        complete = True
     finally:
         os.close(fd)
+        if not complete:
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def record(
