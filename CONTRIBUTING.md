@@ -107,9 +107,9 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same checks
 request: ruff and mypy; the tests and an isolated bundle self-test on Python 3.7, 3.9, 3.11 and 3.13;
 the Node tests; and a bundle job that builds twice, fails if the builds differ, and publishes the
 bundle with its SHA-256. `make test-js` runs the Node tests as the `js` job does: all of them, then
-`regexvm.test.mjs` again with `--js-regexp-modifiers` (Node 22 reads `(?i:...)` only with the flag)
-and `JWICKET_REQUIRE_REGEXP_MODIFIERS=1`, which fails the run instead of skipping the modifier-group
-cases.
+`regexvm.test.mjs` and `query.test.mjs` again with `--js-regexp-modifiers` (Node 22 reads `(?i:...)`
+only with the flag) and `JWICKET_REQUIRE_REGEXP_MODIFIERS=1`, which fails the run instead of skipping
+their modifier-group cases.
 
 ### Installer, Ansible, container and workflow checks
 

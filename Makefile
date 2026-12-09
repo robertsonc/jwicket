@@ -45,11 +45,12 @@ test:
 	PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -v
 
 # The browser-module tests (Node 22 or later, no packages), as the js jobs of ci.yml and release.yml run
-# them. The second run turns on modifier groups such as (?i:...), which Node 22 reads only with the flag;
-# with JWICKET_REQUIRE_REGEXP_MODIFIERS=1 an engine without them fails instead of skipping their cases.
+# them. The second run, of the two files with modifier-group tests, turns on groups such as (?i:...),
+# which Node 22 reads only with the flag; with JWICKET_REQUIRE_REGEXP_MODIFIERS=1 an engine without them
+# fails instead of skipping their cases.
 test-js:
 	$(NODE) --test tests/js/*.test.mjs
-	JWICKET_REQUIRE_REGEXP_MODIFIERS=1 $(NODE) --js-regexp-modifiers --test tests/js/regexvm.test.mjs
+	JWICKET_REQUIRE_REGEXP_MODIFIERS=1 $(NODE) --js-regexp-modifiers --test tests/js/regexvm.test.mjs tests/js/query.test.mjs
 
 lint:
 	$(RUFF) check src tests tools deploy

@@ -31,10 +31,12 @@ CI_ONLY = ("ansible", "actionlint", "container")
 
 MAKEFILE = REPO / "Makefile"
 SPEC = REPO / "docs" / "specs" / "006-installation.md"
-REGEXVM_TESTS = REPO / "tests" / "js" / "regexvm.test.mjs"
+JS_TESTS = REPO / "tests" / "js"
 REQUIRE_MODIFIERS = "JWICKET_REQUIRE_REGEXP_MODIFIERS"
+# The JS test files with modifier-group tests, and the name each gives its "engine reads (?i:a)" flag.
+MODIFIER_FILES = {"regexvm.test.mjs": "MODIFIERS", "query.test.mjs": "modifiers"}
 JS_RUN = "node --test tests/js/*.test.mjs"
-MODIFIER_RUN = "node --js-regexp-modifiers --test tests/js/regexvm.test.mjs"
+MODIFIER_RUN = "node --js-regexp-modifiers --test " + " ".join(f"tests/js/{name}" for name in MODIFIER_FILES)
 
 Command = Tuple[str, Tuple[Tuple[str, str], ...], str]
 
@@ -90,10 +92,16 @@ class TextChecks(unittest.TestCase):
                 no_cache = re.findall(r"(?m)^\s*package-manager-cache: false\s*$", text)
                 self.assertEqual(len(no_cache), nodes)
 
-    def test_the_regexvm_tests_fail_without_modifier_groups_when_required(self) -> None:
-        source = read(REGEXVM_TESTS)
-        self.assertIn(f"if (process.env.{REQUIRE_MODIFIERS} === '1') {{", source)
-        self.assertIn("assert.ok(MODIFIERS, ", source)
+    def test_the_modifier_tests_fail_without_modifier_groups_when_required(self) -> None:
+        # Every JS test file that probes for modifier groups is in the run with the flag, and fails
+        # there, instead of skipping or returning early, on an engine without them.
+        probing = sorted(p.name for p in JS_TESTS.glob("*.test.mjs") if "new RegExp('(?i:a)')" in read(p))
+        self.assertEqual(probing, sorted(MODIFIER_FILES))
+        for name, flag in MODIFIER_FILES.items():
+            source = read(JS_TESTS / name)
+            with self.subTest(file=name):
+                self.assertIn(f"if (process.env.{REQUIRE_MODIFIERS} === '1') {{", source)
+                self.assertIn(f"assert.ok({flag}, ", source)
         for path in (RELEASE, CI):
             with self.subTest(workflow=path.name):
                 self.assertIn(f'{REQUIRE_MODIFIERS}: "1"', read(path))

@@ -144,7 +144,7 @@ jobs:
         run: mypy
 
   js:
-    name: js (node --test, then regexvm with modifier groups)
+    name: js (node --test, then regexvm and query with modifier groups)
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -163,10 +163,10 @@ jobs:
           package-manager-cache: false
       - name: Query language and log parser tests (no packages)
         run: node --test tests/js/*.test.mjs
-      - name: regexvm again with modifier groups on (Node 22 reads them only with the flag)
+      - name: regexvm and query tests again with modifier groups on (Node 22 reads them only with the flag)
         env:
           JWICKET_REQUIRE_REGEXP_MODIFIERS: "1"
-        run: node --js-regexp-modifiers --test tests/js/regexvm.test.mjs
+        run: node --js-regexp-modifiers --test tests/js/regexvm.test.mjs tests/js/query.test.mjs
 
   install-test:
     name: install-test (unit tests, PyYAML required)

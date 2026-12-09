@@ -1,7 +1,8 @@
 // Unit tests for src/jwicket/static/js/regexvm.js. Run: make test-js. It runs node --test
 // tests/js/*.test.mjs, then JWICKET_REQUIRE_REGEXP_MODIFIERS=1 node --js-regexp-modifiers --test
-// tests/js/regexvm.test.mjs: Node 22 reads modifier groups such as (?i:...) only with the flag, and
-// the variable makes an engine without them fail the run instead of skipping their cases.
+// tests/js/regexvm.test.mjs tests/js/query.test.mjs: Node 22 reads modifier groups such as (?i:...)
+// only with the flag, and the variable makes an engine without them fail the run instead of skipping
+// their cases.
 //
 // 1. Differential: compileUserRegex(p, f).test(s) must equal new RegExp(p, f).test(s) for every
 //    pattern both accept: seeded random patterns over a small alphabet and every supported
