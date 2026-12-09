@@ -55,7 +55,7 @@ commits between the tags, and say so.
 - **No NETCONF-removal stage in an install.** Only `lab-token` installs planned it. `--remove-netconf-after` is refused with its reason; `--keep-netconf` is accepted with a note that it has no effect. The uninstall's `--remove-shared` NETCONF stage stays.
 - **`gh` 2.93.0 or later for P-A and P-B.** The workstation installer reads `gh --version` once; an older `gh`, or one whose version it cannot read, counts P-A and P-B as failed ("gh older than 2.93.0") and the run goes on to P-C and P-D. P-B adds `--deny-self-hosted-runners`.
 
-**Release:** the notes take their change list and this release's known limitations from this file, carry a standing list of known limitations, and hold a line for an Alpha Exit record that the owner fills in after publication (`tools/release_record.py alpha-exit`). `tools/release_record.py record` and `fetch` refuse a `gh` older than 2.93.0.
+**Release:** the notes take their change list and this release's known limitations from this file, carry a standing list of known limitations, and hold a line for an Alpha Exit record that the owner fills in after publication (`tools/release_record.py alpha-exit`). Text copied into the notes unchanged must hold each paragraph and list item on one line. `tools/release_record.py record` and `fetch` refuse a `gh` older than 2.93.0.
 
 ### Known limitations
 
