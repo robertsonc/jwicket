@@ -35,10 +35,10 @@ cell and promotes no published pre-release. Its record is written from the
   daemon restart, a restricted operator's sign-in, allowed read, denied read and sign-out over verified
   TLS, and a removal that restores the baseline. The [table at the end](#alpha-exit-bullets-and-the-steps-that-meet-them)
   maps each bullet to its steps.
-- **Exact intended change:** step 0 removes dev6 and J-Wicket's leftover statements. Step 3 adds the
-  candidate's install statements and files and nothing else (the plan its dry run prints). Step 4
-  restarts the daemon and changes no configuration. Step 6 removes the install. Steps 1, 2, 5 and 7
-  change nothing on the device.
+- **Exact intended change:** step 0 removes dev6, J-Wicket's leftover statements and the lab accounts
+  that the owner's review removes. Step 3 adds the candidate's install statements and files and nothing
+  else (the plan its dry run prints). Step 4 restarts the daemon and changes no configuration. Step 6
+  removes the install. Steps 1, 2, 5 and 7 change nothing on the device.
 - **Restore path:** every configuration change is a `commit confirmed 5`, confirmed only after its
   checks; each step's **Rollback** line says what undoes it. The serial console is Avocent port 1 and
   needs a session the owner has signed in.
@@ -306,8 +306,8 @@ reaches P-C. The second `fetch` leaves `gh` out, so that the installer's own P-C
   header's payload sha256>.`
 
 **Stop:** a verification fails, a `git` line fails, `cmp` prints a difference, a digest differs, the
-header's version or commit is not the tag's, `gh` is older than 2.93.0, either `fetch` prints other provenance lines than
-these, or the two `Bundle` lines differ. Nothing is installed from these files.
+header's version or commit is not the tag's, `gh` is older than 2.93.0, either `fetch` prints other
+provenance lines than these, or the two `Bundle` lines differ. Nothing is installed from these files.
 
 ### Step 3: Install the candidate by M1
 
