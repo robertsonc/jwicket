@@ -3,8 +3,9 @@ AC-006-11).
 
 The installers read an entry's committed delta with get-rollback-information, rollback n and compare n+1.
 Spec 006 section 12 records that order as giving what entry n added as '+' on vSRX 24.4R2.21 (verified);
-on SRX4100 25.2R1-S1.4 it is pending (device read DR-1). Read the other way round, the delta is the inverse
-of what the commit did. Before Junos's history counts as ownership evidence, the installer's newest change to
+on SRX4100 25.2R1-S1.4 the CLI's same RPC gave the same direction
+(docs/evidence/2026-12-09-srx4100-rollback-direction). Read the other way round, the delta is the inverse of
+what the commit did. Before Junos's history counts as ownership evidence, the installer's newest change to
 a J-Wicket statement must agree with the committed configuration, and no newer commit may be another's: only
 the installer's own deltas are read (INV-08). Otherwise the history credits nothing, the shared statements S1,
 S8 and S9 stay even when both receipts list them, and a pending commit is not the installer's own bootstrap.

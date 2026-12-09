@@ -3467,12 +3467,12 @@ def mark_own_bootstrap(prior: PriorState, bootstrap: Bootstrap) -> PriorState:
 
 
 # The direction guard (spec 7.9). Which way round get-rollback-information answers is verified on vSRX
-# 24.4R2.21 only (spec 12; SRX4100 25.2R1-S1.4 is pending, device read DR-1). A delta read the other way
-# round is the inverse of what its commit did: replayed, it credits the installer with what it removed and
-# shows its own bootstrap as a removal. So before history counts, the installer's newest change to a statement
-# it writes must agree with the committed configuration the preflight read, and no newer commit may be one
-# whose delta was not read: only the installer's own deltas are read (INV-08). Nothing changed those
-# statements after that change, so a disagreement is taken to mean the direction (inferred).
+# 24.4R2.21 and, through the CLI, on SRX4100 25.2R1-S1.4 (spec 12); other releases are unverified. A delta
+# read the other way round is the inverse of what its commit did: replayed, it credits the installer with what
+# it removed and shows its own bootstrap as a removal. So before history counts, the installer's newest change
+# to a statement it writes must agree with the committed configuration the preflight read, and no newer commit
+# may be one whose delta was not read: only the installer's own deltas are read (INV-08). Nothing changed
+# those statements after that change, so a disagreement is taken to mean the direction (inferred).
 HISTORY_MISMATCH = (
     "Commit history is not used to decide what this installer added: <why>. Shared statements stay, and no "
     "pending commit is taken for this installer's bootstrap."
