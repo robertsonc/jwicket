@@ -40,6 +40,8 @@ const MAX_TRACKED = 8000;
 const FLASH_MS = 1900;
 const MOBILE_W = 700;
 const RETRY_S = 15;
+// This view always requests the list, never the separate summary-only response.
+const TABLE_STATUSES = new Set(['ok', 'failed', 'denied', 'unsupported', 'refused', 'count-unknown', 'filter-rejected']);
 // count-unknown "no-count-over-limit": the listing depends on the table-wide gauge, which the server
 // caches for 30 s (GAUGE_TTL_S), so reading more often cannot change the answer.
 const SLOW_S = 30;
@@ -557,7 +559,7 @@ const METRICS = [
 
 // ---- the view ------------------------------------------------------------------------------------
 
-class SessionsView {
+export class SessionsView {
   constructor(el, ctx) {
     this.el = el;
     this.ctx = ctx;
@@ -1351,18 +1353,20 @@ class SessionsView {
     }
     if (res.ok) {
       const data = res.data || {};
-      const table = data.sessions || {};
-      const st = table.status;
+      const table = data.sessions;
+      const st = table?.status;
+      const unreadable = !TABLE_STATUSES.has(st) || (st === 'ok' && !Array.isArray(table.rows));
       this.slowS = 0;
-      if (st === 'failed' || (st === 'count-unknown' && table.reason === 'summary-failed')) {
-        // A device failure at HTTP 200, or a session count that could not be read (transient): like
-        // a failed request, the last good rows stay (dimmed, "stale since"), and J-Wicket retries.
+      if (unreadable || st === 'failed' || (st === 'count-unknown' && table.reason === 'summary-failed')) {
+        // Like a failed request, an unreadable table or transient device failure at HTTP 200
+        // leaves the last good rows and read time in place while J-Wicket retries.
         this.ctx.ui.noteFixture(data.meta);
         this.halted = null;
         this.failure = {
-          status: st === 'failed' ? 'failed' : 'count-unknown',
-          reason: table.reason || null,
-          message: table.message || (st === 'failed' ? 'The device could not list the sessions.' : null),
+          status: !unreadable && st === 'count-unknown' ? 'count-unknown' : 'failed',
+          reason: unreadable ? null : table.reason || null,
+          message: unreadable ? 'J-Wicket could not read the session table in the response.'
+            : table.message || (st === 'failed' ? 'The device could not list the sessions.' : null),
           at: Date.now(),
         };
         wait = Math.max(wait, RETRY_S * 1000);
