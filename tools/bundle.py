@@ -13,8 +13,9 @@ may import sibling modules is unverified, so the bundle carries the whole packag
 
 The build refuses a module that is not valid Python 3.7, that imports a development-only module, or
 that imports or calls what no shipped module may use (``FORBIDDEN_IMPORTS`` and the rules beside it:
-no subprocess, pty or multiprocessing, no pickle, marshal or shelve, no os exec, spawn, fork, system
-or popen, no eval, exec, compile or __import__).
+no subprocess, pty, multiprocessing, asyncio or concurrent, no pickle, marshal or shelve, no runpy,
+code, codeop, imp, zipimport or builtins, no os exec, spawn, fork, system or popen, no eval, exec,
+compile, __import__ or __builtins__).
 
 The header lists the bundle changes of Spec 006 section 10 this bundle implements (``features:``),
 so the installers can tell a bundle that writes result files (D2) and names its build (D3) from an
@@ -89,16 +90,30 @@ _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+!_-]{0,63}$")
 # What no shipped module may use (SECURITY.md, threat summary, the environment-manipulation class):
 # _check_module refuses a module that imports one of FORBIDDEN_IMPORTS (or a submodule of one), that
 # names an os or posix function matching FORBIDDEN_OS_FUNCTIONS (os.system, os.popen and the exec,
-# spawn, fork and posix_spawn families), or that names one of FORBIDDEN_BUILTINS. A module named in
-# RESTRICTED_IMPORTS may import that module; no other may. pressure.py reads kern.cp_time with
+# spawn, fork and posix_spawn families), or that names one of FORBIDDEN_BUILTINS or __builtins__. A
+# module named in RESTRICTED_IMPORTS may import that module; no other may. FORBIDDEN_IMPORTS holds the
+# modules that start a process (subprocess and the C module under it, pty, multiprocessing, asyncio's
+# subprocess functions, concurrent.futures's process pool), that turn bytes into objects or code
+# (pickle and its C module, marshal, shelve), that run code by name or from text (runpy, code, codeop,
+# imp, zipimport), and builtins, whose eval, exec and __import__ are the banned built-ins under another
+# name; _ctypes is ctypes without the restriction. The daemon uses threading directly, so a thread
+# pool from concurrent.futures would need this rule changed. pressure.py reads kern.cp_time with
 # ctypes.CDLL(None) and sysctlbyname, inside this process; app.py's probe imports the fixed names in
 # PROBE_MODULES with importlib.import_module. This reads the source, so it catches the plain spellings
-# (an import statement, os.<name>, a bare built-in name), not every way Python can reach a function.
-# The on-box PyEZ, ncclient and paramiko are not J-Wicket modules and are not checked; ncclient and
-# paramiko import subprocess themselves. tests/test_shipped_code_bans.py walks the same modules again.
-FORBIDDEN_IMPORTS: Tuple[str, ...] = ("subprocess", "pty", "multiprocessing", "pickle", "marshal", "shelve")
+# (an import statement, os.<name>, a bare built-in name), not every way Python can reach a function:
+# getattr(os, "sys" + "tem") is not caught. The on-box PyEZ, ncclient and paramiko are not J-Wicket
+# modules and are not checked; ncclient and paramiko import subprocess themselves, and with the
+# lab-token backend ncclient starts the netconf command for each read (SECURITY.md, threat summary).
+# tests/test_shipped_code_bans.py walks the same modules again.
+FORBIDDEN_IMPORTS: Tuple[str, ...] = (
+    "subprocess", "_posixsubprocess", "pty", "multiprocessing", "asyncio", "concurrent",
+    "pickle", "_pickle", "marshal", "shelve",
+    "runpy", "code", "codeop", "imp", "zipimport", "builtins", "_ctypes",
+)
 FORBIDDEN_OS_FUNCTIONS = re.compile(r"^(system|popen|exec\w*|spawn\w*|fork\w*|posix_spawn\w*)\Z")
 FORBIDDEN_BUILTINS: Tuple[str, ...] = ("eval", "exec", "compile", "__import__")
+# The module's own view of builtins: __builtins__.eval and __builtins__["eval"] are eval.
+FORBIDDEN_NAMES: Tuple[str, ...] = ("__builtins__",)
 RESTRICTED_IMPORTS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("ctypes", ("jwicket.pressure",)),
     ("importlib", ("jwicket.app",)),
@@ -270,6 +285,8 @@ def forbidden_uses(module: Module, tree: ast.AST) -> List[Tuple[int, str]]:
             found.append((line, f"uses {node.value.id}.{node.attr}, which no shipped module may call"))
         elif isinstance(node, ast.Name) and node.id in FORBIDDEN_BUILTINS:
             found.append((line, f"uses the built-in {node.id}, which no shipped module may call"))
+        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
+            found.append((line, f"uses {node.id}, which no shipped module may use"))
     return sorted(set(found))
 
 

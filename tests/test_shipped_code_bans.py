@@ -3,17 +3,20 @@ CVE-2023-36844 and -36845, environment manipulation leading to code execution).
 
 Two checks hold the claim, and this file tests both:
 
-* ``tools/bundle.py`` refuses to build a module that imports ``subprocess``, ``pty``,
-  ``multiprocessing``, ``pickle``, ``marshal`` or ``shelve``, names an ``os`` exec, spawn, fork,
-  ``system`` or ``popen`` function, or names ``eval``, ``exec``, ``compile`` or ``__import__``
-  (``forbidden_uses``), so the release build itself stops on one;
+* ``tools/bundle.py`` refuses to build a module that imports a module that starts a process
+  (``subprocess``, ``pty``, ``multiprocessing``, ``asyncio``, ``concurrent`` and others), loads
+  objects or code (``pickle``, ``marshal``, ``shelve``, ``runpy``, ``code``, ``imp`` and others) or
+  is ``builtins``, names an ``os`` exec, spawn, fork, ``system`` or ``popen`` function, or names
+  ``eval``, ``exec``, ``compile``, ``__import__`` or ``__builtins__`` (``forbidden_uses``), so the
+  release build itself stops on one;
 * ``ShippedModuleTests`` walks every module the bundle embeds again, with its own, stricter rules
   (any attribute with such a function's name, ``getattr`` with such a name), and pins the two
   allowed exceptions: ``ctypes`` in ``pressure.py`` (``CDLL(None)``, the process's own C library,
   and ``sysctlbyname``: nothing is started) and ``importlib.import_module`` in ``app.py``'s probe,
   over the fixed ``PROBE_MODULES``.
 
-Both read the source, so they catch the plain spellings, not every way Python can reach a function.
+Both read the source, so they catch the plain spellings, not every way Python can reach a function
+(``getattr(os, "sys" + "tem")`` is not caught).
 The on-box PyEZ, ncclient and paramiko are not J-Wicket modules and are not checked here; ncclient
 and paramiko import ``subprocess`` themselves. The bundle's own importer compiles and executes the
 module sources embedded in the bundle file, and nothing else (``BundleRuntimeTests``).
@@ -39,9 +42,14 @@ TOOLS = REPO / "tools"
 PACKAGE_DIR = REPO / "src" / "jwicket"
 
 # The rules of this test, written out again rather than read from tools/bundle.py.
-BANNED_MODULES = ("subprocess", "pty", "multiprocessing", "pickle", "marshal", "shelve")
+BANNED_MODULES = (
+    "subprocess", "_posixsubprocess", "pty", "multiprocessing", "asyncio", "concurrent",
+    "pickle", "_pickle", "marshal", "shelve",
+    "runpy", "code", "codeop", "imp", "zipimport", "builtins", "_ctypes",
+)
 OS_FUNCTION = re.compile(r"^(system|popen|exec\w*|spawn\w*|fork\w*|posix_spawn\w*)\Z")
 BANNED_BUILTINS = ("eval", "exec", "compile", "__import__")
+BANNED_NAMES = (*BANNED_BUILTINS, "__builtins__")
 ONLY_IN = {"ctypes": "jwicket.pressure", "importlib": "jwicket.app"}
 # Everything pressure.py may take from ctypes: the types, CDLL, and the helpers that pass a buffer.
 CTYPES_ATTRIBUTES = {"CDLL", "POINTER", "byref", "c_char_p", "c_int", "c_size_t", "c_ulong", "c_void_p", "sizeof"}
@@ -106,11 +114,11 @@ def violations(module: str, source: str, filename: str) -> List[str]:
         # Stricter than the build: any attribute with such a name, whatever object it is read from.
         if isinstance(node, ast.Attribute) and OS_FUNCTION.match(node.attr):
             found.append(f"{where} uses .{node.attr}")
-        if isinstance(node, ast.Name) and node.id in BANNED_BUILTINS:
+        if isinstance(node, ast.Name) and node.id in BANNED_NAMES:
             found.append(f"{where} uses {node.id}")
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
             name = literal(node.args[1]) if len(node.args) > 1 else _NOT_A_LITERAL
-            if isinstance(name, str) and (OS_FUNCTION.match(name) or name in BANNED_BUILTINS):
+            if isinstance(name, str) and (OS_FUNCTION.match(name) or name in BANNED_NAMES):
                 found.append(f"{where} getattr(..., {name!r})")
     return found
 
@@ -211,10 +219,24 @@ class ShippedModuleTests(unittest.TestCase):
             "__import__('os')",
             "import ctypes",
             "from importlib import import_module",
+            "import asyncio\nasyncio.create_subprocess_exec('x')",
+            "from concurrent.futures import ProcessPoolExecutor",
+            "from _posixsubprocess import fork_exec",
+            "import _pickle",
+            "import builtins\nbuiltins.eval('1')",
+            "from builtins import __import__ as imp",
+            "__builtins__['eval']('1')",
+            "import runpy",
+            "import code",
+            "from codeop import compile_command",
+            "import imp",
+            "import zipimport",
+            "import _ctypes",
         ):
             with self.subTest(source=source):
                 self.assertTrue(violations("jwicket.example", source, "example.py"), source)
-        for source in ("import os\nos.getpid()", "re.compile('x')", "import json", "x.startswith('exec')"):
+        for source in ("import os\nos.getpid()", "re.compile('x')", "import json", "x.startswith('exec')",
+                       "import codecs", "import threading", "from . import code"):
             with self.subTest(source=source):
                 self.assertEqual(violations("jwicket.example", source, "example.py"), [])
         self.assertEqual(violations("jwicket.pressure", "import ctypes", "pressure.py"), [])
@@ -233,6 +255,7 @@ class BuildRefusalTests(unittest.TestCase):
         bundle = bundle_tool()
         self.assertLessEqual(set(BANNED_MODULES), set(bundle.FORBIDDEN_IMPORTS))
         self.assertLessEqual(set(BANNED_BUILTINS), set(bundle.FORBIDDEN_BUILTINS))
+        self.assertLessEqual(set(BANNED_NAMES), set(bundle.FORBIDDEN_BUILTINS) | set(bundle.FORBIDDEN_NAMES))
         self.assertEqual(dict(bundle.RESTRICTED_IMPORTS), {k: (v,) for k, v in ONLY_IN.items()})
         for name in ("system", "popen", "execv", "execve", "execlp", "spawnv", "spawnlp", "fork", "forkpty",
                      "posix_spawn", "posix_spawnp"):
@@ -267,17 +290,39 @@ class BuildRefusalTests(unittest.TestCase):
             ("__import__('os')", "uses the built-in __import__, which"),
             ("import ctypes", "imports ctypes, which only jwicket.pressure may use"),
             ("from importlib import import_module", "imports importlib, which only jwicket.app may use"),
+            ("import asyncio", "imports asyncio, which no shipped module may use"),
+            ("from asyncio import create_subprocess_exec", "imports asyncio, which"),
+            ("import asyncio.subprocess", "imports asyncio.subprocess, which"),
+            ("from concurrent.futures import ProcessPoolExecutor", "imports concurrent.futures, which"),
+            ("import concurrent.futures.process", "imports concurrent.futures.process, which"),
+            ("import _posixsubprocess", "imports _posixsubprocess, which"),
+            ("from _posixsubprocess import fork_exec", "imports _posixsubprocess, which"),
+            ("import _pickle", "imports _pickle, which"),
+            ("import builtins\nbuiltins.eval('1')", "line 1: imports builtins, which"),
+            ("from builtins import __import__ as load", "imports builtins, which"),
+            ("__builtins__['eval']('1')", "uses __builtins__, which no shipped module may use"),
+            ("x = __builtins__.exec", "uses __builtins__, which"),
+            ("import runpy", "imports runpy, which"),
+            ("import code", "imports code, which"),
+            ("from codeop import compile_command", "imports codeop, which"),
+            ("import imp", "imports imp, which"),
+            ("import zipimport", "imports zipimport, which"),
+            ("import _ctypes", "imports _ctypes, which"),
         ):
-            with self.subTest(source=source), self.assertRaises(bundle.BuildError) as caught:
-                self.check(source)
-            self.assertIn(why, str(caught.exception))
-            self.assertTrue(str(caught.exception).startswith("src/jwicket/example.py line "), str(caught.exception))
-            self.assertIn("(SECURITY.md, threat summary)", str(caught.exception))
+            with self.subTest(source=source):
+                with self.assertRaises(bundle.BuildError) as caught:
+                    self.check(source)
+                message = str(caught.exception)
+                self.assertIn(why, message)
+                self.assertTrue(message.startswith("src/jwicket/example.py line "), message)
+                self.assertIn("(SECURITY.md, threat summary)", message)
 
     def test_allowed(self) -> None:
         for source, name in (
             ("import os\nos.getpid()\nos.path.join('a', 'b')", "jwicket.example"),
             ("import re\nre.compile('x')", "jwicket.example"),
+            ("import codecs\nimport threading\nimport contextlib", "jwicket.example"),
+            ("from . import code", "jwicket.example"),
             ("from . import settings", "jwicket.example"),
             ("import ctypes\nctypes.CDLL(None)", "jwicket.pressure"),
             ("import importlib\nimportlib.import_module('json')", "jwicket.app"),
