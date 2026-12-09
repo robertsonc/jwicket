@@ -125,7 +125,11 @@ ROW_IDS = [
 ZONES = [("infra", []), ("internet", ["ae0.999"]), ("inet-sim-1", ["ae0.1985"]), ("inet-sim-2", ["ae0.1986"])]
 # Text the device's refusals carry, which must reach the diagnostic log only.
 DEVICE_TEXT = ("permission denied", "bad_element")
-# What a response must never carry (AC-001-13): the outbound-ssh client's secret and device id.
+# What a response must never carry (AC-001-13): the outbound-ssh client's secret and device id. No
+# recorded reply holds either (the narrowed filter fetches neither), so on these replies the check can fail
+# only if J-Wicket itself writes such a key. The replay keys on the imported INVENTORY_FILTER, so it would
+# answer a widened filter too: test_session.FilterTests.test_inventory_filter_is_narrow pins the filter,
+# and test_facts.py and test_http_server.py check a reply that holds a secret, on synthetic data.
 SECRET_MARKS = ("$9$", "<secret>", '"secret"', "device-id", "device_id")
 
 
@@ -428,7 +432,8 @@ class PyezErrorStandInTests(unittest.TestCase):
 class RecordedSrx4100HttpTests(ReplayCase):
     """The recorded replies over HTTP, signed in as each class: AC-004-02, -04 to -07, -09, -10 and -12 to
     -14 where these replies allow, and AC-001-09, -11, -13 and -16 for the inventory. Every response is
-    checked for the outbound-SSH secret and device id (AC-001-13)."""
+    checked for the outbound-SSH secret and device id (AC-001-13); no recorded reply holds either, so
+    that check cannot fail on reply content (SECRET_MARKS)."""
 
     def setUp(self) -> None:
         self.clock = FakeClock()
