@@ -22,7 +22,7 @@ from jwicket.logs import AuditTrail
 from jwicket.web.http import COOKIE_PLAIN
 from jwicket.web.server import JWicketServer
 
-from helpers import FakeDevice
+from helpers import FakeDevice, csrf_token
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -553,7 +553,8 @@ class LiveHttpBase(unittest.TestCase):
         return headers["set-cookie"].split(";", 1)[0]
 
     def get(self, path: str, cookie: Optional[str] = None) -> Tuple[int, Dict[str, str], Any]:
-        return self.request("GET", path, headers={"Cookie": cookie or self.cookie})
+        cookie = cookie or self.cookie
+        return self.request("GET", path, headers={"Cookie": cookie, "X-CSRF-Token": csrf_token(self.app, cookie)})
 
 
 
