@@ -18,7 +18,10 @@
 // window holds one host), and paints RT_FLOW lines as a summary (5-tuple, policy, zones, NAT, reason)
 // followed by the remaining fields. Copy line, the decoded panel and the tokenizer stay exact.
 //
-// CSV cells and file names come from format.js (csvCell, safeName), shared with Sessions.
+// Helpers that touch no DOM are exported for tests/js/logs.test.mjs: policySel, zoneOffset,
+// utcOffsetLabel, reportStart, bufferSince, hostOnly, quoteValue, termText, sessionIdOf, withEvent,
+// dedupeRead and countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared
+// with Sessions.
 
 import { csvCell, safeName } from '../format.js';
 import { Histogram, clock } from '../widgets/histogram.js';
@@ -89,7 +92,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
  * is resolved with the line's own zones (a global policy with no zones applies to any); null when
  * the inventory does not know the name or the zones do not single one row out.
  */
-function policySel(idx, name, from, to) {
+export function policySel(idx, name, from, to) {
   const p = idx ? idx.get(name) : null;
   if (!p) return null;
   if (!p.ambiguous) return p.id || null;
@@ -147,7 +150,7 @@ function zoneFormat(zone) {
 }
 
 /** Milliseconds `zone` is ahead of UTC at the instant `utcMs` (cached per quarter hour), through Intl. */
-function zoneOffset(utcMs, zone) {
+export function zoneOffset(utcMs, zone) {
   const f = zoneFormat(zone);
   if (!f || !Number.isFinite(utcMs)) return 0;
   const key = `${zone}|${Math.floor(utcMs / 900000)}`;
@@ -164,7 +167,7 @@ function zoneOffset(utcMs, zone) {
 }
 
 /** "UTC+1", "UTC\u22125:30" for an offset in ms. */
-function utcOffsetLabel(ms) {
+export function utcOffsetLabel(ms) {
   const m = Math.round(ms / 60000);
   const a = Math.abs(m);
   return `UTC${m >= 0 ? '+' : '\u2212'}${Math.floor(a / 60)}${a % 60 ? `:${pad2(a % 60)}` : ''}`;
@@ -174,11 +177,13 @@ function isoNoZone(ms) {
   return new Date(ms).toISOString().slice(0, 19);
 }
 
-function reportStart(ms) {
+/** The on-box report's start or stop time for `ms`: "2026-11-24T06:00:00" (the server's _REPORT_TIME). */
+export function reportStart(ms) {
   return isoNoZone(ms);
 }
 
-function bufferSince(ms) {
+/** The security log buffer's since time for `ms`: "2026-11-24.06:00:00" (the server's _BUFFER_TIME). */
+export function bufferSince(ms) {
   const iso = isoNoZone(ms);
   return `${iso.slice(0, 10)}.${iso.slice(11, 19)}`;
 }
@@ -199,7 +204,8 @@ function dayLabel(ms) {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
-function hostOnly(v) {
+/** An address without its "/prefix"; null for an empty value or a placeholder (N/A, None, -, 0x0). */
+export function hostOnly(v) {
   if (v === null || v === undefined) return null;
   const s = String(v).trim();
   if (!s || /^(?:N\/A|NA|None|NONE|UNKNOWN|unknown|-|0x0)$/.test(s)) return null;
@@ -222,14 +228,15 @@ const SAFE_VALUE = /^[A-Za-z0-9._\-/*@:]+$/;
 const SAFE_FREE = /^[A-Za-z0-9._\-/*@]+$/;
 
 /** Query text for a value: bare when the grammar reads it back unchanged, quoted otherwise. */
-function quoteValue(v, keyed) {
+export function quoteValue(v, keyed) {
   const s = String(v);
   const ok = keyed ? SAFE_VALUE : SAFE_FREE;
   if (s && ok.test(s) && !/^[-!]/.test(s) && !/^(and|or|not)$/i.test(s)) return s;
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
-function termText(key, value) {
+/** "key:value" (or the bare value without a key), the value as quoteValue writes it. */
+export function termText(key, value) {
   return key ? `${key}:${quoteValue(value, true)}` : quoteValue(value, false);
 }
 
@@ -240,14 +247,15 @@ function escapeRe(s) {
 const PLACEHOLDER = /^(?:N\/A|NA|None|NONE|UNKNOWN|unknown|-|0x0|)$/;
 const isPlaceholder = (v) => v === undefined || v === null || PLACEHOLDER.test(String(v).trim());
 
-function sessionIdOf(p) {
+/** The session id of a parsed line (RT_FLOW summary, else session-id or session-id-32); null if none. */
+export function sessionIdOf(p) {
   const fromFlow = p.flow && Number.isFinite(p.flow.sessionId) ? p.flow.sessionId : null;
   const raw = fromFlow !== null ? fromFlow : Number((p.fields && (p.fields['session-id'] || p.fields['session-id-32'])) || NaN);
   return Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 
 /** Buffer events carry fields the rendered line does not: fold them into a parse result copy. */
-function withEvent(p, ev, severities) {
+export function withEvent(p, ev, severities) {
   if (!ev) return p;
   const f = { ...(p.fields || {}) };
   const put = (k, v) => {
@@ -268,6 +276,30 @@ function withEvent(p, ev, severities) {
     if (i >= 0) severity = i;
   }
   return { ...p, fields: f, severity };
+}
+
+/**
+ * The items of one live read (report or buffer) that are new to the window. Each read asks again from
+ * the newest line's second, so lines already shown come back. The window is a multiset (`seen`: line
+ * to the number of rows holding it): the k-th copy of a line in one read is new only when the window
+ * holds fewer than k, so two identical lines logged in the same second both stay. `seen` is not changed.
+ */
+export function dedupeRead(items, seen) {
+  const batch = new Map();
+  const out = [];
+  for (const it of items) {
+    const n = (batch.get(it.line) || 0) + 1;
+    batch.set(it.line, n);
+    if (n > (seen.get(it.line) || 0)) out.push(it);
+  }
+  return out;
+}
+
+/** Counts a row's line into (`delta` 1) or out of (-1) the window multiset; a count of 0 is removed. */
+export function countSeen(seen, line, delta) {
+  const n = (seen.get(line) || 0) + delta;
+  if (n > 0) seen.set(line, n);
+  else seen.delete(line);
 }
 
 // ---- the stream: a variable-height virtual list ----------------------------------------------------
@@ -1789,13 +1821,7 @@ class LogsView {
   append(items, markers, dedupe, initial) {
     const added = [];
     for (const m of markers) added.push(this.markerRow(m));
-    const batch = new Map();
-    for (const it of items) {
-      if (dedupe) {
-        const n = (batch.get(it.line) || 0) + 1;
-        batch.set(it.line, n);
-        if (n <= (this.seen.get(it.line) || 0)) continue;
-      }
+    for (const it of dedupe ? dedupeRead(items, this.seen) : items) {
       const row = this.makeRow(it.line, it.ev);
       added.push(row);
       // The next report start / buffer since comes from the time as written (read as UTC), as before
@@ -1822,7 +1848,7 @@ class LogsView {
       this.rows.push(row);
       this.bySeq.set(row.seq, row);
       if (!row.marker) {
-        this.seen.set(row.line, (this.seen.get(row.line) || 0) + 1);
+        countSeen(this.seen, row.line, 1);
         this.hostAdd(row, 1);
       }
     }
@@ -1849,11 +1875,7 @@ class LogsView {
     const removed = this.rows.splice(0, k);
     for (const row of removed) {
       this.bySeq.delete(row.seq);
-      if (!row.marker) {
-        const n = (this.seen.get(row.line) || 0) - 1;
-        if (n > 0) this.seen.set(row.line, n);
-        else this.seen.delete(row.line);
-      }
+      if (!row.marker) countSeen(this.seen, row.line, -1);
       if (row.seq === this.selSeq) this.selSeq = null;
       if (row.seq === this.curSeq) this.curSeq = null;
     }
