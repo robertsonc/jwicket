@@ -70,10 +70,11 @@ All of these hold before step 0, and the record quotes each one.
 5. **A read-only pre-flight snapshot** of the device, taken on the day of the go and attached to it: the
    step 1 reads, with dev6 still running and no pending commit, and the dry run of step 0a, which writes
    nothing to the device.
-6. **The restricted operator for step 5 exists** before step 1, so that it is part of the baseline: a
-   local account in the built-in `read-only` class, with a password, such as the `ro` account of the
-   [sign-in matrix](../evidence/2026-12-07-srx4100-signin-matrix/README.md). A new account is the
-   owner's own commit before step 1, outside this plan.
+6. **The restricted operator for step 5 exists** before the pre-flight snapshot, so that it is part of
+   the baseline and no commit falls between steps 0 and 1: a local account in the built-in `read-only`
+   class, with a password, such as the `ro` account of the
+   [sign-in matrix](../evidence/2026-12-07-srx4100-signin-matrix/README.md). A new account is the owner's
+   own commit before the pre-flight snapshot, outside this plan.
 
 ### Access and authentication profile
 
@@ -126,9 +127,9 @@ A separate run, before the Alpha Exit run, with its own go.
   0a's commit stops dev6 before its confirm, as in
   [step 6](#step-6-uninstall-and-compare-with-the-baseline): left unconfirmed, the stanzas come back,
   but whether dev6 runs again is **unverified**. After 0b is confirmed, `rollback 2` (the configuration
-  before 0b's two commits) and a new `commit confirmed 5` restore the lines it deleted. After 0a is
-  confirmed, J-Wicket's files are gone, and the way back to dev6 is a new install, which this plan does
-  not make.
+  before 0b's two commits) and a new `commit confirmed 5` restore the lines it deleted; when the review
+  keeps every difference, 0b commits nothing and this does not apply. After 0a is confirmed,
+  J-Wicket's files are gone, and the way back to dev6 is a new install, which this plan does not make.
 
 **0a. Uninstall dev6 by M3, with the receipt that installed it.** On the lab server: check the image
 with `docker image inspect jwicket-install:0.1.0.dev6` (`sha256:a2b7a92c19eb…` in the dev6 record),
@@ -199,6 +200,9 @@ the released dev6 wheel. It has no receipt for this install, so it keeps the sha
    remove J-Wicket residue confirmed"` and `exit`. The first `delete` ran on this device in the QA sweep;
    the second has not run here.
 
+   When the review keeps every difference, there is nothing to delete: 0b makes no commit, the record
+   says so, and only the last **Pass** item below applies.
+
 **Pass (0b):**
 - `show | compare` before the commit shows only the reviewed deletions.
 - The commit is confirmed after the check.
@@ -217,8 +221,11 @@ and `/var/db/jwicket` is empty.
 - **Kind:** read-only, as `jwicket`.
 
 Reads:
-- `show system commit | no-more`. Its newest entry, step 0b's confirm, is the **pre-install commit**
-  for steps 3 and 6.
+- `show system commit | no-more`. Its newest entry at step 1, whatever made it, is the **pre-install
+  commit** for steps 3 and 6: normally step 0b's confirm, or step 0a's when 0b made no commit. The
+  record names its time, user and comment. The rollback numbers in steps 3 and 6 count from it, and
+  assume nothing else is committed from step 1 until step 6 ends; any other commit in that window moves
+  them, and the record says so.
 - In `display set` form: `show configuration system scripts`, `show configuration system extensions`,
   `show configuration system services`, and `show configuration system login | display set | match
   class` for the login classes in use and which account has which.
