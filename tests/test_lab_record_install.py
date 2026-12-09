@@ -1,7 +1,8 @@
 """tools/lab/record_install_replies.py (Q-INST-01) against a fake NETCONF session. Nothing here talks to a device.
 
-* ``RequestTests``: the closed list of requests is the installer preflight's reads, every one a read of
-  ``INSTALL_RPCS``, with get-configuration only under ``transport.CONFIG_FILTER``.
+* ``RequestTests``: the closed list of requests is the installer's reads (the preflight's and the later
+  steps' status read) plus the reversed rollback read, every one a read of ``INSTALL_RPCS``, with
+  get-configuration only under ``transport.CONFIG_FILTER``.
 * ``RefusalTests``: file-show, a get-configuration without that filter, every write RPC and any other
   request raise before anything is sent, both before a run and in the channel itself.
 * ``RecordTests``: what a run sends (only the fixed reads), what it writes (the layout, file modes,
@@ -201,7 +202,7 @@ class TempDir(unittest.TestCase):
 
 
 class RequestTests(unittest.TestCase):
-    def test_the_fixed_requests_are_the_preflight_reads(self) -> None:
+    def test_the_fixed_requests_are_the_installer_reads(self) -> None:
         def listing(name: str, path: str) -> Tuple[str, str, Tuple[Any, ...]]:
             return (name, "file-list", (("detail", True), ("path", path)))
 
@@ -969,7 +970,8 @@ class PyezEquivalenceTests(unittest.TestCase):
             device_factory=lambda **kw: device, config_factory=lambda dev: None, errors=ez_errors,
         )  # fmt: skip
         nc.open()
-        # The calls of workstation.Executor._preflight, _delta and transport.read_jet_status, in the recorder's order.
+        # The calls of workstation.Executor._preflight, _delta and transport.read_jet_status, in the recorder's
+        # order, then the reversed rollback read, which only the recorder sends.
         for name in ("get-software-information", "get-chassis-cluster-status", "get-chassis-inventory"):
             nc.read(name)
         nc.read("get-flow-session-information", summary=True)

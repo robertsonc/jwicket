@@ -26,12 +26,14 @@ No recorded set exists yet. The first will live in `recorded-srx4100-25.2R1-S1.4
 its release), and any later one in its own `recorded-<model>-<release>/`, beside `base/` and
 `scenarios/`, as `tests/fixtures/README.md` describes for the daemon's recorded sets. Each is written by
 the lab tool [`tools/lab/record_install_replies.py`](../../../tools/lab/record_install_replies.py), which
-sends only the preflight's read requests: the facts reads, the select-only `<get-configuration>` raw and
-inherited, `get-commit-information`, `file-list detail` of `plan.READ_DIRS` and `plan.S1_SCRIPT_DIRS`,
-the checksums the preflight reads (never `tls.key`), the extension-service status of `jwicket.py`, and
-`get-rollback-information` for one history entry in both argument orders, so that the two replies show
-which argument is the base. It never sends `file-show`, a `<get-configuration>` without the installer's
-filter, or a write. A set holds:
+sends only the installer's read requests (the preflight's, plus the extension-service status read of the
+steps after it, such as the health checks) and one extra read. The preflight's are the facts reads, the
+select-only `<get-configuration>` raw and inherited, `get-commit-information`, `file-list detail` of
+`plan.READ_DIRS` and `plan.S1_SCRIPT_DIRS`, the checksums the preflight reads (never `tls.key`), and
+`get-rollback-information` with `rollback` n+1 and `compare` n for one history entry n. The later steps'
+is the extension-service status of `jwicket.py`. The extra read is the same rollback with the arguments
+reversed, which the installer does not send, so that the two replies show which argument is the base. It
+never sends `file-show`, a `<get-configuration>` without the installer's filter, or a write. A set holds:
 
 - one file per reply, named as in the table below (`rollback-<a>-compare-<b>.xml` for the two rollback
   reads, `jet-application-status.xml` and `jet-status-command.xml` for the status), each the whole

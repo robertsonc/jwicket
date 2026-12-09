@@ -1,4 +1,4 @@
-"""Lab only: record the workstation installer's preflight read replies from a lab device (Q-INST-01).
+"""Lab only: record the workstation installer's read replies from a lab device (Q-INST-01).
 
 The installer's fixtures (tests/fixtures/install/) are synthetic. This tool reads the same replies from
 a real lab device, so recorded sets can sit beside them. It runs on a workstation or the lab server,
@@ -8,7 +8,9 @@ PyEZ stack (requirements-install.txt) and the installer's constants, imported fr
 
 What it sends, and nothing else: the closed tuple ``FIXED_REQUESTS``, built once from the installer's
 constants, plus ``get-rollback-information`` for one chosen history entry ``n`` in both argument orders
-(``rollback_requests``):
+(``rollback_requests``). These are the preflight's reads (``workstation.Executor._preflight`` and
+``_delta``), the extension-service status read of the steps after it, and one extra rollback read that
+the installer does not send:
 
 * the facts reads: ``get-software-information`` (also the Junos release for SOURCE.md),
   ``get-chassis-cluster-status``, ``get-chassis-inventory`` and the flow-session summary;
@@ -18,11 +20,14 @@ constants, plus ``get-rollback-information`` for one chosen history entry ``n`` 
 * ``file-list detail`` of ``plan.READ_DIRS`` and ``plan.S1_SCRIPT_DIRS``;
 * ``get-sha256-checksum-information`` of the files whose checksums the preflight reads (the three
   J-Wicket JET files, ``jwicket.ini`` and ``tls.crt``; never ``tls.key``);
-* the extension-service status of ``jwicket.py``: ``jet-application-status`` and the installer's
-  fixed fallback, the ``command`` RPC with ``transport.JET_STATUS_COMMAND``;
+* the extension-service status of ``jwicket.py``, which the steps after the preflight read
+  (``transport.read_jet_status``: the health checks, upgrade, restart, status and uninstall):
+  ``jet-application-status`` and the installer's fixed fallback, the ``command`` RPC with
+  ``transport.JET_STATUS_COMMAND``;
 * ``get-rollback-information`` with ``rollback`` n+1 and ``compare`` n (the installer's order: the
-  older configuration is the base), then with ``rollback`` n and ``compare`` n+1 (reversed). The two
-  replies show which argument Junos takes as the base (the direction check).
+  older configuration is the base), then with ``rollback`` n and ``compare`` n+1 (reversed, an extra
+  read the installer never sends). The two replies show which argument Junos takes as the base (the
+  direction check).
 
 ``check_request`` is the one choke point. It runs on every request before any connection is made, and
 again in ``PyezChannel.send`` before the request leaves. It refuses ``file-show`` (it reads any file the
@@ -221,7 +226,7 @@ def rollback_requests(sequence: int) -> Tuple[Request, Request]:
             f"rollback-{newer}-compare-{older}.xml",
             "get-rollback-information",
             (("rollback", newer), ("compare", older)),
-            note="reversed: the direction check",
+            note="reversed, not sent by the installer: the direction check",
         ),
     )
 
@@ -779,7 +784,7 @@ def resolve_login(
 
 def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
-        description="Lab only: record the installer's preflight read replies (Q-INST-01). Reads only.",
+        description="Lab only: record the installer's read replies (Q-INST-01). Reads only.",
         allow_abbrev=False,  # no prefix of --password-prompt stands for it
     )
     ap.add_argument("--host", default=None, help="the lab device; default JWICKET_SRX_HOST from --env-file")
