@@ -12,7 +12,8 @@ Stdlib only, Python 3.7 syntax, no network, no device. What each check covers:
 * the M18 offline kit takes wheels only, and the guide and Spec 006 give the same two pip commands;
 * status lines that the lab runs overtook stay corrected (the manual procedure as the only one run,
   M1 as run only against fakes, M3 as run once, C8 as unverified, a checksum commit that restarts
-  J-Wicket, the dev4 pointer, the host-key read).
+  J-Wicket, a previous build restarted even when the new one never started, the dev4 pointer, the
+  host-key read).
 """
 
 from __future__ import annotations
@@ -488,6 +489,17 @@ class StatusLineTests(unittest.TestCase):
         upgrade = flat(section(self.guide, "Upgrade"))
         self.assertNotIn("commits the new checksum, which restarts J-Wicket", upgrade)
         self.assertIn(f"`{s.plan.cli_restart(s.plan.DAEMON_FILE)}`", upgrade)
+
+    def test_upgrade_restarts_the_previous_build_only_if_the_new_one_started(self) -> None:
+        # After a failed check the previous build is restarted only when the new one was (or may have
+        # been) started; a refused restart leaves the previous build running (Spec 006 9.4 step 5).
+        workstation = (ROOT / "tools" / "jwicket_install" / "workstation.py").read_text(encoding="utf-8")
+        self.assertIn("self._restart_previous(stage, rolled, restart=self.new_build_started)", workstation)
+        self.assertIn('"The new build never started, so the previous build kept running."', workstation)
+        upgrade = flat(section(self.guide, "Upgrade"))
+        self.assertNotIn("the installer restarts the previous build once it has seen both", upgrade)
+        self.assertIn("it restarts the previous build if the commit or its restart started the new one", upgrade)
+        self.assertIn("If the device refused the restart, the new build never started", upgrade)
 
     def test_guide_command_and_dev4_pointer(self) -> None:
         self.assertNotIn("The `guide` command is not in the published dev4 installer wheel", self.flat)

@@ -1286,8 +1286,10 @@ NETCONF RPC), which did restart it there (owner-verified, not certified:
 [dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md),
 [dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). On a vSRX the spike saw a
 change to the application's statements restart it (**verified**, spike). If a check fails, the old
-bytes are copied back before the deadline, Junos rolls the checksum back, and the installer restarts
-the previous build once it has seen both. On the lab SRX4100, `file copy` (the installer's
+bytes are copied back before the deadline and Junos rolls the checksum back. Once the installer has
+seen both, it restarts the previous build if the commit or its restart started the new one, or may
+have (a restart with an unknown outcome counts as started). If the device refused the restart, the
+new build never started: the previous build kept running and is not restarted. On the lab SRX4100, `file copy` (the installer's
 `file-copy` RPC) onto an existing file overwrote it: the copies onto the two diagnostic names and onto
 `jwicket.py`, and the copy of `jwicket-prev.py` back onto `jwicket.py`, each left the copied bytes,
 as the installer's SHA-256 check after every copy and the records' file reads show (owner-verified,
