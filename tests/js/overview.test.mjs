@@ -47,7 +47,12 @@ function viaLogparse(line) {
 }
 
 const formOf = (line) => lp.parse(line).format;
-const pick = (form) => CORPUS.find((line) => formOf(line) === form);
+/** The one line of devserver-sample.txt in `form` that holds `text`; fails if there is not exactly one. */
+function devLine(form, text) {
+  const found = DEV.filter((line) => formOf(line) === form && line.includes(text));
+  assert.equal(found.length, 1, `one ${form} line in devserver-sample.txt with ${text}`);
+  return found[0];
+}
 
 test('the corpus holds deny lines in all three forms', () => {
   assert.equal(DOCS.length, 1, 'the documentation self-test line');
@@ -57,20 +62,23 @@ test('the corpus holds deny lines in all three forms', () => {
 });
 
 test('parseDeny reads a structured-data deny line', () => {
-  const line = DEV.find((l) => formOf(l) === 'rfc5424');
-  assert.ok(line, 'a structured-data line in devserver-sample.txt');
-  const d = parseDeny(line);
-  assert.equal(d.line, line);
-  assert.match(d.time, /^\d\d:\d\d:\d\d$/);
-  assert.ok(d.src && d.dst && d.sport && d.dport, 'addresses and ports');
-  assert.equal(d.proto, '6');
-  assert.equal(d.policy, 'deny-inbound');
-  assert.equal(d.from, 'untrust');
-  assert.equal(d.to, 'trust');
-  // application="UNKNOWN": the service is shown instead.
-  assert.equal(d.app, 'junos-telnet');
-  assert.equal(d.iface, 'ge-0/0/0.0');
-  assert.equal(d.reason, 'policy deny');
+  const line = devLine('rfc5424', '198.51.100.66/17821->203.0.113.2/3389');
+  assert.deepEqual(parseDeny(line), {
+    line,
+    time: '07:55:00',
+    src: '198.51.100.66',
+    sport: '17821',
+    dst: '203.0.113.2',
+    dport: '3389',
+    proto: '6',
+    policy: 'deny-inbound',
+    from: 'untrust',
+    to: 'trust',
+    // application="UNKNOWN": the service is shown instead.
+    app: 'junos-telnet',
+    iface: 'ge-0/0/0.0',
+    reason: 'policy deny',
+  });
 });
 
 test('parseDeny reads the documentation self-test line (no SD-ID, values with spaces)', () => {
@@ -92,31 +100,44 @@ test('parseDeny reads the documentation self-test line (no SD-ID, values with sp
 });
 
 test('parseDeny reads a BSD text deny line by position', () => {
-  const line = pick('bsd');
-  const d = parseDeny(line);
-  assert.match(line, /^[A-Z][a-z]{2} +\d{1,2} \d\d:\d\d:\d\d /);
-  assert.equal(d.time, /\d\d:\d\d:\d\d/.exec(line)[0]);
   // "session denied src/sport->dst/dport 0x0 junos-telnet 6(0) deny-inbound untrust trust ..."
-  assert.equal(d.proto, '6', 'from "6(0)"');
-  assert.equal(d.app, 'junos-telnet', 'the field after the connection tag');
-  assert.equal(d.policy, 'deny-inbound');
-  assert.equal(d.from, 'untrust');
-  assert.equal(d.to, 'trust');
-  assert.equal(d.iface, 'ge-0/0/0.0');
+  const line = devLine('bsd', '198.51.100.7/60229->203.0.113.2/445');
+  assert.match(line, /^[A-Z][a-z]{2} +\d{1,2} \d\d:\d\d:\d\d /);
+  assert.deepEqual(parseDeny(line), {
+    line,
+    time: '07:47:50',
+    src: '198.51.100.7',
+    sport: '60229',
+    dst: '203.0.113.2',
+    dport: '445',
+    proto: '6', // from "6(0)"
+    policy: 'deny-inbound',
+    from: 'untrust',
+    to: 'trust',
+    app: 'junos-telnet', // the field after the connection tag
+    iface: 'ge-0/0/0.0',
+    reason: null, // a known difference from logparse.js (below)
+  });
 });
 
 test('parseDeny reads a security log buffer deny line (no protocol, no interface)', () => {
-  const line = pick('buffer');
-  const d = parseDeny(line);
+  const line = devLine('buffer', '198.51.100.66/48897->203.0.113.2/1433');
   assert.match(line, /^\d{4}-\d\d-\d\d\.\d\d:\d\d:\d\d flowd: /);
-  assert.equal(d.time, /\d\d:\d\d:\d\d/.exec(line)[0]);
-  assert.equal(d.app, 'junos-telnet');
-  assert.equal(d.policy, 'deny-inbound');
-  assert.equal(d.from, 'untrust');
-  assert.equal(d.to, 'trust');
-  assert.equal(d.proto, null);
-  assert.equal(d.iface, null);
-  assert.equal(d.reason, null);
+  assert.deepEqual(parseDeny(line), {
+    line,
+    time: '08:01:52',
+    src: '198.51.100.66',
+    sport: '48897',
+    dst: '203.0.113.2',
+    dport: '1433',
+    proto: null,
+    policy: 'deny-inbound',
+    from: 'untrust',
+    to: 'trust',
+    app: 'junos-telnet',
+    iface: null,
+    reason: null,
+  });
 });
 
 test('parseDeny and logparse.js read the same fields from every deny line of the corpus', () => {
