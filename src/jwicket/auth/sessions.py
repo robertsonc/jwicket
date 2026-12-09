@@ -199,7 +199,8 @@ class SessionStore:
     @staticmethod
     def _presenting(client: object) -> Optional[str]:
         """The presenting request's address, or None for ``ANY_PEER``. Anything else (None, say) is a
-        TypeError: no value but ``ANY_PEER`` skips the check."""
+        TypeError: no value but ``ANY_PEER`` skips the check. ``get``, ``remove`` and ``ended`` call it
+        before looking at the token, so a wrong ``client`` is an error even when no session matches."""
         if isinstance(client, AnyPeer):
             return None
         if not isinstance(client, str):
@@ -246,6 +247,7 @@ class SessionStore:
     def ended(self, token: Optional[str], *, client: Peer) -> Optional[Ended]:
         """Why the session behind ``token`` ended, if this store remembers. Never authenticates. None
         also when ``client`` is another peer than the session signed in from."""
+        presenting = self._presenting(client)
         if not token:
             return None
         with self._lock:
@@ -253,7 +255,6 @@ class SessionStore:
         if found is None or self._wall() - found[0].at_wall > self._absolute:
             return None
         tombstone, mark = found
-        presenting = self._presenting(client)
         if presenting is not None and not hmac.compare_digest(self._peer_mark(presenting), mark):
             self._other_address(presenting)
             return None
@@ -334,6 +335,7 @@ class SessionStore:
         says; ``touch=False`` (a background request) leaves the idle clock where it was. From another
         peer than the session signed in from (``client``), None, and the session is left as it is:
         not refreshed, and not ended even when it has expired (the reaper ends it)."""
+        self._presenting(client)  # a wrong client is an error whether or not the token matches
         if not token:
             return None
         key = _digest(token)
@@ -371,6 +373,7 @@ class SessionStore:
         account's password, which gives everything the session gives; at the default per-person
         limit, two sign-ins by that account would end the session anyway. Sessions without a
         per-person key (the lab token's) never match."""
+        self._presenting(client)  # a wrong client is an error whether or not the token matches
         if not token:
             return None
         key = _digest(token)

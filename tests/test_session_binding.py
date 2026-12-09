@@ -173,6 +173,22 @@ class StoreBindingTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             self.store.ended(self.token, client=None)
 
+    def test_a_wrong_client_is_an_error_even_when_no_session_matches(self) -> None:
+        # The check comes before the token is looked at, so a caller that passes a missing address
+        # fails on an unknown or empty token too, not only on one that names a session.
+        lookups = {
+            "get": self.store.get,
+            "remove": self.store.remove,
+            "ended": self.store.ended,
+        }
+        for name, lookup in lookups.items():
+            for token in ("never-issued", "", None):
+                for client in (None, 123):
+                    with self.subTest(call=name, token=token, client=client):
+                        with self.assertRaises(TypeError):
+                            lookup(token, client=client)
+        self.assertEqual((self.store.count(), self.refused), (1, []))
+
     def test_the_same_junos_user_signing_in_again_ends_the_earlier_session_from_anywhere(self) -> None:
         device = FakeDevice("Carol")
         token, sess = self.store.create(user="Carol", backend="netconf", device=device, source=OPERATOR,
