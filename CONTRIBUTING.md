@@ -190,12 +190,15 @@ Pre-releases are lab-only and unsupported (owner decision,
    pushes the tag. Nobody else creates a `v*` tag.
 4. **What [`release.yml`](.github/workflows/release.yml) does:** `verify` (tag pattern, the three
    versions, the commit on `main`, the immutable-releases variable); `test` on Python 3.7 (the SRX's,
-   on ubuntu-22.04), 3.9 and 3.13; `build` on 3.12 (`dist/jwicket.py` twice and compared, the
-   isolated self-test, the op script, the installer wheel, `requirements-install.txt`, `SHA256SUMS`
-   and the release notes); `rebuild` on 3.7, 3.9 and 3.13, which must give the same `SHA256SUMS`; `attest`; and `publish`, which creates a draft
-   pre-release in the `lab-prerelease` environment, publishes it, runs `gh release verify` and
-   `verify-asset`, and deletes the release (the tag stays) if that fails. A `workflow_dispatch` run
-   is a dry run and never publishes.
+   on ubuntu-22.04), 3.9 and 3.13; `lint`, `js`, `install-test` and `install-autospec`, the commands
+   of the `ci.yml` jobs of the same names (`ansible`, `actionlint` and `container` run only in CI;
+   [Spec 006, section 11.3](docs/specs/006-installation.md#113-jobs) says why); `build` on 3.12,
+   only after all of these pass (`dist/jwicket.py` twice and compared, the isolated self-test, the
+   op script, the installer wheel, `requirements-install.txt`, `SHA256SUMS` and the release notes);
+   `rebuild` on 3.7, 3.9 and 3.13, which must give the same `SHA256SUMS`; `attest`; and `publish`,
+   which creates a draft pre-release in the `lab-prerelease` environment, publishes it, runs
+   `gh release verify` and `verify-asset`, and deletes the release (the tag stays) if that fails. A
+   `workflow_dispatch` run is a dry run and never publishes.
 5. **The release record.** After publication, run
    `make release-record TAG=vX.Y.Z.devN REPO=<owner>/<repo>`: it downloads the assets, verifies
    them, and writes `docs/releases/<tag>.sha256sums`, byte-identical to `SHA256SUMS`. Open a pull

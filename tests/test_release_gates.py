@@ -1,0 +1,177 @@
+"""release.yml builds only after the tagged commit passes ci.yml's checks again (Spec 006 section 11.3).
+
+release.yml's ``build`` needs ``test`` and four gate jobs that run the commands of ci.yml's jobs of the
+same names: ``lint`` (ruff, mypy), ``js`` (the browser-module tests, then regexvm with modifier groups
+on), ``install-test`` (the YAML contract tests) and ``install-autospec`` (the installer's tests against
+the real PyEZ, paramiko and scp signatures). These checks keep each gate equal to its ci.yml job, step
+by step; keep every other ci.yml job either matched by a release job or named in Spec 006 section
+11.3 with the reason it runs only in ci.yml; keep ``make test-js`` running the js job's commands; and
+keep the run with ``--js-regexp-modifiers`` failing, not skipping, where the engine has no modifier
+groups. The structural checks parse the YAML with PyYAML, as tests/test_workflows.py's do, and skip
+or fail the same way without it.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from typing import Any, Dict, List, Mapping, Tuple
+
+from test_workflows import CI, RELEASE, REPO, load_workflow, needs_of, read, steps, uses_of, uses_values
+
+# ci.yml's jobs that release.yml runs again under the same name, each before build.
+GATES = ("lint", "js", "install-test", "install-autospec")
+# ci.yml's jobs whose checks a release job makes: the release's own test (on 3.7, 3.9 and 3.13; ci.yml
+# also runs 3.11), build (the bundle built twice and compared) and rebuild (reproduce's comparison).
+MATCHED = {"test": "test", "bundle": "build", "reproduce": "rebuild"}
+# ci.yml's jobs that release.yml does not run; Spec 006 section 11.3 gives the reason for each.
+CI_ONLY = ("ansible", "actionlint", "container")
+
+MAKEFILE = REPO / "Makefile"
+SPEC = REPO / "docs" / "specs" / "006-installation.md"
+REGEXVM_TESTS = REPO / "tests" / "js" / "regexvm.test.mjs"
+REQUIRE_MODIFIERS = "JWICKET_REQUIRE_REGEXP_MODIFIERS"
+JS_RUN = "node --test tests/js/*.test.mjs"
+MODIFIER_RUN = "node --js-regexp-modifiers --test tests/js/regexvm.test.mjs"
+
+Command = Tuple[str, Tuple[Tuple[str, str], ...], str]
+
+
+def commands(job: Mapping[str, Any]) -> List[Command]:
+    """``(run, env, working-directory)`` of every step that runs a script, in order."""
+    found: List[Command] = []
+    for step in steps(job):
+        if "run" in step:
+            env = tuple(sorted((str(k), str(v)) for k, v in (step.get("env") or {}).items()))
+            found.append((str(step["run"]), env, str(step.get("working-directory", ""))))
+    return found
+
+
+def tool_versions(job: Mapping[str, Any]) -> Dict[str, str]:
+    """The interpreter each setup action asks for: ``{"python": "3.12"}``, ``{"node": "22"}``."""
+    versions: Dict[str, str] = {}
+    for step in uses_of(job, "actions/setup-python"):
+        versions["python"] = str(step["with"]["python-version"])
+    for step in uses_of(job, "actions/setup-node"):
+        versions["node"] = str(step["with"]["node-version"])
+    return versions
+
+
+def make_recipe(target: str) -> List[str]:
+    """The recipe lines of a Makefile target, without their leading tab."""
+    lines = read(MAKEFILE).splitlines()
+    start = lines.index(f"{target}:") + 1
+    recipe = []
+    for line in lines[start:]:
+        if not line.startswith("\t"):
+            break
+        recipe.append(line[1:])
+    return recipe
+
+
+def spec_section(heading: str) -> str:
+    text = read(SPEC)
+    start = text.index(f"\n{heading}")
+    end = text.index("\n### ", start + 1)
+    return text[start:end]
+
+
+class TextChecks(unittest.TestCase):
+    """Run without PyYAML."""
+
+    def test_every_setup_node_keeps_no_cache(self) -> None:
+        for path in (RELEASE, CI):
+            text = read(path)
+            with self.subTest(workflow=path.name):
+                nodes = sum(1 for v in uses_values(text) if v.startswith("actions/setup-node@"))
+                self.assertGreater(nodes, 0)
+                no_cache = re.findall(r"(?m)^\s*package-manager-cache: false\s*$", text)
+                self.assertEqual(len(no_cache), nodes)
+
+    def test_the_regexvm_tests_fail_without_modifier_groups_when_required(self) -> None:
+        source = read(REGEXVM_TESTS)
+        self.assertIn(f"if (process.env.{REQUIRE_MODIFIERS} === '1') {{", source)
+        self.assertIn("assert.ok(MODIFIERS, ", source)
+        for path in (RELEASE, CI):
+            with self.subTest(workflow=path.name):
+                self.assertIn(f'{REQUIRE_MODIFIERS}: "1"', read(path))
+
+    def test_make_test_js_runs_the_js_jobs_commands(self) -> None:
+        recipe = [line.replace("$(NODE)", "node") for line in make_recipe("test-js")]
+        self.assertEqual(recipe, [JS_RUN, f"{REQUIRE_MODIFIERS}=1 {MODIFIER_RUN}"])
+        self.assertIn("NODE ?= node", read(MAKEFILE).splitlines())
+
+    def test_spec_names_every_gate_and_every_ci_only_job(self) -> None:
+        section = spec_section("### 11.3 Jobs")
+        for name in GATES + CI_ONLY:
+            with self.subTest(job=name):
+                self.assertTrue(f"`{name}`" in section, f"Spec 006 section 11.3 does not name `{name}`")
+
+
+class GateTests(unittest.TestCase):
+    release: Dict[str, Any]
+    ci: Dict[str, Any]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.release = load_workflow(RELEASE)["jobs"]
+        cls.ci = load_workflow(CI)["jobs"]
+
+    def test_build_waits_for_test_and_every_gate(self) -> None:
+        needs = set(needs_of(self.release["build"]))
+        self.assertLessEqual({"verify", "test", *GATES}, needs)
+        for name in GATES:
+            with self.subTest(job=name):
+                self.assertEqual(needs_of(self.release[name]), ("verify",))
+
+    def test_every_ci_job_is_a_gate_matched_or_named_as_ci_only(self) -> None:
+        self.assertEqual(set(self.ci), set(GATES) | set(MATCHED) | set(CI_ONLY))
+        for name in GATES + tuple(MATCHED.values()):
+            with self.subTest(job=name):
+                self.assertIn(name, self.release)
+        for name in CI_ONLY:
+            with self.subTest(job=name):
+                self.assertNotIn(name, self.release)
+
+    def test_each_gate_runs_its_ci_jobs_commands(self) -> None:
+        for name in GATES:
+            ours, theirs = self.release[name], self.ci[name]
+            with self.subTest(job=name):
+                self.assertEqual(commands(ours), commands(theirs))
+                self.assertEqual(ours.get("env"), theirs.get("env"))
+                self.assertEqual(tool_versions(ours), tool_versions(theirs))
+                self.assertEqual(ours["runs-on"], theirs["runs-on"])
+
+    def test_the_gates_check_out_the_tagged_commit_and_keep_no_cache(self) -> None:
+        for name in GATES:
+            job = self.release[name]
+            with self.subTest(job=name):
+                checkout = uses_of(job, "actions/checkout")
+                self.assertEqual(len(checkout), 1)
+                self.assertEqual(checkout[0]["with"]["ref"], "${{ github.sha }}")
+                self.assertIs(checkout[0]["with"]["persist-credentials"], False)
+                for step in uses_of(job, "actions/setup-python") + uses_of(job, "actions/setup-node"):
+                    self.assertFalse({"cache", "cache-dependency-path"} & set(step["with"]))
+                for step in uses_of(job, "actions/setup-node"):
+                    self.assertIs(step["with"]["package-manager-cache"], False)
+                self.assertNotIn("outputs", job)  # nothing a gate computes reaches build
+
+    def test_the_js_jobs_run_regexvm_again_with_modifier_groups_required(self) -> None:
+        for workflow, jobs in (("release.yml", self.release), ("ci.yml", self.ci)):
+            with self.subTest(workflow=workflow):
+                expected = [(JS_RUN, (), ""), (MODIFIER_RUN, ((REQUIRE_MODIFIERS, "1"),), "")]
+                self.assertEqual(commands(jobs["js"]), expected)
+
+    def test_the_release_lint_job_is_the_only_install_not_pinned_by_hash(self) -> None:
+        # requirements-dev.txt pins ruff and mypy by version only; every other install in release.yml
+        # requires hashes. A second unhashed install would need its own review.
+        unhashed = []
+        for name, job in self.release.items():
+            for run, _, _ in commands(job):
+                if "pip install" in run and "--require-hashes" not in run:
+                    unhashed.append((name, run))
+        self.assertEqual(unhashed, [("lint", "python -m pip install -r requirements-dev.txt")])
+
+
+if __name__ == "__main__":
+    unittest.main()
