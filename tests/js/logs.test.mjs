@@ -1,9 +1,10 @@
 // Tests for the helpers of views/logs.js that touch no DOM: the Policies link (policySel), the device
 // zone (zoneOffset, utcOffsetLabel), the live report and buffer times (reportStart, bufferSince)
 // against the server's patterns, click-to-filter text (quoteValue, termText) read back through
-// query.parse, line fields (hostOnly, sessionIdOf, withEvent) and the live de-duplication (dedupeRead,
-// countSeen). Spec 004 UI-004-19, UI-004-35 and UI-004-39; this supports AC-004-20, which stays a
-// browser check. Lines below are synthetic. Run: node --test tests/js/*.test.mjs
+// query.parse, the queries of the links to Policies, Sessions and "Only this flow" (policyNameQuery,
+// zonePairQuery, sessionTerms, flowQuery), line fields (hostOnly, sessionIdOf, withEvent) and the live
+// de-duplication (dedupeRead, countSeen). Spec 004 UI-004-19, UI-004-35 and UI-004-39; this supports
+// AC-004-20, which stays a browser check. Lines below are synthetic. Run: node --test tests/js/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
