@@ -9,7 +9,7 @@
 # which write the same license into each asset themselves (tests/test_license.py holds them together).
 [project]
 name = "jwicket"
-version = "0.1.0.dev6"
+version = "0.1.0.dev7"
 description = "On-box, read-first web UI for Juniper SRX firewalls (foundation stage, not for production)"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
