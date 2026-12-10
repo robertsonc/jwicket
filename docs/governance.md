@@ -1569,8 +1569,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
   and that nobody has recorded.
 - **Method:** `extension-service-start`'s `output` over NETCONF; NETCONF on port 22 with both
   statements; `op url` against a GitHub release URL (redirect, HTTPS) and a local path;
-  `jcs.get_input` under `op` and `op url`; `sysctl`, `openssl` and an HTTPS connection to the listen
-  address from an op script (M4's TLS pair and check C8); `file copy https://` against an untrusted
+  `jcs.get_input` under `op` and `op url`; `sysctlbyname` through `ctypes` (the veriexec read),
+  `openssl` and an HTTPS connection to the listen address from an op script (M4's TLS pair and check
+  C8); `file copy https://` against an untrusted
   certificate and a GitHub asset URL; refresh-from with an unconfigured name and an absent file;
   removing `netconf ssh` under an open session; the host-key fingerprint in the CLI; the CLI's
   prompts, pager and errors (for the deferred SSH-CLI driver); `load set <file>` with a relative

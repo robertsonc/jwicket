@@ -887,8 +887,8 @@ runs from the container, so it needs a route to the listen address; and a contai
 ## M4: on-box op script, run locally
 
 **Unverified on a device.** No op script step has run on a device; whether an op script may write the
-script directories, run `sysctl`, run `openssl` or open a connection to the listen address is
-**unknown** (Q-INST-01, Q-INST-05).
+script directories, call `sysctlbyname` through `ctypes` (its veriexec read; it starts no process), run
+`openssl` or open a connection to the listen address is **unknown** (Q-INST-01, Q-INST-05).
 
 For administrators with only the Junos CLI. The op script `jwicket-install-op.py` carries M1's plan
 and checks and the SHA-256 of the tag's `jwicket.py`; Junos runs it with your account's rights, on
@@ -1016,7 +1016,7 @@ What it may ask you, each typed exactly, in this order:
 
 | Prompt | When |
 | --- | --- |
-| The veriexec state | It cannot run `sysctl` itself: in another session run `start shell sh`, `sysctl security.mac.veriexec.state`, `exit`, and type what it printed (recorded as "read by hand"), or press Enter |
+| The veriexec state | It could not read the state itself (its `sysctlbyname` read failed or gave no value it accepts): in another session run `start shell sh`, `sysctl security.mac.veriexec.state`, `exit`, and type what it printed (recorded as "read by hand"), or press Enter |
 | `uninstall` | J-Wicket is already installed: type `uninstall` to plan its removal, or Enter for an install, upgrade or repair |
 | The listen address | The device address your browser reaches, an IP address (fxp0's when you manage the device through fxp0) |
 | An override flag, such as `--ack-managed` or `--lab-hardware` | A refusal that has an override: type the flag to continue (recorded), or Enter to stop |
