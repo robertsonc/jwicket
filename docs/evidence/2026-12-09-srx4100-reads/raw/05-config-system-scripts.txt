@@ -1,0 +1,2 @@
+### show configuration system scripts | display set | no-more
+set system scripts language python3

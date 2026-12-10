@@ -1,0 +1,40 @@
+### show security pki ca-certificate brief | no-more
+LSYS: root-logical-system
+  CA profile: aamw-ca
+Certificate identifier: aamw-ca
+  Issued to: SecIntel (junipersecurity.net) subCA for SRX devices, Issued by: C = US, O = Juniper Networks Inc, OU = SecIntel, CN = SecIntel (junipersecurity.net) CA, emailAddress = secintel-ca@juniper.net
+  Validity:
+    Not before: 05-19-2015 22:12 UTC
+    Not after: 05- 1-2045 15:00 UTC
+  Public key algorithm: rsaEncryption(2048 bits)
+  Keypair Location: Keypair generated locally
+
+LSYS: root-logical-system
+  CA profile: sd_cloud_ca
+Certificate identifier: sd_cloud_ca
+  Issued to: SDonCloud Root Certificate Authority, Issued by: C = US, O = Juniper Networks, OU = SDonCloud, ST = California, CN = SDonCloud Root Certificate Authority, L = Sunnyvale
+  Validity:
+    Not before: 12- 1-2021 04:44 UTC
+    Not after: 12- 1-2031 05:44 UTC
+  Public key algorithm: rsaEncryption(2048 bits)
+  Keypair Location: Keypair generated locally
+
+LSYS: root-logical-system
+  CA profile: aamw-secintel-ca
+Certificate identifier: aamw-secintel-ca
+  Issued to: SecIntel (junipersecurity.net) CA, Issued by: C = US, O = Juniper Networks Inc, OU = SecIntel, CN = SecIntel (junipersecurity.net) CA, emailAddress = secintel-ca@juniper.net
+  Validity:
+    Not before: 05-19-2015 03:22 UTC
+    Not after: 05-16-2045 03:22 UTC
+  Public key algorithm: rsaEncryption(2048 bits)
+  Keypair Location: Keypair generated locally
+
+LSYS: root-logical-system
+  CA profile: aamw-cloud-ca
+Certificate identifier: aamw-cloud-ca
+  Issued to: SecIntel (junipersecurity.net) subCA for Cloud, Issued by: C = US, O = Juniper Networks Inc, OU = SecIntel, CN = SecIntel (junipersecurity.net) CA, emailAddress = secintel-ca@juniper.net
+  Validity:
+    Not before: 05-19-2015 21:05 UTC
+    Not after: 05- 1-2045 15:00 UTC
+  Public key algorithm: rsaEncryption(2048 bits)
+  Keypair Location: Keypair generated locally

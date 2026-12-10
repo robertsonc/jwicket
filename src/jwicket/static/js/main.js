@@ -16,6 +16,7 @@ import * as format from './format.js';
 import * as api from './api.js';
 import { SCHEMES, logoMark, schemeId } from './brand.js';
 import { haModeLabel, haReason, haSummary, peerHealth } from './ha.js';
+import { aboutFacts, buildLine } from './about.js';
 import { Palette } from './widgets/palette.js';
 
 const { h, icon, put, stateCard, vis } = dom;
@@ -1688,6 +1689,26 @@ function openDevicePanel() {
   openPanel({ title: 'What you are looking at', content });
 }
 
+/**
+ * About J-Wicket: the pre-release label, the version and build, the backend, the session limits, that
+ * it only reads, and where the documentation is (about.js). From the rail and the command palette, so
+ * it is there with the rail collapsed and on a phone, where the rail's foot is hidden. It uses only
+ * what GET /api/session or the sign-in reply already gave this tab; both carry the version and the
+ * build of the process that answered (api.py release_facts).
+ */
+function openAbout() {
+  const s = S.session || S.server || {};
+  const rows = aboutFacts(s, { sessionLine: S.session ? sessionFact() : null });
+  const grid = h(
+    'dl',
+    { class: 'facts-grid' },
+    rows.map((r) => fact(r.label, h('span', { class: [r.mono && 'mono', r.warn && 'prerelease'] }, r.value), r.notes.map((n) => h('span', { class: 'note' }, n)))),
+  );
+  const line = buildLine(s);
+  const copyBtn = h('button', { class: 'btn sm', type: 'button', on: { click: () => copy(line, 'Version and build copied.') } }, icon('copy'), 'Copy version and build');
+  openPanel({ title: 'About J-Wicket', content: h('div', { class: 'panel-section' }, grid), actions: [copyBtn] });
+}
+
 function openManagedPanel() {
   const snap = S.lastInventory;
   if (!snap) return;
@@ -1745,10 +1766,11 @@ function renderRailFoot() {
     h('button', { class: 'rail-item', type: 'button', title: label, 'aria-label': label, on: { click: onClick }, ...extra }, icon(iconName), h('span', { class: 'rail-label' }, label));
   const version = (S.session && S.session.version) || (S.server && S.server.version) || '';
   put(RAIL.foot, 
+    btn('About J-Wicket', 'info', openAbout),
     btn('Keyboard shortcuts', 'keyboard', showKeys),
     btn(comfy ? 'Dense rows' : 'Comfortable rows', 'rows', toggleDensity, { 'aria-pressed': comfy ? 'true' : 'false' }),
     btn(collapsed ? 'Expand the rail' : 'Collapse the rail', 'sidebar', toggleRail),
-    h('div', { class: 'rail-ver' }, `J-Wicket ${version}`.trim(), h('br'), 'read-only build'),
+    h('div', { class: 'rail-ver' }, `J-Wicket ${version}`.trim(), h('br'), 'lab pre-release, read-only'),
   );
 }
 
@@ -1895,6 +1917,7 @@ function paletteItems() {
     ...SCHEMES.filter((s) => s.id !== currentScheme()).map((s) => ({ id: `action:scheme:${s.id}`, group: 'Actions', label: `Use the ${s.label} colour scheme`, detail: s.detail, icon: 'info', keywords: 'theme scheme colour color palette hpe obsidian phosphor nordic steel colourblind colorblind', run: () => setScheme(s.id) })),
     { id: 'action:density', group: 'Actions', label: comfy ? 'Use dense rows' : 'Use comfortable rows', icon: 'rows', keywords: 'density compact spacing', run: toggleDensity },
     { id: 'action:rail', group: 'Actions', label: railCollapsed() ? 'Expand the rail' : 'Collapse the rail', hint: ['['], icon: 'sidebar', keywords: 'sidebar navigation', run: toggleRail },
+    { id: 'action:about', group: 'Actions', label: 'About J-Wicket', detail: 'Version, build and pre-release status', icon: 'info', keywords: 'about version build digest release notes pre-release unsupported lab security documentation', run: openAbout },
     { id: 'action:keys', group: 'Actions', label: 'Show keyboard shortcuts', hint: ['?'], icon: 'keyboard', keywords: 'help keys', run: showKeys },
     { id: 'action:device', group: 'Actions', label: 'What you are looking at (device details)', icon: 'server', keywords: 'device identity ha cluster release read as source time zone', run: openDevicePanel },
     { id: 'action:link', group: 'Actions', label: 'Copy a link to this view', icon: 'link', keywords: 'share url', run: () => copy(location.href, 'Link copied. It holds the view and its filters, not device data.') },
@@ -2385,7 +2408,16 @@ function signInUnavailableText(data) {
     return `${text} Ask a colleague to sign out, or try again later.`;
   }
   const base = String(d.error || 'Sign-in is not available right now.').trim();
-  return `${base} J-Wicket cannot tell when the device's management service will answer; try again in a minute.`;
+  if (d.reason === 'unavailable') {
+    // The management service did not answer. The 503 does not tell a client without a session whether
+    // it refused or timed out, so the advice names a common cause without claiming it.
+    return `${base} If this persists, an administrator can check that NETCONF is enabled: show configuration system services netconf.`;
+  }
+  // A 503 without a reason is a sign-in that failed on the device in another way (kind `failed` or
+  // `session-lost`, for example ConnectNotMasterError): the management service answered, so the
+  // NETCONF advice would name the wrong cause. Claim no cause and no timing; the server logs the
+  // device's own text at INFO ("sign-in from ... refused").
+  return `${base} If this persists, an administrator can find the reason in the J-Wicket diagnostic log.`;
 }
 
 let signingOut = false;

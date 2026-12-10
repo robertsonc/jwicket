@@ -15,9 +15,12 @@ backend, so that two builds of the same tree are byte-identical on any machine a
 
 The wheel declares no ``Requires-Dist``: its dependencies are installed from the release's
 hash-pinned ``requirements-install.txt`` (``pip install --require-hashes -r``), then the wheel with
-``--no-deps``, so nothing is ever resolved from an index without a hash. Every module must parse with
-Python 3.7's grammar (Spec 006 revision 4: the on-box op script embeds the plan modules, and the unit
-tests run on 3.7), which the build checks where the running Python can (``feature_version``, 3.8+).
+``--no-deps``, so nothing is ever resolved from an index without a hash. It declares the project's
+license (``License: Apache-2.0``, as ``pyproject.toml``) and carries the repository's ``LICENSE`` and
+``NOTICE`` in its ``.dist-info`` directory, as Apache License 2.0 section 4 asks of a redistribution.
+Every module must parse with Python 3.7's grammar (Spec 006 revision 4: the on-box op script embeds the
+plan modules, and the unit tests run on 3.7), which the build checks where the running Python can
+(``feature_version``, 3.8+).
 
 Usage::
 
@@ -71,6 +74,12 @@ REQUIRES_PYTHON = ">=3.8"
 # The grammar every module of the package must parse with (the SRX's Python 3.7, Q-RT-01).
 MIN_PYTHON = (3, 7)
 WHEEL_TAG = "py3-none-any"
+# The project's license (pyproject.toml [project] license) and the files that go with it, read from the
+# repository root into the wheel's .dist-info directory. Metadata 2.1 has no License-Expression field
+# (that is 2.4, which older pip may not read), so the SPDX expression goes in the License field.
+LICENSE_EXPRESSION = "Apache-2.0"
+LICENSE_CLASSIFIER = "License :: OSI Approved :: Apache Software License"
+LICENSE_FILES: Tuple[str, ...] = ("LICENSE", "NOTICE")
 GENERATOR = "jwicket tools/build_wheel.py"
 
 # A ZIP timestamp cannot be earlier than 1980-01-01 00:00:00 UTC.
@@ -243,6 +252,8 @@ def _metadata(version: str) -> bytes:
         f"Name: {DISTRIBUTION}",
         f"Version: {version}",
         f"Summary: {SUMMARY}",
+        f"License: {LICENSE_EXPRESSION}",
+        f"Classifier: {LICENSE_CLASSIFIER}",
         f"Requires-Python: {REQUIRES_PYTHON}",
         "",
         "Install the dependencies first, from the same release: pip install --require-hashes -r "
@@ -266,7 +277,7 @@ def wheel_name(version: str) -> str:
     return f"{PACKAGE}-{version}-{WHEEL_TAG}.whl"
 
 
-def build(package_dir: Path = DEFAULT_PACKAGE_DIR, *, source_date_epoch: int) -> Wheel:
+def build(package_dir: Path = DEFAULT_PACKAGE_DIR, *, source_date_epoch: int, license_dir: Path = REPO_ROOT) -> Wheel:
     version = read_version(package_dir)
     files = package_files(package_dir)
     check_sources(files)
@@ -281,6 +292,14 @@ def build(package_dir: Path = DEFAULT_PACKAGE_DIR, *, source_date_epoch: int) ->
     contents.append((f"{dist_info}/WHEEL", _wheel_file()))
     contents.append((f"{dist_info}/entry_points.txt", _entry_points()))
     contents.append((f"{dist_info}/top_level.txt", f"{PACKAGE}\n".encode("ascii")))
+    for name in LICENSE_FILES:
+        path = license_dir / name
+        if path.is_symlink() or not path.is_file():
+            raise BuildError(f"{path} is not a regular file; the wheel carries the license files")
+        try:
+            contents.append((f"{dist_info}/{name}", path.read_bytes()))
+        except OSError as exc:
+            raise BuildError(f"cannot read {path}: {exc}") from exc
     record_lines = [f"{name},{_record_hash(data)},{len(data)}" for name, data in contents]
     record_lines.append(f"{dist_info}/RECORD,,")
     contents.append((f"{dist_info}/RECORD", ("\n".join(record_lines) + "\n").encode("ascii")))

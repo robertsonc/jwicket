@@ -1,5 +1,11 @@
 # Install J-Wicket dev4 on a fresh lab vSRX
 
+> **Pinned to `v0.1.0.dev4` and kept for history.** This page installs dev4 and links the dev4
+> install guide; it is not updated for later pre-releases. The `v0.1.0.dev4` section of
+> [CHANGELOG.md](../CHANGELOG.md) lists what was found after dev4 was published, among it that
+> Junos 25.2R1-S1.4 rejects the status RPC dev4's installers use. To choose a method for a current
+> pre-release, start at [Which install path is mine?](install.md#which-install-path-is-mine).
+
 This procedure installs the published read-only prerelease on a **fresh, standalone lab vSRX** with a directly reachable private management IPv4 address and SSH on port 22. It is not for production, an upgrade, a centrally managed device, or a forwarded lab endpoint. For those cases, see the [full dev4 install guide](https://github.com/robertsonc/jwicket/blob/v0.1.0.dev4/docs/install.md). The published dev4 wheel does not have a `guide` command.
 
 Have the lab console or a trusted administrator session available. Start with a vSRX that already has its management IP, hostname and SSH configured. If the vSRX is factory-default, [set up basic management first](https://github.com/robertsonc/jwicket/blob/v0.1.0.dev4/docs/install.md#a-factory-default-vsrx-and-lab-platforms). Run workstation commands in a shell such as Bash or Zsh. Keep that shell open so the variables carry across steps.
