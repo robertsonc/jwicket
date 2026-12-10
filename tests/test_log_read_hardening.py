@@ -17,6 +17,8 @@ from jwicket.junos.errors import RpcFailed
 from jwicket.logs import AuditTrail
 from jwicket.web.http import COOKIE_PLAIN, Request, Response
 
+from helpers import csrf_token
+
 
 class AuditRecorder(AuditTrail):
     def __init__(self) -> None:
@@ -44,7 +46,9 @@ class ReadGuardTests(unittest.TestCase):
         return self.app.sessions.create(user=user, backend="fixture", device=MagicMock(), source="operator")[0]
 
     def request(self, token: str, path: str, **query: str) -> Request:
-        return Request("GET", path, query, {"Cookie": f"{COOKIE_PLAIN}={token}"}, "operator", False)
+        cookie = f"{COOKIE_PLAIN}={token}"
+        return Request("GET", path, query, {"Cookie": cookie, "X-CSRF-Token": csrf_token(self.app, cookie)}, "operator",
+                       False)
 
     def test_fresh_log_access_is_audited_by_server_state_even_for_a_time_window(self) -> None:
         token = self.token("operator")

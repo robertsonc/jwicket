@@ -19,8 +19,15 @@ except where a step says "verified (spike)" or "verified on SRX4100". The spike 
 one vSRX 24.4R2-S3.5 on 2026-11-23 ([spike evidence](evidence/2026-11-23-vsrx-spike/README.md)). On
 2026-11-24 J-Wicket's own bundle ran on the project owner's lab SRX4100, Junos 25.2R1-S1.4, installed
 by hand with [deploy-lab.md](deploy-lab.md) ([SRX4100 evidence](evidence/2026-11-24-srx4100-lab/README.md)):
-the statements and files the installers write, typed by a person, not sent by an installer. The only
-install procedure that has run on a device is still that manual one.
+the statements and files the installers write, typed by a person, not sent by an installer. Since
+then two installers have run on that SRX4100, owner-verified and not certified: the workstation
+installer (M1) installed, uninstalled, reverted and upgraded J-Wicket
+([dev4 record](evidence/2026-11-30-srx4100-dev4-status-replies/README.md),
+[Q-INST-06 runs](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
+[dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)), and its container (M3) installed
+and upgraded it ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
+[dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). No other method has run on a
+device.
 
 What the SRX4100 run verified, by hand, that the installers rely on:
 
@@ -39,16 +46,20 @@ What the SRX4100 run verified, by hand, that the installers rely on:
   `system management-instance`; SSH local forwarding refused (`administratively prohibited`).
 
 Still **unverified**: `checksum sha-256` on JET files (Q-INST-02), every RPC an installer sends
-(Q-INST-01), the bootstrap pattern (Q-INST-03), the owner and mode a file gets when an installer
-copies it (Q-INST-01), and the installer's own certificate, its upload and check C8 (Q-INST-06).
+(Q-INST-01), the bootstrap pattern (Q-INST-03) and the owner and mode a file gets when an installer
+copies it (Q-INST-01). The installer's own certificate, its upload and check C8 have passed in M1's
+and M3's runs on that SRX4100 (C8: 200 over HTTPS with the pinned certificate), owner-verified and
+not certified until Q-INST-06 ([dev4 record](evidence/2026-11-30-srx4100-dev4-status-replies/README.md),
+[QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)).
 
 ## Contents
 
+- [Which install path is mine?](#which-install-path-is-mine)
 - [What every installer does](#what-every-installer-does)
 - [Junos words used in this guide](#junos-words-used-in-this-guide)
 - [Choose a method](#choose-a-method)
 - [Before you start](#before-you-start), including [the state directory](#the-state-directory-once-as-root)
-- [Choose the access mode](#choose-the-access-mode): `tls` (the default) or `tunnel`
+- [The access mode](#the-access-mode): `tls`, the only one (`tunnel` was withdrawn, D27)
 - [Lab hardware](#lab-hardware) (`--lab-hardware`)
 - [Get a pre-release and check where it came from](#get-a-pre-release-and-check-where-it-came-from)
 - Built methods: [M1](#m1-workstation-installer-jwicket-install), [M2](#m2-ansible-playbooks),
@@ -58,8 +69,110 @@ copies it (Q-INST-01), and the installer's own certificate, its upload and check
 - [Sign-in accounts](#sign-in-accounts): the Junos accounts operators sign in with
 - [Upgrade](#upgrade), [Uninstall](#uninstall), [Revert after a failure](#revert-after-a-failure),
   [Status and repair](#status-and-repair), [Exit codes](#exit-codes)
-- [Troubleshooting](#troubleshooting)
+- [Troubleshooting](#troubleshooting), including [the browser and sign-in](#the-browser-and-sign-in)
 - [What is verified, inferred and unknown](#what-is-verified-inferred-and-unknown)
+
+## Which install path is mine?
+
+Start here if you have an SRX, an address you reach it on (usually fxp0's), and an SSH login, and
+you are not sure what to download. Pick your row by the computer you will run the install from, then
+check the [device checklist](#the-device-checklist): it is the same whatever that computer is.
+
+"Has run" means installed J-Wicket on the lab SRX4100 (owner-verified, not certified); "never run"
+means tested only against fake devices so far.
+
+| Your computer | Your path | Status | What you need on it | Watch out for |
+| --- | --- | --- | --- | --- |
+| Linux | [M1](#m1-workstation-installer-jwicket-install), with `jwicket-install guide` | M1 has run; the guide has never run | Python 3.9.2 or later with `venv`, `curl` | The easiest path |
+| macOS | M1, with `jwicket-install guide` | As Linux | Python 3.9.2 or later: the `python3` of Apple's command line tools (3.9.6) should qualify (**inferred**) | `shasum -a 256 -c` replaces `sha256sum -c`. [M3](#m3-container-image) is not advised: how Docker Desktop mounts the SSH agent is **unknown** |
+| Windows 10 or 11 with WSL2 | M1 inside WSL2 ([Ubuntu 24.04 setup](#set-up-ubuntu-2404-in-wsl2)), with `jwicket-install guide` | WSL2 path unverified on a device | Ubuntu 24.04, Python 3.12, `python3-venv`, `curl` | Run `ssh` and the installer inside WSL: it keeps its own `known_hosts`. A VPN or WSL's own network may not reach the management network (**inferred**): check `ssh <user>@<device>` from WSL first |
+| Windows 10 or 11 without WSL | [M4](#m4-on-box-op-script-run-locally), the on-box op script | **Never run** | An SSH client with `scp`: the OpenSSH client that Windows 10 and 11 include (`ssh`, `scp`, `ssh-keygen`), or PuTTY with `pscp`; and a browser | The most manual path: two shell sessions on the SRX and four paste units. M1 to M3 **do not run** on Windows itself (the installer checks its record files with `os.geteuid`, which Windows Python lacks, and stops). To use M1, install WSL2 (`wsl --install`, which needs administrator rights and a restart), then take the row above. For M4 from Windows, all **inferred** until a Windows run is recorded ([M4, unit 0](#m4-on-box-op-script-run-locally)): check `ssh -V`; before OpenSSH 9.0, `scp` may not know `-O`, so drop it; with PuTTY, use `pscp -scp`; paste one unit at a time and check the prompt; checksums are compared on the box with `file checksum sha-256`, so no Windows hashing tool is needed |
+| Linux where you cannot install Python packages | M3, the container image | Has run (dev5 install, dev6 upgrade; Docker Engine on Linux) | Docker, a checkout of this repository, `make` | You build the image yourself: none is published |
+| Any computer, when you only want to use the Junos CLI | M4 | **Never run** | An SSH client | As Windows without WSL |
+| A tablet or phone | Not supported | | | Install from a computer. Once installed, J-Wicket's UI works in a browser |
+
+### Set up Ubuntu 24.04 in WSL2
+
+This route has not been verified on a device. In an administrator PowerShell, run
+`wsl --install -d Ubuntu-24.04`. Restart Windows if prompted, open Ubuntu 24.04 and finish its
+first-run account setup. See [Canonical's WSL instructions](https://ubuntu.com/wsl/docs/stable/howto/install-ubuntu-wsl2/)
+if you need to enable WSL or check which distribution is installed.
+
+Inside Ubuntu, run:
+
+```sh
+sudo apt update
+sudo apt install python3-venv curl
+python3 --version
+```
+
+Expect [Python 3.12](https://documentation.ubuntu.com/release-notes/24.04/), within the quickstart's
+3.9.2–3.13 range. Use the Ubuntu shell for SSH and the installer, not PowerShell. After checking the
+device checklist below, verify that SSH from Ubuntu reaches the management address and that the
+device's host key matches your trusted reference. If SSH does not reach the device, fix the WSL
+or VPN route before running the installer.
+
+### The device checklist
+
+These hold for every path. The full list, with each refusal's name, is in
+[Before you start](#before-you-start).
+
+- **A lab device you may change.** A physical SRX needs `--lab-hardware`, and you type `lab only`
+  ([Lab hardware](#lab-hardware)). A production device is not supported.
+- **A supported model, standalone:** no chassis cluster, no multinode HA, no second routing engine.
+- **A host name** (`set system host-name`): you type it to confirm the install.
+- **A super-user-class account that is not `root`.** `jwicket-install guide` walks an administrator
+  through creating one.
+- **Root, once per device,** to make J-Wicket's settings directory
+  ([the state directory](#the-state-directory-once-as-root)). You need the root password and a root
+  shell, which is outside Juniper support. No installer does this for you. It is the step most likely
+  to stop a first install.
+- **Port 9443 free** of J-Web and the REST API, or another port with `--daemon-port`.
+- **Your computer reaches the management address on that port**: your browser uses it.
+- **NETCONF on**, or four short paste units the installer prints
+  ([NETCONF off](#netconf-off-the-bootstrap-units)).
+
+### What each path looks like
+
+**M1 (Linux, macOS, WSL2):**
+
+1. [Download the five release files and check them](#get-a-pre-release-and-check-where-it-came-from)
+   against the release record on `main`.
+2. Make a virtual environment and run the two `pip` commands
+   ([One-time set-up](#one-time-set-up)).
+3. Run `jwicket-install guide`. It asks for the management address and the account, walks you
+   through the host-key check and root's step, shows the read-only plan, and installs only after you
+   type `apply` and the device's host name.
+4. Open the URL it prints and check that your browser shows the certificate fingerprint it printed
+   ([how](#your-connection-is-not-private-the-certificate-warning)). M1 makes the TLS certificate for
+   you. If the page or the sign-in fails, see [The browser and sign-in](#the-browser-and-sign-in).
+5. To remove J-Wicket, start from the command the install's summary printed after `Remove it later:`.
+   It carries the ports and overrides the uninstall needs: `--port`, `--netconf-port` and
+   `--lab-hardware` when the install used them ([Uninstall](#uninstall)). Run it first without
+   `--apply`, as `jwicket-install uninstall --host <device> --user <user>` with those options: it reads
+   the device and lists what goes and what stays. Then run it as printed, with `--apply`, to remove it.
+   To both, add the sign-in you used for the install: `--password-prompt` if you chose a password in
+   the guide (its default), or `--identity-file <path>` for a key file. The summary's command does not
+   include either. Then remove the account and root's directory, if you made them for this install:
+   [Clean up manual guided setup](#clean-up-manual-guided-setup).
+
+**M4 (Windows without WSL, or CLI only):**
+
+1. Put `jwicket-install-op.py` on the SRX: `file copy` from the release URL (the SRX needs internet
+   access), or `scp` from your computer. Check it with `file checksum sha-256` against the release
+   record on `main`, which you can read in a browser ([M4, unit 0](#m4-on-box-op-script-run-locally)).
+2. Root's step, once.
+3. The TLS certificate, in a shell on the SRX as your account: six commands. Write down the
+   fingerprint.
+4. Units A to D in configuration mode: they pin the op script's checksum.
+5. `op jwicket-install-op.py`: read the plan, then type the host name.
+6. Open `https://<management address>:9443` and check the fingerprint from step 3
+   ([how](#your-connection-is-not-private-the-certificate-warning); if the page or the sign-in fails,
+   [The browser and sign-in](#the-browser-and-sign-in)).
+7. To remove J-Wicket: run `op jwicket-install-op.py` again and type `uninstall` when it says that
+   J-Wicket is installed ([Uninstall](#uninstall)). `language python3` stays: remove it yourself,
+   with a `commit confirmed`, once nothing needs it. Then remove the account and root's directory, if
+   you made them for this install: [Clean up manual guided setup](#clean-up-manual-guided-setup).
 
 ## What every installer does
 
@@ -75,7 +188,7 @@ These rules are the owner's decision of 2026-11-24 and hold for every built meth
 
    > LAB ONLY. This adds 'set system scripts language python3'. That lets any unsigned Python script owned by a super-user-class account run on this device's routing engine, not only J-Wicket: a change to the device's security posture. J-Wicket is not qualified for production (gate G1 has not passed). Continue only on a disposable lab device you are allowed to change.
 
-   With `--access tls`, the default ([Choose the access mode](#choose-the-access-mode)), the listener
+   With `--access tls`, the only mode ([The access mode](#the-access-mode)), the listener
    warning:
 
    > LAB ONLY. With --access tls the runtime commit opens a new HTTPS listener on this device's management address: the --listen-address, by default --host, which the installer does not check is the management address (an address of a revenue interface would put the listener there; in the mgmt_junos routing instance when 'system management-instance' is set). It is reachable by anything that reaches that address: J-Wicket's sign-in page becomes one more way into this device, beside SSH and NETCONF. Its certificate is self-signed; compare its SHA-256 fingerprint in the browser with the one the installer prints. J-Wicket has not passed gate G1 or a security review (Q-SEC-01). Continue only on a lab device whose management network you control.
@@ -86,10 +199,6 @@ These rules are the owner's decision of 2026-11-24 and hold for every built meth
    an allowed and a denied source separately; do not treat the app's connection limits as the
    filter. If this cannot be enforced and verified, do not enable a non-loopback listener.
 
-
-   With `--access tunnel`, instead:
-
-   > With --access tunnel, J-Wicket listens on 127.0.0.1 only and is reached through 'ssh -L', which needs SSH TCP forwarding on the device. On a lab SRX4100 running Junos 25.2R1-S1.4 the tunnel was refused ('administratively prohibited') and 'set system services ssh tcp-forwarding' is a syntax error there (verified, docs/evidence/2026-11-24-srx4100-lab). The SRX configuration schema at 23.2R1 marks tcp-forwarding deprecated and names 'set system services ssh allow-tcp-forwarding'; that statement was not tried (unverified, Q-NET-03). Health check C8 is not available with this mode. --access tls is the alternative.
 
    And the account warning, where `<user>` is the account you install with:
 
@@ -111,10 +220,8 @@ These rules are the owner's decision of 2026-11-24 and hold for every built meth
    **verified on SRX4100**, by hand). The installer confirms only after its health checks pass on the
    device, at least 60 seconds before the deadline: the self-test and the module probe (C2, C3), the
    new build's start line in the log (C4), its audit record (C5), no refusal file (C6), a stable
-   process (C7) and, with `--access tls`, an HTTPS read of J-Wicket's `/api/session` from your
-   workstation that trusts only the certificate this run made (C8). With `--access tunnel` C8 is
-   recorded "not available": no check opens an SSH forwarding channel, because the SRX4100 refused
-   SSH forwarding. A failed check is never confirmed; the installer then removes what its earlier
+   process (C7) and an HTTPS read of J-Wicket's `/api/session` from your workstation that trusts
+   only the certificate this run made (C8). No check opens an SSH forwarding channel. A failed check is never confirmed; the installer then removes what its earlier
    stages added (the revert stage). With the `netconf` backend it also prints:
 
    > The netconf backend's reach to the device's own NETCONF ('show configuration system services netconf') rests on the probe (check C3) only: it is not checked end to end, because no check uses an SSH channel (SSH forwarding was refused on the lab SRX4100). Sign in once to prove it.
@@ -131,13 +238,11 @@ What the installers add, and nothing else ([Spec 006, sections 7.3 and 7.5](spec
 | `jwicket.ini` (0600) and, later, the log and audit trail | `/var/db/jwicket/`, which root makes once ([below](#the-state-directory-once-as-root)); no installer creates or removes it |
 | With `--access tls`: `tls.key` (0600) and `tls.crt` (0644), a self-signed RSA-2048 certificate for the listen address, valid 90 days | `/var/db/jwicket/` |
 
-The settings with `--access tls` are the SRX4100 run's (**verified on SRX4100**, with a key made on
+The settings are the SRX4100 run's (**verified on SRX4100**, with a key made on
 the box): `bind` and `allowed_hosts` the listen address, port 9443, `tls_cert` and `tls_key`, and
-`routing_instance = mgmt_junos` when the configuration has `system management-instance`. With
-`--access tunnel`: `bind = 127.0.0.1`, port 8443, `allowed_hosts = 127.0.0.1:8443, localhost:8443`.
+`routing_instance = mgmt_junos` when the configuration has `system management-instance`.
 
-What they never do: listen anywhere but the one address you name for `--access tls` (always with TLS)
-or `127.0.0.1` (`--access tunnel`); render the extension-service `routing-instance` statement (it
+What they never do: listen anywhere but the one address you name (always with TLS); render the extension-service `routing-instance` statement (it
 did not move the listener on the SRX4100, **verified**); create or remove `/var/db/jwicket`, log in
 as root or ask for the root password; write the TLS private key to the workstation's disk, log it or
 print it; open an SSH forwarding channel; touch J-Web (`system services web-management`); change a
@@ -180,7 +285,7 @@ included. Every built method is **unverified on a device**.
 | [M4](#m4-on-box-op-script-run-locally) on-box op script | You have only the Junos CLI | None | 2 commands and a hash comparison (unit 0), 4 paste units, `op jwicket-install-op.py`, type the host name; with `tls`, first the certificate in the shell | The same (it adds NETCONF itself) | Yes |
 | [M4U](#m4u-the-same-op-script-with-op-url) op script from a URL | As M4, without copying a file | None | 4 paste units, 1 `op url` command with the hash, type the host name | The same | Yes, only with the hash from `main` |
 | [M5](#m5-the-device-pulls-the-bundle) device pull | The device should fetch the bundle itself | A URL the device can reach | An option of M1 (`--transfer`) | As M1 | Yes (options) |
-| [M6](#m6-cli-paste-units) CLI paste units | You want to see and type every step | M1's set-up (it renders the units) | 20 units with `tls` (16 on the device, 4 on the workstation), 19 with `tunnel`; each checked by eye before its deadline | Included in the units | Yes (renderer) |
+| [M6](#m6-cli-paste-units) CLI paste units | You want to see and type every step | M1's set-up (it renders the units) | 20 units (16 on the device, 4 on the workstation); each checked by eye before its deadline | Included in the units | Yes (renderer) |
 | [M7](deploy-lab.md) manual procedure | Qualification runs that need the reference steps | None | 9 steps by hand, several in the shell | Included | Exists; partly verified (spike, SRX4100) |
 
 M1 is the reference: it automates every step and enforces every rule mechanically. M2 and M3 run
@@ -199,7 +304,7 @@ Every method needs the same box:
   SRX4100**); the module probe (check C3) records it for any other release.
 - **A host name** (`set system host-name <name>`): the lab gate asks you to type it. A device without
   one is refused (R-NOHOST).
-- **For M1 to M3, a Linux or macOS workstation.** On Windows, use WSL2 (Ubuntu) and run the
+- **For M1 to M3, a Linux or macOS workstation.** For M1 on Windows, follow the [Ubuntu 24.04 WSL2 setup](#set-up-ubuntu-2404-in-wsl2) and run the
   workstation commands there. Native Windows cannot run `jwicket-install`: its record and host-key
   files are checked for owner and mode with a POSIX call (`os.geteuid`) that Windows
   Python lacks, so it refuses to start there. `gh`, where used, needs a GitHub account and 2.93.0
@@ -212,18 +317,20 @@ Every method needs the same box:
   there the installer refuses (R-STATEDIR).
 - **SSH from your workstation**, with the device's host key recorded: log in once with `ssh
   <user>@<device>` on the same port the installer will use, and compare the fingerprint with the one
-  the lab console or lab platform shows. The installer refuses unknown keys (R-HOSTKEY).
+  the lab console or lab platform shows. On hardware with no platform UI, read the key's fingerprint
+  from the device ([Unknown host key](#unknown-host-key)). The installer refuses unknown keys
+  (R-HOSTKEY).
 - **Nothing else pending.** In the CLI, `show system commit` must not show someone else's pending
   commit: stop if the newest entry (`0`) ends with `commit confirmed, rollback in <n>mins`, or the output starts with `commit requested by` (Juniper's sample wording). The installer refuses to run while
   one is waiting (R-PENDING).
 - **Veriexec enforcing**, for results that count as evidence. Otherwise the installer stops
   (R-VERIEXEC) unless you pass `--veriexec-not-enforcing-ok`, which stamps the record "not
   qualification evidence".
-- **J-Wicket's port free of J-Web and REST:** 9443 with `--access tls`, 8443 with `--access tunnel`.
+- **J-Wicket's port free of J-Web and REST:** 9443, or the port you pass with `--daemon-port`.
   If `system services web-management` or `system services rest` listens on it, the installer refuses
   (R-PORT); choose another with `--daemon-port`. It never changes J-Web.
 - **With `--access tls`** (the default): the address your browser will use, usually fxp0's
-  (`--listen-address`; [Choose the access mode](#choose-the-access-mode)), and a route from your
+  (`--listen-address`; [The access mode](#the-access-mode)), and a route from your
   workstation to that address and port: check C8 and your browser both use it.
 
 NETCONF can be on or off: if it is off, the installer prints a one-time bootstrap
@@ -281,36 +388,45 @@ above.
   lab-down`. Its base configuration already has a host name, NETCONF and a super-user `admin`, and
   public default passwords: read that guide's credential section first. `admin` has a password and no
   SSH key there, so run M1 with `--password-prompt`, or add your key to `admin` first (that guide's
-  section 4; M2 takes keys only). That guide also gives root's directory step for this lab, and uses
-  `--access tunnel`, because its vSRX's management address is very likely not reachable from the host
-  as the lab is built (**inferred**).
+  section 4; M2 takes keys only). That guide also gives root's directory step for this lab. Its install
+  section used `--access tunnel`, withdrawn by the owner (governance D27), so it does not work as
+  written: J-Wicket needs a management address your browser reaches, which that lab very likely does
+  not give the host as it is built (**inferred**).
 - **Juniper vLabs**: SSH reaches each device on its own address and port; pass that port with
   `--port <vLabs port>` (NETCONF then uses it too). Nothing is kept between sessions. vLabs forwards
   only SSH (22) and NETCONF (830) to the vSRX (deploy-lab step 7), so `--host` is the platform's
   forwarding address, not a device address, and the default `--access tls` would bind it, fail
-  J-Wicket's start (check C4) and roll back (**inferred**). Use `--access tunnel` (whether vSRX
-  24.4 allows the SSH forwarding it needs is unknown, Q-NET-03), or `--listen-address` set to the
-  vSRX's own fxp0 address only if the platform lets your browser reach port 9443 there (not
-  researched).
+  J-Wicket's start (check C4) and roll back (**inferred**). Set `--listen-address` to the vSRX's own
+  fxp0 address only if the platform lets your browser reach port 9443 there (not researched); with
+  the tunnel withdrawn (governance D27), there is no other way in.
 - **vSRX bootstrap ISO or OpenStack cloud-init**: use them for the prerequisites only (host name,
   account, SSH). Never pre-load J-Wicket's statements at boot: that would skip the gate, the diff and
   `commit confirmed`.
 - **EVE-NG**: as a factory-default vSRX.
 
-## Choose the access mode
+## The access mode
 
-How your browser reaches J-Wicket. `--access tls` is the default (the owner's decision of
-2026-11-25, [ADR 0011](adr/0011-owner-decisions-lab-gated-install.md)); `--access tunnel` keeps the
-earlier loopback design. `--backend lab-token` always uses `tunnel`, because the daemon refuses a shared
-token off loopback (`--access tls` with it is refused, exit 2).
+How your browser reaches J-Wicket: over TLS on the device's management address (`--access tls`, the
+owner's decision of 2026-11-25, [ADR 0011](adr/0011-owner-decisions-lab-gated-install.md)). It is the
+only mode. `--access tunnel` (a loopback listener behind `ssh -L`) was withdrawn by the owner on
+2026-12-08 ([governance D27](governance.md#25-decisions-pending)): SSH forwarding can be locked down,
+and the lab SRX4100 (Junos 25.2R1-S1.4) refused it. `--backend lab-token`, which needed that loopback
+listener, was withdrawn for installs with it; it stays for the local development server. Both are
+refused with their reason (exit 2) before anything reaches the device. So is `--remove-netconf-after`:
+only lab-token installs removed NETCONF after installing, so an install now always keeps it, and only
+`uninstall --remove-shared` removes it ([Uninstall](#uninstall)). `--keep-netconf` asks for what every
+install does, so it is accepted with a note that it has no effect.
 
-| | `--access tls` (default) | `--access tunnel` |
-| --- | --- | --- |
-| J-Wicket listens on | `--listen-address`, port 9443 (`--daemon-port`), in `mgmt_junos` when the configuration has `system management-instance` | `127.0.0.1`, port 8443 (`--daemon-port`) |
-| You reach it at | `https://<listen address>:9443/`, from any host that reaches that address | `http://127.0.0.1:8443/` on your workstation, through `ssh -L 127.0.0.1:8443:127.0.0.1:8443 <user>@<device>` |
-| Certificate | Self-signed RSA-2048, 90 days, subjectAltName the listen address. M1, M2 and M3 make it in memory with `cryptography` and send `tls.key` (0600) and `tls.crt` (0644) by SCP; the key is never written to your workstation's disk, logged or printed. M4 and M6 have you make it on the device, so the key never leaves it | None: plain HTTP, inside the SSH tunnel |
-| Health check C8 | HTTPS `GET /api/session` from your workstation, trusting only this certificate (its SHA-256 fingerprint stands in for a CA store and the host-name check), version and build compared | Recorded "not available" |
-| Status | The SRX4100 run's listener, **verified on SRX4100** with a key made on the box (TLS 1.2 and 1.3; a foreign `Host` header got 421). The installer's certificate, its upload and C8: **unverified** | SSH forwarding refused on SRX4100 25.2R1-S1.4 (**verified**); it works only where the release allows it (Q-NET-03) |
+| | `--access tls` |
+| --- | --- |
+| J-Wicket listens on | `--listen-address`, port 9443 (`--daemon-port`), in `mgmt_junos` when the configuration has `system management-instance` |
+| You reach it at | `https://<listen address>:9443/`, from any host that reaches that address |
+| Certificate | Self-signed RSA-2048, 90 days, subjectAltName the listen address. M1, M2 and M3 make it in memory with `cryptography` and send `tls.key` (0600) and `tls.crt` (0644) by SCP; the key is never written to your workstation's disk, logged or printed. M4 and M6 have you make it on the device, so the key never leaves it |
+| Health check C8 | HTTPS `GET /api/session` from your workstation, trusting only this certificate (its SHA-256 fingerprint stands in for a CA store and the host-name check), version and build compared |
+| Status | The SRX4100 run's listener, **verified on SRX4100** with a key made on the box (TLS 1.2 and 1.3; a foreign `Host` header got 421). The installer's certificate, its upload and C8: passed in M1's and M3's runs on that SRX4100, owner-verified, not certified (Q-INST-06) |
+
+A device installed earlier with `--access tunnel` keeps running as it was. `status` records C8 "not
+available" for it and says how to move it: install again (the access step moves it to TLS).
 
 **The listen address** is an IPv4 address, written canonically (a host name is refused: the daemon
 binds an address and the certificate names it; an IPv6 address is refused too). It defaults to
@@ -407,11 +523,15 @@ Check at least one source that is independent of the release page
 If using `gh` for release or attestation verification (directly or through the installer), run
 `gh --version` first and use an up-to-date version, at least 2.93.0. Update older clients before
 verifying. See [GitHub's token-handling advisory](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9).
+The workstation installer reads `gh --version` once and, with an older `gh` or one whose version it
+cannot read, counts P-A and P-B as failed ("gh older than 2.93.0") and tries the other sources;
+`tools/release_record.py record` and `fetch` (`make release-record`, `make container-context`)
+refuse such a `gh` with exit 1.
 
 | Source | How to check it |
 | --- | --- |
 | P-A, the immutable release's attestation | `gh release verify-asset <tag> <file> --repo <owner>/<repo>`, for each file (needs the GitHub CLI) |
-| P-B, the build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit>`, where `<commit>` is the `source ref:` line of the bundle's header (so the attestation must name that commit), and that commit is on `main` |
+| P-B, the build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit> --deny-self-hosted-runners`, where `<commit>` is the `source ref:` line of the bundle's header (so the attestation must name that commit), and that commit is on `main`. Every release job runs on a GitHub-hosted runner, so an attestation made on a self-hosted one fails |
 | P-C, the release record on `main` | `docs/releases/<tag>.sha256sums` is byte-identical to `SHA256SUMS` ([docs/releases/README.md](releases/README.md)); it is added by a reviewed pull request after publication |
 | P-D, a local reproduction | In a checkout of the tagged commit, `python3 tools/bundle.py --out dist/jwicket.py --source-ref <commit>` gives the same SHA-256 (the release notes list all four rebuild commands) |
 | P-E, a hash you already hold | You pass it as `--expect-sha256 <hex> --expect-source <word>`; recorded as yours. The weakest source |
@@ -469,10 +589,19 @@ encountering a refusal does not apply anything. For NETCONF bootstrap, follow th
 steps and nonce; verify the filter before applying. The guide does not select management,
 adoption, or trust overrides on your behalf.
 
-The `guide` command is not in the published dev4 installer wheel. For that wheel use the
-[dev4 quickstart](quickstart-dev4-vsrx.md) or the explicit M1 command below.
+The `guide` command is in the published installer wheels from `v0.1.0.dev5` on (dev5 and dev6; read
+from those tags' `tools/jwicket_install/cli.py`). The dev4 wheel and earlier lack it: with those, use
+the explicit M1 commands below; the [dev4 quickstart](quickstart-dev4-vsrx.md) is written for dev4
+only. `guide` downloads the bundle itself, so it needs internet access; offline, see
+[M18](#m18-an-offline-kit).
 
-**Unverified on a device.** Every device step below has run only against fake device sessions. By
+**Unverified on a device**: not certified (Q-INST-06). The explicit M1 commands have run on one lab
+SRX4100, owner-verified: install, a re-run with nothing to change, uninstall, the revert after an
+induced failed check, and the dev4-to-dev5 upgrade, which passed on its third run
+([dev4 record](evidence/2026-11-30-srx4100-dev4-status-replies/README.md),
+[Q-INST-06 runs](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
+[dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)). `jwicket-install guide` and the
+NETCONF bootstrap units have not run on a device: only against fake device sessions. By
 hand, the spike verified `scp -O`, the four daemon statements and the start at commit, and the
 SRX4100 run verified the diagnostic and daemon statements, `commit confirmed 5` with a check before
 the confirm, and the TLS listener's settings.
@@ -537,16 +666,11 @@ With `--access tls` and a `--host` that is a name, add `--listen-address <addres
    it, then the checks C4 to C8, C10 and C11 of
    [Spec 006, section 7.6](specs/006-installation.md#76-stages-and-checks) with the time left printed
    beside each); and the receipts. Each step prints the Junos command it equals.
-4. The summary gives the way in (with `tls`, the URL and the certificate's fingerprint; with
-   `tunnel`, the `ssh -L` line and the forwarding warning), how to sign in, and the uninstall command.
+4. The summary gives the way in (the URL and the certificate's fingerprint), how to sign in, and the
+   uninstall command.
 
-Defaults you may change: `--access` (`tls`; `tunnel` with `--backend lab-token`) and
-`--listen-address` ([Choose the access mode](#choose-the-access-mode)); `--daemon-port` (9443 with
-`tls`, 8443 with `tunnel`); `--backend lab-token` (one shared token instead of Junos sign-in; read it
-on the device with `file show /var/db/jwicket/lab-token`, and NETCONF is removed again at the end if
-the bootstrap added it, unless `--keep-netconf`; after that removal M1, M2 and M3 cannot reach the
-device to uninstall or check it, see [Uninstall](#uninstall), so pass `--keep-netconf` if you will
-use them for that); `--confirm-minutes` (5, from 3 to 30); `--bootstrap-minutes` (10, from 5 to 30);
+Defaults you may change: `--listen-address` ([The access mode](#the-access-mode)); `--daemon-port`
+(9443); `--confirm-minutes` (5, from 3 to 30); `--bootstrap-minutes` (10, from 5 to 30);
 `--remove-diagnostics` (delete the two diagnostic copies after the install); `--port` (the SSH port,
 22; NETCONF uses it too; J-Wicket's own port is `--daemon-port`); `--netconf-port 830` (a NETCONF-only
 port, the fallback when the SSH port does not carry NETCONF); and `--repo` (the release repository;
@@ -641,13 +765,11 @@ jwicket-install open --host <device> --user <user>
 ```
 
 It forwards nothing. It checks the device's host key, reads this workstation's install record for
-that device, and prints the way in that the record names. With `--access tls`: the URL
-`https://<listen address>:<port>/` and the certificate's SHA-256 fingerprint, then it runs check C8's
-pinned HTTPS read and prints the result (exit 1 when there is no record or C8 fails). With `--access
-tunnel`: the `ssh -L 127.0.0.1:8443:127.0.0.1:8443 <user>@<device>` line to run yourself (the explicit
-`127.0.0.1` keeps the forward off your LAN) and the forwarding warning above; the forward needs the
-device to allow SSH TCP forwarding, which the SRX4100 did not (deploy-lab step 7; the installer never
-configures it). `--daemon-port` overrides the recorded port. With the `netconf` backend you sign in
+that device, and prints the way in that the record names: the URL `https://<listen address>:<port>/` and the
+certificate's SHA-256 fingerprint, then it runs check C8's pinned HTTPS read and prints the result
+(exit 1 when there is no record or C8 fails). For a record of an earlier `--access tunnel` install it
+prints no `ssh -L` line: it says the tunnel was withdrawn (governance D27) and to install again with
+TLS. `--daemon-port` overrides the recorded port. With the `netconf` backend you sign in
 with a Junos account.
 
 ### Developer path
@@ -662,7 +784,7 @@ make lab-install HOST=<device> USER=<user> APPLY=1
 It builds `dist/jwicket.py` and runs `install --bundle dist/jwicket.py --expect-sha256 <its sha256>
 --expect-source local-build`: a dry run unless `APPLY=1`, and the gate still asks for the host name.
 More of the installer's options pass through: `LISTEN=<address>` (`--listen-address`, needed when
-`HOST` is a DNS name with the default `--access tls`), `ACCESS=tls` or `tunnel`, `DAEMON_PORT=<port>`,
+`HOST` is a DNS name), `DAEMON_PORT=<port>`,
 `SSH_PORT=<port>`, `LAB_HARDWARE=1` (`--lab-hardware`), and `INSTALL_ARGS='<options>'` for anything
 else, such as `INSTALL_ARGS='--ack-managed'` on a centrally managed lab box. `INSTALL_ARGS` may not
 hold `--apply`: `APPLY=1` is the only switch that writes.
@@ -706,8 +828,8 @@ The first line is the dry run. The second installs one host at a time (`serial: 
 it shows the plan as M1 does, pauses for you to type that device's host name, and passes your answer
 to `jwicket-install install --apply --method ansible --gate-from-stdin`, which compares it with the
 name the device reports. `--gate-from-stdin` exists for this play only: without `--method ansible`
-the installer refuses it (exit 2). Per host, the inventory may set `jwicket_access` (`tls` or
-`tunnel`), `jwicket_listen_address` (needed with `tls` when `ansible_host` is a name),
+the installer refuses it (exit 2). Per host, the inventory may set `jwicket_access` (`tls`, the only
+mode), `jwicket_listen_address` (needed when `ansible_host` is a name),
 `jwicket_daemon_port` and `jwicket_lab_hardware` (`true` passes `--lab-hardware` and adds a second
 pause, for `lab only`). Each host needs root's directory step first; until then its dry run fails
 with R-STATEDIR and the step. A host with NETCONF off fails with its
@@ -718,11 +840,14 @@ or device pull: use M1 for those. `upgrade.yml`, `uninstall.yml` and `status.yml
 
 ## M3: container image
 
-**Unverified on a device**: not certified (Q-INST-06), and run on a device once, owner-verified. CI's
+**Unverified on a device**: not certified (Q-INST-06), and run on a device twice, owner-verified. CI's
 container job builds the image. Built on
 a lab server from the attested `v0.1.0.dev5` wheel, it installed dev5 afresh on the lab SRX4100 from
 Docker Engine 29.0.4 on Linux ([QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
-2026-12-07). That run needed `-e USER=app`, which the image now sets itself.
+2026-12-07). That run needed `-e USER=app`, which the image now sets itself. Built the same way from
+the attested `v0.1.0.dev6` wheel, it then upgraded J-Wicket there from dev5 to dev6 with the container
+guide's `docker run`, unchanged and without `-e USER=app`
+([dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md), 2026-12-07).
 
 For a Linux workstation with Docker where you cannot install Python packages. The image wraps M1;
 [deploy/container/README.md](../deploy/container/README.md) is the full guide. From a checkout:
@@ -755,16 +880,15 @@ evidence directory under `/state` unless you give `--evidence-dir`. Mount an age
 only the lab key, added with `ssh-add -c`: a mounted agent socket can sign with every key it holds.
 `-c` needs `ssh-askpass` and a display; on a lab server without one, the guide says what to do.
 The certificate's private key is made in the container's memory and never written to `/state`.
-Limits: the entry point refuses `jwicket-install open` (exit 2): with `tls` nothing needs
-forwarding, and with `tunnel` run the `ssh -L` line on the workstation; with `tls`, check C8 runs
-from the container, so it needs a route to the listen address; and a containerlab vSRX needs
+Limits: the entry point refuses `jwicket-install open` (exit 2): nothing needs forwarding; check C8
+runs from the container, so it needs a route to the listen address; and a containerlab vSRX needs
 `--network clab`, while `--local-self-test` runs with the container's network.
 
 ## M4: on-box op script, run locally
 
 **Unverified on a device.** No op script step has run on a device; whether an op script may write the
-script directories, run `sysctl`, run `openssl` or open a connection to the listen address is
-**unknown** (Q-INST-01, Q-INST-05).
+script directories, call `sysctlbyname` through `ctypes` (its veriexec read; it starts no process), run
+`openssl` or open a connection to the listen address is **unknown** (Q-INST-01, Q-INST-05).
 
 For administrators with only the Junos CLI. The op script `jwicket-install-op.py` carries M1's plan
 and checks and the SHA-256 of the tag's `jwicket.py`; Junos runs it with your account's rights, on
@@ -786,6 +910,21 @@ on Junos OS is **unknown** (Q-INST-05); the checksum is the control either way. 
 `scp -O jwicket-install-op.py <user>@<device>:/var/db/scripts/op/jwicket-install-op.py` from any
 machine (`scp -O` is OpenSSH's legacy SCP protocol, which Junos accepts; SFTP is off by default).
 
+**From Windows without WSL.** No step of this has run on Windows: each note is **inferred** until a
+Windows run is recorded.
+
+- Check the client first: `ssh -V` prints the OpenSSH version. Before OpenSSH 9.0, `scp` used the
+  legacy protocol by default and may not know `-O`: if it refuses the option, drop it and run the
+  same command without it.
+- With PuTTY instead, `pscp -scp jwicket-install-op.py <user>@<device>:/var/db/scripts/op/jwicket-install-op.py`
+  asks for the legacy protocol.
+- Paste one unit at a time, and check the prompt and the output before the next: the STOP checks
+  between units only work if you read them.
+- The checksum is compared on the box with `file checksum sha-256`, so Windows needs no hashing
+  tool. Read the `jwicket-install-op.py` line of the release record on `main` in your browser.
+- The same applies to `jwicket.py` if you copy it to your home directory on the device (the bundle
+  paragraph below): the op script checks its SHA-256 itself.
+
 **With `tls` (the op script's default access too): the certificate, once.** The op script does not
 make the TLS key pair: whether an op script may run `openssl` under veriexec is unknown, and the key
 must never leave the device. Make the pair yourself in a shell on the device as `<user>` (not root),
@@ -806,7 +945,7 @@ exit
 
 Write down the `SHA256 Fingerprint=` line. Until both files are there, owned by `<user>`, the op script
 refuses `tls` before any write and prints this unit. It reads only the certificate (never the key),
-prints its fingerprint, which your browser must show too, and records it. With `tunnel`, skip this.
+prints its fingerprint, which your browser must show too, and records it.
 
 **Units A to D**, the op bootstrap (`jwicket-install bootstrap --method op --op-sha256 <hash> --user
 <user>` prints the same units). Check that your prompt shows `<user>@<the lab device you intend>`.
@@ -867,7 +1006,7 @@ ssh` too, for the `netconf` backend), writes `/var/db/jwicket/uninstall-cli.txt`
 device receipt. On any failure after the bootstrap's confirm it reverts what this run added.
 
 Check C8 on the box: with `tls` and the listener in the default routing instance, the script sends
-the pinned HTTPS read itself; with `mgmt_junos`, or with `tunnel`, C8 is recorded "not available",
+the pinned HTTPS read itself; with `mgmt_junos`, C8 is recorded "not available",
 because the script runs in the default instance and switching instances is process-wide (on the
 SRX4100 `jcs.set_routing_instance` stopped the process's own NETCONF to `127.0.0.1:830`, **verified**).
 C8 is never required for a confirm on the box: browse to the URL and compare the fingerprint
@@ -877,10 +1016,9 @@ What it may ask you, each typed exactly, in this order:
 
 | Prompt | When |
 | --- | --- |
-| The veriexec state | It cannot run `sysctl` itself: in another session run `start shell sh`, `sysctl security.mac.veriexec.state`, `exit`, and type what it printed (recorded as "read by hand"), or press Enter |
+| The veriexec state | It could not read the state itself (its `sysctlbyname` read failed or gave no value it accepts): in another session run `start shell sh`, `sysctl security.mac.veriexec.state`, `exit`, and type what it printed (recorded as "read by hand"), or press Enter |
 | `uninstall` | J-Wicket is already installed: type `uninstall` to plan its removal, or Enter for an install, upgrade or repair |
-| `tls` or `tunnel` | How J-Wicket will be reached; Enter takes the default (`tls`, or what the device receipt recorded) |
-| The listen address | `tls` only: the device address your browser reaches, an IP address (fxp0's when you manage the device through fxp0) |
+| The listen address | The device address your browser reaches, an IP address (fxp0's when you manage the device through fxp0) |
 | An override flag, such as `--ack-managed` or `--lab-hardware` | A refusal that has an override: type the flag to continue (recorded), or Enter to stop |
 | The host name | The lab gate |
 | `lab only` | Lab hardware only, after the host name ([Lab hardware](#lab-hardware)); uninstall asks it too |
@@ -893,8 +1031,9 @@ after the gate, it fetches the tag's `jwicket.py` with the `file copy` RPC. Eith
 only in the staging name and must match the SHA-256 the op script carries. A failed fetch is exit 7:
 copy the bundle to your home directory and run `op jwicket-install-op.py` again.
 
-The op script takes no options: the `netconf` backend, the access mode you type (`tls` on port 9443
-or `tunnel` on 8443), direct statements, 5-minute stage windows and kept diagnostic copies. It never
+The op script takes no options: the `netconf` backend, `tls` on port 9443 (it asks no access mode;
+a device receipt of an earlier `tunnel` install is moved to TLS, governance D27), direct statements,
+5-minute stage windows and kept diagnostic copies. It never
 removes `netconf ssh` and has no `--accept-unchecked-diagnostics`. Upgrade and uninstall: see
 [Upgrade](#upgrade) and [Uninstall](#uninstall).
 
@@ -973,39 +1112,36 @@ safe to paste whole. It needs M1's set-up to run, and contacts no device unless 
 
 ```sh
 jwicket-install render --method cli --release <tag> --user <user> --listen-address <address>
-jwicket-install render --method cli --release <tag> --user <user> --access tunnel
 jwicket-install render --method cli --release <tag> --user <user> --host <device>
 ```
 
-Offline (the first two lines; `tls` needs `--listen-address` there, `tunnel` does not), the units
+Offline (the first line; it needs `--listen-address`), the units
 carry a stamp telling you to check your CLI prompt and do every STOP check yourself, because nothing
 has read the device; where a statement may already be set (`language python3`, `netconf ssh`), the
 units say that its absence from `show | compare` is fine. With `--host`, the installer reads the
 device first, applies the refusals (an untrusted state directory prints root's step and no units),
 shows the production signs and asks for the host name (and `lab only` on lab hardware) before it
-prints anything. The units for a fresh device, in order, with `tls` (with `tunnel` there is no unit 7,
-and the later units are numbered one lower):
+prints anything. The units for a fresh device, in order:
 
 | Unit | Where | What |
 | --- | --- | --- |
 | 1 | Shell | The veriexec read (`start shell sh`, `sysctl security.mac.veriexec.state`, `exit`) |
-| 2 | Operational mode | `show system commit`, `file list` of `/var/db` and `/var/db/scripts/jet` and, offline with `tls`, `show configuration system management-instance | display inheritance`: nothing pending, `jwicket` listed as `drwx------` and your account, and whether to add `routing_instance = mgmt_junos` to the settings |
+| 2 | Operational mode | `show system commit`, `file list` of `/var/db` and `/var/db/scripts/jet` and, offline, `show configuration system management-instance | display inheritance`: nothing pending, `jwicket` listed as `drwx------` and your account, and whether to add `routing_instance = mgmt_junos` to the settings |
 | 3 | Shell, as root, once | Only if unit 2 did not list `jwicket` right: root's directory step (**verified on SRX4100**), printed after R-STATEDIR's explanation; then unit 2 again. Offline only: with `--host` a directory that is not right refuses the render |
 | 4 | Workstation | `scp -O` of `jwicket.py` to the three names (**verified**, spike); unit 4-alt copies once and uses `file copy` on the device |
 | 5, 6 | Workstation | Save `jwicket.ini` as printed, `chmod 600 jwicket.ini`, `scp -O` it to `/var/db/jwicket/jwicket.ini` |
-| 7 | Shell, as your account | `tls` only: the certificate made on the device with `openssl`, so its key never leaves it (deploy-lab's TLS unit, **verified on SRX4100**); write down the fingerprint it prints |
+| 7 | Shell, as your account | The certificate made on the device with `openssl`, so its key never leaves it (deploy-lab's TLS unit, **verified on SRX4100**); write down the fingerprint it prints |
 | 8 | Operational mode | `file checksum sha-256` of each copy and `file list ... detail` of both directories |
 | 9A to 9E | Configuration mode | The diagnostics stage |
 | 10A to 10E | Configuration mode | The runtime stage (with 10D2, the process check 30 seconds later) |
-| 11 | Workstation | `tls`: browse to `https://<address>:9443/` and compare the certificate's fingerprint with unit 7's; `tunnel`: the `ssh -L` line, with the forwarding warning |
+| 11 | Workstation | Browse to `https://<address>:9443/` and compare the certificate's fingerprint with unit 7's |
 
 Each stage is five units: A opens configuration mode (`configure exclusive`, `run show system commit
 | no-more`); B holds the `set` lines and `show | compare | no-more`, with the exact change it must
 show; C ends at the `commit confirmed` line, with nothing after it; D holds the checks, each with what
-it must show (check C8, with `tls`, is your browser's read of `https://<address>:9443/api/session`
+it must show (check C8 is your browser's read of `https://<address>:9443/api/session`
 with the fingerprint compared); E is the confirm, pasted **only if every check matched**, at least
-one minute before the deadline. For the diagnostics stage, units C and E (9C and 9E with `tls`, 8C
-and 8E with `tunnel`) are:
+one minute before the deadline. For the diagnostics stage, units 9C and 9E are:
 
 ```
 run file delete /var/db/jwicket/selftest-result.json
@@ -1041,7 +1177,7 @@ both take `--lab-hardware` on lab hardware.
 | M15, Ansible `juniper.device` modules | **Rejected**: they do not verify host keys |
 | M16, `source` and `set refresh` | Changes only where later updates come from, and anyone with configure rights can repoint it |
 | M17, an SSH-CLI driver without NETCONF | **Deferred** until the 24.4 CLI's prompts and errors are recorded (Q-INST-05); guessing them would be unsafe |
-| M18, an offline kit | Documented: on a connected machine, `pip download --require-hashes -r requirements-install.txt -d kit/wheels` for the lab workstation's platform (wheels are per platform, **inferred**), plus the wheel, `jwicket.py`, `SHA256SUMS` and the release record; offline, `pip install --no-index --find-links kit/wheels --require-hashes -r requirements-install.txt`, then the wheel `--no-deps` |
+| M18, an offline kit | Documented, never run: M1's files and their dependency wheels, carried to a workstation without internet access ([below](#m18-an-offline-kit)) |
 | M19, an Ansible role or collection | Adds only packaging to M2 |
 | M20, NAPALM, Nornir, SaltStack, Terraform | Not researched |
 | M21, a dev container or Codespaces | Whether a cloud workspace reaches your lab is unknown; then M1 |
@@ -1050,6 +1186,74 @@ both take `--lab-hardware` on lab hardware.
 | M24, the Junos REST API | **Rejected**: a posture change, and no file transfer |
 | M25, an unsigned JET package | Likely refused by veriexec |
 | M26, `juniper.device.junos_config` for NETCONF off | **Not built**: it commits in the loading task, without the diff first |
+
+### M18: an offline kit
+
+For a lab workstation that reaches the device but not the internet: M1, with every download made
+beforehand on a connected machine. No tool builds the kit, and it has never run: every step is
+**unverified**.
+
+**On a connected machine of the same operating system, CPU architecture and Python minor version as
+the offline workstation** (`lxml`, `cryptography`, `cffi` and other dependencies publish a wheel per
+platform, and some per Python version: **inferred**), in an empty directory `kit`: download and
+check the five release files as in
+[Get a pre-release](#get-a-pre-release-and-check-where-it-came-from), then keep the release record
+beside them and download the dependency wheels:
+
+```sh
+curl -fsSLo <tag>.sha256sums https://raw.githubusercontent.com/<owner>/<repo>/main/docs/releases/<tag>.sha256sums
+cmp <tag>.sha256sums SHA256SUMS
+python3 -m pip download --require-hashes --only-binary=:all: -r requirements-install.txt -d wheels
+```
+
+`--only-binary=:all:` takes wheels only, as the container's build and CI do; without it `pip` may
+fetch a source archive that the offline workstation would have to build. `--require-hashes` checks
+every file against the SHA-256 the requirements file lists.
+
+To build the kit on another kind of machine, `pip download` takes `--platform`, `--python-version`,
+`--implementation` and `--abi` together, and only with `--only-binary=:all:` (or `--no-deps`; pip's
+own refusal, **verified** with pip 26.0.1). It still evaluates the environment markers of
+`requirements-install.txt` on the machine that runs `pip download`, not for those options
+(**verified** with pip 26.0.1 on 2026-12-09, offline with `--no-index`: on an arm64 Mac,
+`--platform macosx_10_9_x86_64` still chose the `cryptography` pin for every machine but an Intel
+Mac, and on Python 3.9, `--python-version 3.12` still chose the `cffi` pin for Python before 3.10).
+So a kit built that way can fail to download, or lack a pin the offline workstation needs, and the
+offline `pip install` then stops (**inferred**). Build the kit on the same kind of machine.
+
+For provenance offline (below), the record you kept is enough. To use P-C or P-D instead, also clone
+the repository into the kit (for P-C, once the record is on `main`):
+`git clone https://github.com/<owner>/<repo>.git jwicket`.
+
+**On the offline workstation,** in the copied `kit` (on macOS, `shasum -a 256 -c` replaces
+`sha256sum -c`):
+
+```sh
+sha256sum -c SHA256SUMS
+cmp <tag>.sha256sums SHA256SUMS
+python3 -m venv ~/.local/share/jwicket-install
+~/.local/share/jwicket-install/bin/pip install --no-index --find-links wheels --require-hashes --only-binary=:all: -r requirements-install.txt
+~/.local/share/jwicket-install/bin/pip install --no-index --no-deps ./jwicket_install-<version>-py3-none-any.whl
+export PATH="$HOME/.local/share/jwicket-install/bin:$PATH"
+```
+
+Then install from the kit's `jwicket.py` with `--bundle`. Offline there is no `gh`, so no P-A or
+P-B, and the installer cannot read the release record from GitHub for P-C. Use one of:
+
+```sh
+jwicket-install install --release <tag> --bundle ./jwicket.py --expect-sha256 <hash> --expect-source kit-release-record --no-gh --host <device> --user <user>
+jwicket-install install --release <tag> --bundle ./jwicket.py --checkout ./jwicket --no-gh --host <device> --user <user>
+```
+
+- The first is P-E: `<hash>` is the `jwicket.py` line of `<tag>.sha256sums`, and the install record
+  keeps it as your hash, from the channel you named. It is only as good as the check you made while
+  online.
+- The second is P-C: the installer reads `docs/releases/<tag>.sha256sums` from the clone's
+  `origin/main` with `git`. If `main` has no record for the tag yet, `--reproduce`, with the clone
+  checked out at the bundle's source commit, tries P-D instead: a rebuild of the bundle in the clone.
+
+`--release` with `--bundle` makes the installer check that the bundle's header names that release.
+Then run the same command with `--apply`, as in [M1](#install). `jwicket-install guide` does not
+work offline: it downloads the bundle itself.
 
 ## Sign-in accounts
 
@@ -1096,12 +1300,24 @@ Same command, newer tag: `install --apply --release <new tag>` (M1; M2 `upgrade.
 build from Junos's commit history and its records, puts the new bytes on the staging name, then, in
 the diagnostics stage, copies them onto the two diagnostic names right before the `commit confirmed`
 that changes their checksums. In the runtime stage it keeps the old daemon as `jwicket-prev.py`,
-copies the new bytes onto `jwicket.py` and commits the new checksum, which restarts J-Wicket
-(**verified**, spike: a change to the application's statements restarted it). If a check fails, the
-old bytes are copied back before the deadline and Junos rolls the checksum back. Whether copying onto
-an existing file overwrites it is **unknown** (Q-INST-01): if the device refuses, the upgrade stops
-before its commit (exit 4) with the old daemon still running; uninstall, then install. The TLS pair
-is kept when this workstation's record names it ([Choose the access mode](#choose-the-access-mode)).
+copies the new bytes onto `jwicket.py` and commits the new checksum. On the lab SRX4100 (Junos
+25.2R1-S1.4) that commit did not restart J-Wicket, so the installer waits up to 10 seconds for a new
+process and otherwise sends `request extension-service restart-daemonize-app jwicket.py` (as its
+NETCONF RPC), which did restart it there (owner-verified, not certified:
+[dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md),
+[dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). On a vSRX the spike saw a
+change to the application's statements restart it (**verified**, spike). If a check fails, the old
+bytes are copied back before the deadline and Junos rolls the checksum back. Once the installer has
+seen both, it restarts the previous build if the commit or its restart started the new one, or may
+have (a restart with an unknown outcome counts as started). If the device refused the restart, the
+new build never started: the previous build kept running and is not restarted. On the lab SRX4100, `file copy` (the installer's
+`file-copy` RPC) onto an existing file overwrote it: the copies onto the two diagnostic names and onto
+`jwicket.py`, and the copy of `jwicket-prev.py` back onto `jwicket.py`, each left the copied bytes,
+as the installer's SHA-256 check after every copy and the records' file reads show (owner-verified,
+not certified: the same two records). Elsewhere it is **unknown** (Q-INST-01): if the device refuses,
+the upgrade stops before its commit (exit 4) with the old daemon still running; uninstall, then
+install. The TLS pair is kept when this workstation's record names it
+([The access mode](#the-access-mode)).
 A run that rewrites `jwicket.ini` or the TLS pair without a runtime stage says so: the running daemon
 reads them only when it starts, so restart it (`kill <pid>` in the shell; it came back by itself after
 SIGTERM on the SRX4100, **verified**).
@@ -1153,16 +1369,22 @@ What it removes is decided by what this installer added, as Junos recorded it:
 
   > Removing netconf ssh ('delete system services netconf ssh') stops new NETCONF sessions to this device and may end every open one (unverified, lab test Q-INST-05), including tools that started using it after J-Wicket was installed.
 
+- The commit history counts only when every commit after this installer's last change to its
+  statements is also this installer's. It never reads the change of a commit made by another
+  account, which may hold device secrets. So after such a commit, or after Junos's own rollback of a
+  stage that was not confirmed (a failed run with `--keep-partial`), the history decides nothing and
+  the shared statements stay with `sources disagree`; one line says why
+  ([Spec 006, section 7.9](specs/006-installation.md#79-uninstall-inverse-and-ownership)).
 - Anything present before the install stays, even with `--remove-shared`. Each kept statement is
   printed as a `Stays:` line with the statement, its key and the reason, for example
   `Stays: 'set system scripts language python3' (S1): present before install (workstation record)`.
 - M4 and M6 installs write no workstation receipt, so their shared statements always stay; remove
   `language python3` yourself, with a `commit confirmed`, once nothing needs it.
-- **After a lab-token install removed NETCONF** (the default when the bootstrap added it), M1, M2
-  and M3 cannot reach the device: `uninstall` and `status` stop at "NETCONF does not answer", and
+- **After an earlier lab-token install removed NETCONF** (lab-token installs were withdrawn by
+  governance D27; before that, removing NETCONF was their default when the bootstrap added it), M1,
+  M2 and M3 cannot reach the device: `uninstall` and `status` stop at "NETCONF does not answer", and
   `uninstall` has no bootstrap path, while pasting the NETCONF bootstrap units would leave a pending
-  commit that `uninstall` refuses (R-PENDING). Either install with `--keep-netconf` when you will
-  uninstall this way, or first add `netconf ssh` back yourself in a CLI session (`configure
+  commit that `uninstall` refuses (R-PENDING). First add `netconf ssh` back yourself in a CLI session (`configure
   exclusive`, `set system services netconf ssh`, `commit confirmed 5 comment "netconf for uninstall"`,
   then, once `run show configuration system services netconf | no-more` shows `ssh;`, `commit comment
   "netconf for uninstall confirmed"` and `exit`; all **unverified**), then run `uninstall`. M6's
@@ -1173,7 +1395,8 @@ The installer also prints what it never removes:
 
 > Not removed by this tool: lab accounts or login classes created by hand ('system login'), 'system services ssh allow-tcp-forwarding' or 'tcp-forwarding', whichever you added (deploy-lab step 7), and the device's rollback history ('show system rollback'), which still holds the old J-Wicket statements.
 
-On the box (M4, M4U): run `op jwicket-install-op.py` and type `uninstall` at its first prompt, or
+On the box (M4, M4U): run `op jwicket-install-op.py` and type `uninstall` when it says that J-Wicket
+is installed (after the veriexec prompt, if it asks that), or
 paste the units in `/var/db/jwicket/uninstall-cli.txt` (`file show /var/db/jwicket/uninstall-cli.txt`).
 M6: `jwicket-install render --method cli-uninstall --user <user> --host <device>`; its last unit is
 root's `rmdir`. M2: `uninstall.yml -e jwicket_apply=true`.
@@ -1195,6 +1418,42 @@ if you canceled or the preview refused.
 4. Verify the starting device state was restored. The guided installer never receives the
    root credential for these steps.
 
+### Verify and restore a disposable lab baseline
+
+For an Alpha Exit test, confirm restoration separately from the uninstall exit code. This
+procedure is for a dedicated, disposable vSRX with an exclusive change window, not a shared or
+production device.
+
+1. Before installing, save the full committed configuration in a private location (for example,
+   `show configuration | display set | no-more`), preserving line order. Record the pre-install
+   commit so you can also use Junos's native rollback comparison. Record the initial application
+   files and listener state. The snapshot can contain secrets; do not publish it.
+2. Run the released installer's uninstall preview, then apply. Verify the J-Wicket service, files,
+   and listener are gone. Read the committed configuration again and compare it to the saved
+   baseline. Do not assume exit 0 means the configuration matches.
+3. If the only residuals are an empty J-Wicket-created `system extensions extension-service
+   application` and/or `system scripts language python3`, and the baseline proves those
+   statements were absent, inspect the committed hierarchy, including inherited config, and the
+   Python script inventory. Stop for another configured app or script, files not attributable to
+   the baseline image, or an unrelated configuration change. An unconfigured, pre-existing
+   vendor file is not itself a config change; verify it is part of the baseline rather than
+   deleting it. Do not restore the whole saved configuration over a different live device state.
+4. In an exclusive Junos configuration session, verify the candidate is clean. Use
+   `delete system scripts language python3` only when step 3 proved J-Wicket added it and nothing depends on
+   it. For an empty application, Junos can retain its empty parents if only the application
+   is deleted. Delete the highest empty, installer-created parent that was absent from the
+   baseline. For example, use `delete system extensions` only when the entire hierarchy
+   was absent from the baseline and contains nothing but the empty J-Wicket-created
+   application. Never delete a parent that was present before install or holds other entries.
+5. Use `show | compare` and stop unless it shows exactly the intended deletions. Use
+   `commit confirmed 5`; before confirming, verify the committed configuration exactly
+   matches the saved baseline, the listener stays closed, and the J-Wicket files stay absent.
+   If the pre-install revision is still in history, `show system rollback 0 compare <baseline>`
+   must show no change. If any check fails, do not confirm; let Junos roll back and investigate.
+
+Record whether uninstall alone or the separate verified rollback restored the baseline. This
+procedure does not expand what the installer may delete automatically.
+
 ## Revert after a failure
 
 When a check fails after a `commit confirmed`, the installer does not confirm. It prints which check
@@ -1213,7 +1472,8 @@ stays unless you passed `--remove-shared`. The state directory is never removed.
 - `--rollback-now` asks you to type `rollback` after a failed check, to roll back at once instead of
   waiting for the deadline (a write, printed as such).
 - `--keep-partial` skips the revert stage, for debugging; the device keeps what the confirmed stages
-  added, and `uninstall --apply` removes it later.
+  added, and `uninstall --apply` removes it later, except the shared statements when Junos itself
+  rolled the failed stage back (see [Uninstall](#uninstall)).
 - If the connection drops after a `commit confirmed`, Junos rolls the stage back at its deadline (or
   earlier when the session ends; documented for a killed NETCONF session, **inferred** for a drop).
   The installer reconnects only to read and never confirms from a new session.
@@ -1228,13 +1488,14 @@ jwicket-install status --host <device> --user <user>
 ```
 
 Read-only: the J-Wicket entries, each file's owner, mode and SHA-256, the receipts, the process, the
-end of the log and, with `--access tls`, check C8's pinned HTTPS read from your workstation (with
-`tunnel`, "not available"). `--daemon-port` overrides the port the install record names.
+end of the log and check C8's pinned HTTPS read from your workstation ("not available" for a record
+of an earlier `--access tunnel` install, withdrawn by D27). `--daemon-port` overrides the port the
+install record names.
 `install --apply` on a device that is half installed does only the missing pieces; on a complete
 install it commits nothing and runs the read checks only, exiting 1 if one fails. A run that rewrites
-a file J-Wicket reads only at start (`jwicket.ini`, `tls.key`, `tls.crt`, `lab-token`) without a
+a file J-Wicket reads only at start (`jwicket.ini`, `tls.key`, `tls.crt`) without a
 runtime commit says that J-Wicket must restart, runs the same read checks against the process still
-running and exits 1 if one fails ([Choose the access mode](#choose-the-access-mode), "Renewal", has the restart step). With
+running and exits 1 if one fails ([The access mode](#the-access-mode), "Renewal", has the restart step). With
 `--access tls`, `status` also warns when the recorded certificate is within 14 days of its expiry
 date, and reports an expired one as not healthy.
 
@@ -1260,8 +1521,8 @@ The same for every executor ([Spec 006, section 9.7](specs/006-installation.md#9
 
 `NETCONF does not answer on the SSH port`, the bootstrap units and exit 1: paste units A to D
 ([M1](#netconf-off-the-bootstrap-units)) and run `install --apply ... --bootstrap-nonce <nonce>` within
-10 minutes. For `uninstall` and `status` there are no bootstrap units: see the lab-token note in
-[Uninstall](#uninstall). If you missed the window, Junos removed the bootstrap: run the dry run again for a new
+10 minutes. For `uninstall` and `status` there are no bootstrap units: see the earlier lab-token note
+in [Uninstall](#uninstall). If you missed the window, Junos removed the bootstrap: run the dry run again for a new
 nonce. If NETCONF is on but only on port 830 (some lab images), add `--netconf-port 830`.
 
 ### `/var/db/jwicket` absent or untrusted (R-STATEDIR)
@@ -1303,8 +1564,7 @@ history; C1 is reserved and C9 retired), what it saw and how many seconds were l
 `startup-refused.txt` names the setting or file the daemon refused. C4 ends as soon as that file appears
 and quotes it, instead of waiting its 90 s for a start line. The log shows a restart loop as
 two `listening on` lines. Fix the cause, then run `install --apply` again; `--keep-partial` keeps the
-state for a closer look. With `--access tunnel`, C8 is "not available", with a warning; that is not a
-failure.
+state for a closer look.
 
 ### J-Wicket does not answer on the listen address
 
@@ -1318,15 +1578,35 @@ workstation. From the SRX4100 run (**verified on SRX4100**, by hand):
 - J-Wicket logs `listening on ...`, but the connection times out: the socket is in the wrong routing
   instance. It is not a port collision.
 - No route from the workstation to the management network: C8 fails with a timeout, and the stage
-  rolls back. Run the installer from a host on that network, or use `--access tunnel` where the
-  release allows SSH forwarding.
+  rolls back. Run the installer from a host on that network (the tunnel that once avoided this was
+  withdrawn, governance D27).
 
 ### Unknown host key
 
 R-HOSTKEY and exit 1. Log in once with `ssh <user>@<device>` on the same port and compare the
-fingerprint with the lab console or the lab platform's UI (how to read it in the Junos CLI is
-**unknown**, Q-INST-05). Or pass `--accept-new-host-key` at a terminal: the installer prints the
-SHA-256 fingerprint, asks you to type `yes`, records it in its own known-hosts file and in the
+fingerprint it shows (`ED25519 key fingerprint is SHA256:...`) with the lab console or the lab
+platform's UI. On hardware with no platform UI, read the key on the device, in a session you already
+trust, such as the serial console. A session over the connection you are checking proves nothing:
+whoever answers that connection also chooses what it prints. In operational mode:
+
+```
+file show /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Save the one line it prints (it starts with `ssh-ed25519`) to a file on the workstation, then run
+`ssh-keygen -lf <that file>`, or pipe the line in: `printf '%s\n' '<the line>' | ssh-keygen -lf -`.
+Its `SHA256:` value must equal the one `ssh` showed. On the lab SRX4100, Junos 25.2R1-S1.4, on
+2026-12-09, `file show` printed the public keys, and the ED25519 line's fingerprint was the one the
+installer had printed as verified for that device in earlier runs (**verified on SRX4100**,
+owner-verified, not certified; the reads ran over SSH from the owner's workstation;
+[record](evidence/2026-12-09-srx4100-reads/README.md)).
+That such a read is an independent check only from the console or from a session whose key you
+verified another way is **inferred**. If `ssh` names another key type, read the matching file, such
+as `ssh_host_ecdsa_key.pub` (**inferred**). On Windows, the OpenSSH client includes `ssh-keygen`
+(**inferred**).
+
+Or pass `--accept-new-host-key` at a terminal: the installer prints the SHA-256 fingerprint (compare
+it the same way), asks you to type `yes`, records it in its own known-hosts file and in the
 receipt's overrides. Two ports with different keys always stop the run. After `make lab-down` and
 `make lab-up` the box has a new key: `ssh-keygen -R <device>` first.
 
@@ -1354,6 +1634,181 @@ in the shell, outside Juniper support), then run `jwicket-install uninstall --ap
 - **SSH sign-in failed:** load the key into your agent, pass `--identity-file`, or use
   `--password-prompt`.
 
+### The browser and sign-in
+
+What you may meet between opening the URL and the first panel, one heading per message on the
+screen. What J-Wicket does is read from its code (each file is named, relative to `src/jwicket/`
+unless it starts with `tools/`), so it holds wherever J-Wicket runs; what a device does is labelled. The browsers' own words and menus
+are **inferred**: no browser run of them is recorded here, and they change between versions.
+
+#### Your connection is not private (the certificate warning)
+
+Firefox says "Warning: Potential Security Risk Ahead", Safari "This Connection Is Not Private" and
+Edge "Your connection isn't private". Expect it on the first visit: the certificate is self-signed,
+so no browser trusts it until you check it. Continue only if the SHA-256 fingerprint the browser
+shows is the one you wrote down:
+
+- M1, M2 and M3: the install's `TLS certificate for <address>: SHA-256 fingerprint` line, or
+  `jwicket-install open --host <device> --user <user>`, which prints it again from this
+  workstation's record. It checks the device's host key but does not sign in, so it needs no
+  `--password-prompt` (`reach`, `tools/jwicket_install/workstation.py`). The M3 container's entry
+  point refuses `open` ([M3](#m3-container-image)): use the line its install printed.
+- M4 and M6: the `SHA256 Fingerprint=` line of the certificate unit; the op script prints the same
+  value.
+
+Where the browser shows it:
+
+- **Chrome or Edge:** click **Not secure** at the left of the address bar, then the line about the
+  certificate. The certificate viewer lists **SHA-256 Fingerprints** with two values: compare the
+  **Certificate** value, not the **Public key** value (**inferred**). The installers and
+  `openssl x509 -fingerprint -sha256` give the SHA-256 of the whole certificate in its DER form
+  (`tools/jwicket_install/transport.py`), not of its public key alone.
+- **Firefox:** **Advanced...**, then **View Certificate**; the page lists **SHA-256** under
+  **Fingerprints**.
+- **Safari:** **Show Details**, then **view the certificate**; open **Details** and find **SHA-256**
+  under **Fingerprints**.
+
+Browsers write the same 32 bytes with colons or spaces, in upper or lower case: compare the hex
+digits. If they match, continue (Chrome and Edge: **Advanced**, then the link that ends in
+"(unsafe)"; Firefox: **Accept the Risk and Continue**; Safari: **visit this website**). If they
+differ, stop: something else answers on that address, or a later run made a new pair with a new
+fingerprint ([The access mode](#the-access-mode)). Run `jwicket-install open` again and compare with
+what it prints.
+
+#### Plain `http://` gets no answer
+
+J-Wicket serves only HTTPS on its port. It closes a connection that does not start with a TLS
+handshake, without an HTTP reply (`web/server.py`), and its log (`/var/db/jwicket/jwicket.log`)
+records `TLS handshake with <your address> failed`. The browser shows its own error, such as an
+empty response or a reset connection. Type the whole URL, with `https://` and the port:
+`https://<listen address>:9443/`. J-Wicket redirects nothing from port 80 or 443; without `:9443`
+the browser goes to port 443, where J-Web answers if it is enabled (**inferred**).
+
+#### unexpected Host header (HTTP 421)
+
+The browser shows only
+`{"error":"Open J-Wicket at the address the installer printed (unexpected Host header)."}`.
+J-Wicket answers only requests whose `Host` header is in its `allowed_hosts` (`web/server.py`; a
+foreign `Host` got 421 on the SRX4100, **verified on SRX4100**), and the installers set that to
+exactly `<listen address>:<port>` (`tools/jwicket_install/plan.py`, `render_settings`). So a DNS
+name, another address of the device, or a port forward or proxy that changes the address or port
+gets 421. Open the URL the installer printed; `jwicket-install open --host <device> --user <user>`
+prints it again. Do not add names to `allowed_hosts` by hand: the check is one of J-Wicket's
+controls, the certificate names only the listen address, and the installer writes `jwicket.ini`
+again on its next run.
+
+#### The root account cannot sign in to J-Wicket. Sign in with your own named Junos account.
+
+The web sign-in refuses the account `root`, in any letter case, whatever the password, by design,
+before asking Junos (`auth/backends.py`). Sign in with a named account
+([Sign-in accounts](#sign-in-accounts)).
+
+#### Sign-in failed. Check the user name and password.
+
+J-Wicket says this both when Junos refused the sign-in and when J-Wicket refused it before asking
+Junos (`junos/errors.py`, `auth/backends.py`). On a first sign-in, check in this order:
+
+- **An account that has only an SSH key.** J-Wicket signs you in with a NETCONF session to the
+  device's own loopback address and asks PyEZ to offer only the password you typed: no key file,
+  `look_for_keys=False` and `ssh_config=/dev/null` (`junos/session.py`). Whether the on-box PyEZ
+  honours that, so that no key of J-Wicket's own account is offered, is the open SSH-key case of
+  [Q-AUTH-01](governance.md#q-auth-01-per-operator-netconf-to-loopback) (**unverified** on a device).
+  If it does, an account whose only authentication is an SSH key, as an installer account often is,
+  cannot sign in (**inferred** from the code; not recorded on a device). Sign in with your own
+  operator account, one that has a password ([Sign-in accounts](#sign-in-accounts)). Do not add a
+  password to the installer account just to sign in to J-Wicket: it is a super-user-class account,
+  and the password would also let anyone who has it log in to the device over SSH as that account,
+  unless the device turns SSH password login off (**inferred**).
+- **A typo** in the user name or the password. A user name with a character a Junos name does not
+  use, or longer than 64 characters, is refused before Junos sees it, with the same message.
+- **A remote account** (RADIUS or TACACS+): its server refused it (not yet tested;
+  [Sign-in accounts](#sign-in-accounts)).
+
+After 5 failed sign-ins within a minute for one user name from one address (the default), the page
+says "Too many failed sign-in attempts. Wait and try again." and the button counts down the wait
+(`auth/throttle.py`, `settings.py`). Junos's own `system login retry-options`, if set, apply too.
+
+#### J-Wicket could not reach the device's management service.
+
+The sign-in page adds "If this persists, an administrator can check that NETCONF is enabled: show
+configuration system services netconf." It gives that advice only for this message, whose 503 the
+server marks `unavailable` (`api.py`, `static/js/main.js`). J-Wicket signs every operator in through
+the device's own NETCONF service, on its loopback address and port 830 (the defaults, which the
+installers keep: `settings.py`); on the lab SRX4100 each sign-in arrived that way (**verified on
+SRX4100**, owner-verified, [sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md)).
+This message means that service did not answer. In operational mode:
+
+```
+show configuration system services netconf
+```
+
+It must show `ssh;` or an `ssh` block. If it shows nothing, NETCONF is off: every install keeps it
+on, so someone removed it since. Add it back as the [Uninstall](#uninstall) section's lab-token note
+shows, with a `commit confirmed`. A `port` statement inside the `ssh` block moves NETCONF off port
+830, where J-Wicket looks (**inferred**). If NETCONF is on, try again in a minute; J-Wicket's log
+names the error in a line with `sign-in from <address> refused: unavailable:` (`api.py`).
+
+A sign-in that fails on the device in another way, after the management service answered, gets a
+503 without that mark, and the sign-in page adds "If this persists, an administrator can find the
+reason in the J-Wicket diagnostic log." to its message instead, naming no cause: the log line then
+starts `sign-in from <address> refused:` with another kind.
+
+#### All 4 J-Wicket sessions on this device are in use.
+
+J-Wicket holds at most 4 signed-in sessions on a device, and at most 2 per Junos user (the
+defaults, which the installers keep: `settings.py`). The message goes on to say when a session ends
+at the latest (a session lasts at most 8 hours) and, if one would end sooner because its user is
+inactive, about when (15 minutes without activity). Ask a colleague to sign out with **Sign out**:
+closing a browser tab does not end its session (**inferred** from the code: the page sends nothing
+when it closes). A third sign-in as the same user is not refused: it closes that user's oldest
+session (`auth/sessions.py`).
+
+#### J-Wicket did not answer
+
+The page loaded, but a later request got no answer at all (`static/js/api.js`). The rest of the
+message names the checks below: "Check that this computer reaches `<management address>:<port>`
+over HTTPS (the address of this page) and that the management source filter admits it on TCP 9443,
+or the port J-Wicket was installed on. An administrator can run
+`jwicket-install status --host <device> --user <user>` to see whether J-Wicket is running."
+J-Wicket is reached only over HTTPS on the management address (governance D27), so there is no SSH
+tunnel to check. When even the first page does not load, the browser shows its own error instead,
+and the same checks apply, in this order:
+
+1. **The TCP 9443 source filter.** If the management path admits port 9443 only from designated
+   jump hosts or operator prefixes ([rule 2](#what-every-installer-does)), check that the address
+   you browse from is one of them: a VPN or another network gives your computer another source
+   address (**inferred**).
+2. **The process.** From the workstation that installed J-Wicket (M1, M2, M3):
+   `jwicket-install status --host <device> --user <user>`, which reads the J-Wicket entries, the
+   process, the end of the log and check C8. It signs in over SSH, so add `--password-prompt` or
+   `--identity-file <path>` as for the install. On the device, whatever the method:
+   `show extension-service status jwicket.py`.
+3. **The listener:** [J-Wicket does not answer on the listen address](#j-wicket-does-not-answer-on-the-listen-address).
+
+"J-Wicket did not answer twice in a row" adds that it may be busy: it serves at most 8 connections
+at once by default (`max_connections`, `settings.py`), so close tabs you do not need.
+
+#### Your Junos login class does not allow this (DENIED)
+
+A panel marked DENIED did not fail: your Junos login class does not let you read it, and J-Wicket
+reads only as you and adds no rights ([ADR 0002](adr/0002-junos-delegated-sign-in.md)). On the lab
+SRX4100 a `read-only` account got DENIED for the configuration, the log sources and the `messages`
+log, and a custom class with `view`, `view-configuration`, `configure` and `security-control` got it
+for the `messages` log (**verified on SRX4100**, owner-verified,
+[sign-in matrix](evidence/2026-12-07-srx4100-signin-matrix/README.md)). Which reads each class
+allows is Q-AUTH-03's question. Only a Junos administrator can change your class
+([Sign-in accounts](#sign-in-accounts)).
+
+#### Paused: no activity
+
+After 10 minutes without a key press, pointer movement or touch, J-Wicket stops its live reads and
+says "Paused: no activity. No key or pointer input for 10 min, so live reads have stopped." Move the
+pointer, press a key or click **Resume**. Reads also wait while the tab is hidden. This is by
+design: Junos logs every read, and a paused page lets the idle timeout end a session nobody is
+using (`static/js/api.js`, `static/js/main.js`, with the defaults the installers keep). The session
+ends 15 minutes after your last activity ("You were signed out after 15 min without activity."),
+and 8 hours after sign-in at the latest. Nothing failed on the device.
+
 ## What is verified, inferred and unknown
 
 The full list, with sources, is [Spec 006, section 14](specs/006-installation.md#14-what-is-verified-inferred-and-unknown-in-one-place).
@@ -1362,6 +1817,7 @@ The ones an operator meets first:
 | Claim | Status | Settled by |
 | --- | --- | --- |
 | `scp -O` into `/var/db/scripts/jet`, the four daemon statements, start at commit, restart on a statement change | **Verified** (spike, by hand) | — |
+| A commit that changes only `jwicket.py`'s checksum does not restart J-Wicket; `request extension-service restart-daemonize-app jwicket.py` does | **Verified on SRX4100** (owner-verified, not certified: the dev5 and dev6 upgrade records) | Q-INST-03 |
 | `language python3`, the diagnostic and daemon `username` statements, `daemonize`, `respawn-on-normal-exit`; `request extension-service start` printing the self-test and probe JSON on the CLI | **Verified on SRX4100** (by hand) | — |
 | `commit confirmed 5`, a check, then the confirm; an unconfirmed commit rolling back by itself | **Verified on SRX4100** (CLI, by hand) | — |
 | Python 3.7.10 with `jnpr.junos`, `lxml`, `ncclient`, `paramiko`; veriexec `loaded active enforce` | **Verified on SRX4100** | Q-RT-01 (passed there) |
@@ -1370,8 +1826,9 @@ The ones an operator meets first:
 | TLS on fxp0 with `routing_instance = mgmt_junos`; the JET `routing-instance` ineffective; SSH forwarding refused on 25.2R1-S1.4 | **Verified on SRX4100** | Q-TLS-01, Q-NET-01, Q-NET-03 |
 | NETCONF answers on the SSH port once `netconf ssh` is set | **Verified** (Juniper's NETCONF guide); not yet on 24.4 | Q-INST-05 |
 | The NETCONF reply of `request extension-service start` carries the JSON | **Unknown** (the CLI output is **verified on SRX4100**; the NETCONF reply is not) | Q-INST-05 |
-| The installer's certificate made in memory, its upload by SCP, check C8 | **Unverified** | Q-INST-06 |
-| Owner and mode after SCP and `file copy`; `file copy` onto an existing file | **Unknown** | Q-INST-01 |
+| The installer's certificate made in memory, its upload by SCP, check C8 | Passed on SRX4100 in M1's and M3's runs (owner-verified, not certified) | Q-INST-06 |
+| Owner and mode after SCP and `file copy` | **Unknown** | Q-INST-01 |
+| `file copy` onto an existing file overwrites it | **Verified on SRX4100** (owner-verified, not certified: the dev5 and dev6 upgrade records); elsewhere **unknown** | Q-INST-01 |
 | `checksum sha-256` enforced at start and respawn | **Unknown** | Q-INST-02 |
 | Closing a CLI session rolls a pending bootstrap back early; another session's commit confirms it | **Unknown**; **inferred** | Q-INST-03 |
 | Configuration-group inheritance for these hierarchies (`--layout group`) | **Inferred** | Q-INST-04 |

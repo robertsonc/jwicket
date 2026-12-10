@@ -23,7 +23,7 @@ import fakes_junos as f
 import install_support
 from install_support import plan
 
-from jwicket_install import receipt, render, tunnel
+from jwicket_install import reach, receipt, render
 
 LANG = f.LANGUAGE_PAIR
 APP = " ".join(plan.STANZA_KEYS["F-DAEMON"])
@@ -266,16 +266,16 @@ class BootstrapTests(Base):
         self.assertNotIn(("gate",), self.device.calls)
         self.assertIn(plan.directory_fallback(f.USER), console.text())
 
-    def test_the_delta_is_read_with_the_older_entry_as_the_base(self) -> None:
-        """JF-01: <rollback> is the base ([netconf-pdf]); base 1 compared with 0 is what entry 0 added."""
+    def test_the_delta_is_read_in_the_observed_netconf_direction(self) -> None:
+        """vSRX 24.4R2.21 regression: rollback 0 / compare 1 shows what entry 0 added."""
         nonce = self.paste()
         mark = len(self.device.calls)
         self.install(apply=False, bootstrap_nonce=nonce)
         reads = [c[2] for c in self.device.calls[mark:] if c[0] == "rpc" and c[1] == "get-rollback-information"]
-        self.assertIn({"rollback": "1", "compare": "0"}, reads)
-        self.assertTrue(all(int(str(r["rollback"])) == int(str(r["compare"])) + 1 for r in reads))
+        self.assertIn({"rollback": "0", "compare": "1"}, reads)
+        self.assertTrue(all(int(str(r["compare"])) == int(str(r["rollback"])) + 1 for r in reads))
         # Read the other way round, the bootstrap's own delta shows a removal and is never recognised.
-        backwards = f.rollback_delta(self.device.history, 0, 1)
+        backwards = f.rollback_delta(self.device.history, 1, 0)
         self.assertIn("-    ssh;", backwards)
         self.assertIsNone(plan.parse_patch(backwards).added or None)
 
@@ -1228,23 +1228,18 @@ class TransferTests(Base):
 
 
 class BackendAndLayoutTests(Base):
-    """The lab-token backend's NETCONF removal stage, and the group layout, end to end in the fake."""
+    """The netconf backend (the only one installed, D27) keeps NETCONF, and the group layout, end to end."""
 
-    def test_lab_token_install_removes_the_bootstrap_netconf(self) -> None:
-        self.device.committed = plan.StatementSet()
-        self.device.candidate = self.device.committed
-        code, console = self.install(apply=False)
-        nonce = f.bootstrap_nonce(console.text())
-        assert nonce is not None
-        self.device.cli_commit(["set system services netconf ssh"], f"jwicket-bootstrap netconf {nonce}", confirm=10)
-        code, console = self.install(opts=f.options(backend="lab-token"), bootstrap_nonce=nonce)
+    def test_a_netconf_install_keeps_netconf_and_writes_no_lab_token(self) -> None:
+        """D27: the lab-token backend, and with it the NETCONF removal stage, is withdrawn for installs."""
+        with self.assertRaises(plan.InputError):
+            f.options(backend="lab-token")
+        code, console = self.install()
         self.assertEqual(code, plan.EXIT_OK, console.text())
-        self.assertFalse(self.device.netconf_on())
-        self.assertIn(plan.REMOVE_NETCONF_WARNING, console.text())
-        names = [c[1].split(" ")[3] for c in commits(self.device) if c[1].startswith("jwicket 0")]
-        self.assertEqual(names[-2:], ["netconf-removal", "netconf-removal"])
-        self.assertEqual(self.device.files[plan.LAB_TOKEN_PATH].mode, 0o600)
-        self.assertNotIn("Sign-in accounts", console.text(), "the lab token signs in; no Junos account")
+        self.assertTrue(self.device.netconf_on())
+        self.assertNotIn(plan.REMOVE_NETCONF_WARNING, console.text())
+        self.assertFalse([c for c in commits(self.device) if "netconf-removal" in c[1]])
+        self.assertNotIn(plan.LAB_TOKEN_PATH, self.device.files)
 
     def test_a_netconf_install_prints_the_sign_in_account_statements(self) -> None:
         """UI-006-06: after the install, the example statements; the installer itself never ran them."""
@@ -1288,7 +1283,10 @@ class BackendAndLayoutTests(Base):
 class PartialRunTests(Base):
     """Spec 7.10: a run that stops half-way leaves a record that lets uninstall remove it cleanly."""
 
-    def test_keep_partial_then_uninstall_removes_the_language_statement(self) -> None:
+    def test_keep_partial_then_uninstall_removes_all_but_the_language_statement(self) -> None:
+        """Junos's own rollback of the failed stage is the newest commit and not the installer's, so its delta is
+        not read and the direction guard keeps the shared statements (spec 7.9); everything else goes."""
+        self.assertNotIn(LANG, self.original_config.pairs)
         self.device.inject.refuse_start = True
         code, _ = self.install(opts=f.options(keep_partial=True))
         self.assertEqual(code, plan.EXIT_CHECK_FAILED)
@@ -1298,7 +1296,7 @@ class PartialRunTests(Base):
         console = self.console()
         executor = self.harness.executor(console, apply=True)
         self.assertEqual(executor.uninstall(), plan.EXIT_OK, console.text())
-        self.assertEqual(self.device.committed, self.original_config)
+        self.assertEqual(self.device.committed, plan.StatementSet.of({*self.original_config.pairs, LANG}))
         self.assertEqual(set(self.device.files) - set(self.original_files), set())
 
     def test_a_clean_revert_leaves_no_receipt(self) -> None:
@@ -1496,7 +1494,7 @@ class TlsAccessTests(Base):
                 code = self.harness.executor(console).status()
                 self.assertEqual(code, plan.EXIT_OK, console.text())
                 self.assertIn(f"on {not_after}: 'install --apply' makes a new pair", console.text())
-                lines = tunnel.reach_lines(aged, user=f.USER, host=f.ADDRESS)
+                lines = reach.reach_lines(aged)
                 self.assertIn(f"on {not_after}", lines[-1])
                 executor = self.harness.executor(self.console())
                 executor.status()
@@ -1556,15 +1554,35 @@ class TlsAccessTests(Base):
         assert stored is not None
         self.assertEqual(plan.Receipt.from_json(stored).routing_instance, plan.MGMT_INSTANCE)
 
-    def test_tunnel_access_writes_no_tls_files_and_warns(self) -> None:
-        code, console = self.install(opts=f.options(access="tunnel"))
-        self.assertEqual(code, plan.EXIT_OK, console.text())
-        self.assertNotIn(plan.TLS_KEY_PATH, self.device.files)
-        self.assertEqual(self.pairs, [])
+    def test_a_record_of_an_earlier_tunnel_install_says_it_was_withdrawn(self) -> None:
+        """D27: --access tunnel is refused, and status on a record of an earlier tunnel install opens no SSH
+        channel: C8 is not available, with the reason and the way back (install again with TLS)."""
+        with self.assertRaises(plan.InputError):
+            f.options(access="tunnel")
+        self.assertEqual(self.install()[0], 0)
+        stored = self.harness.store.read_receipt(fp_of_a())
+        assert stored is not None
+        old = dataclasses.replace(
+            plan.Receipt.from_json(stored),
+            access="tunnel",
+            listen_address=None,
+            port=plan.DEFAULT_PORT,
+            tls_cert_sha256=None,
+            tls_cert_file_sha256=None,
+            tls_cert_not_after=None,
+        )
+        self.harness.store.write_receipt(fp_of_a(), old)
+        lines = reach.reach_lines(old)
+        self.assertEqual(len(lines), 1)
+        self.assertIn(plan.TUNNEL_WITHDRAWN, lines[0])
+        self.assertNotIn("ssh -L", lines[0])
+        mark = len(self.device.calls)
+        console = self.console()
+        self.harness.executor(console).status()
         text = console.text()
-        self.assertIn(plan.TUNNEL_WARNING, text)
-        self.assertIn("ssh -L 127.0.0.1:8443:127.0.0.1:8443 labadmin@192.0.2.10", text)
         self.assertIn("C8 not-available", text)
+        self.assertIn(plan.TUNNEL_WITHDRAWN, text)
+        self.assertFalse([c for c in self.device.calls[mark:] if c[0] in ("https-get", "https-request")])
 
 
 class _PromptMarkingConsole(f.FakeConsole):

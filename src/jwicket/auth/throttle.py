@@ -8,9 +8,9 @@ without letting anyone who cannot sign in lock everyone else out:
   user name that fails the format check, a refused origin and a successful sign-in cost nothing.
 * Failures are counted per (source address, user name), so one person's typing mistakes, or a
   guesser working on one account, do not block other accounts. A looser count per source address
-  over all user names stops one address from spraying names. Behind the SSH tunnel every client is
-  127.0.0.1, so for tunnel users that looser count is a daemon-wide budget; filling it still takes
-  real failed sign-ins, each of which Junos itself logs and applies its retry options to.
+  over all user names stops one address from spraying names. Operators who share one source
+  address (behind one NAT) share that looser count; filling it still takes real failed sign-ins,
+  each of which Junos itself logs and applies its retry options to.
 * Sources are compared as networks, not spellings: an IPv6 source counts as its /64 and an
   IPv4-mapped address as the IPv4 address, so rotating addresses inside one /64 does not reset the
   source's budget.

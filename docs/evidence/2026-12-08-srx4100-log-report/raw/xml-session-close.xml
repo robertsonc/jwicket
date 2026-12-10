@@ -1,0 +1,12 @@
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <security-log-report-in-detail xmlns="http://xml.juniper.net/junos/25.2R0/junos-rtlogd">
+        <entry>
+            &lt;14&gt;1 2026-12-08T11:21:32 LAB_HOSTNAME RT_FLOW - RT_FLOW_SESSION_CLOSE [nat-source-address="DEVICE_MANAGER_SRC_IP" nat-source-port="17107" nat-destination-address="8.8.8.8" nat-destination-port="2222" packets-from-client="1" application="ICMP" session-flag="0" source-address="198.51.100.5" destination-address="8.8.8.8" nested-application="ICMP-ECHO" username="198.51.100.5" policy-name="INET_SIM1_to_INTERNET-1" bytes-from-server="212" packets-from-server="1" bytes-from-client="212" packet-incoming-interface="ae0.1985" source-zone-name="inet-sim-1" destination-zone-name="internet" session-id="120263370308" source-port="13102" destination-port="2222" protocol-id="ICMP" elapsed-time="4" reason="response received"]
+            &lt;14&gt;1 2026-12-08T11:21:32 LAB_HOSTNAME RT_FLOW - RT_FLOW_SESSION_CLOSE [nat-source-address="DEVICE_MANAGER_SRC_IP" nat-source-port="9634" nat-destination-address="8.8.8.8" nat-destination-port="2804" packets-from-client="1" application="ICMP" session-flag="0" source-address="198.51.100.4" destination-address="8.8.8.8" nested-application="ICMP-ECHO" username="198.51.100.4" policy-name="INET_SIM1_to_INTERNET-1" bytes-from-server="212" packets-from-server="1" bytes-from-client="212" packet-incoming-interface="ae0.1985" source-zone-name="inet-sim-1" destination-zone-name="internet" session-id="120263369718" source-port="55717" destination-port="2804" protocol-id="ICMP" elapsed-time="4" reason="response received"]
+            &lt;14&gt;1 2026-12-08T11:21:32 LAB_HOSTNAME RT_FLOW - RT_FLOW_SESSION_CLOSE [nat-source-address="DEVICE_MANAGER_SRC_IP" nat-source-port="10349" nat-destination-address="8.8.8.8" nat-destination-port="2804" packets-from-client="1" application="ICMP" session-flag="0" source-address="198.51.100.5" destination-address="8.8.8.8" nested-application="ICMP-ECHO" username="198.51.100.5" policy-name="INET_SIM1_to_INTERNET-1" bytes-from-server="212" packets-from-server="1" bytes-from-client="212" packet-incoming-interface="ae0.1985" source-zone-name="inet-sim-1" destination-zone-name="internet" session-id="120263370927" source-port="8445" destination-port="2804" protocol-id="ICMP" elapsed-time="4" reason="response received"]
+        </entry>
+    </security-log-report-in-detail>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>

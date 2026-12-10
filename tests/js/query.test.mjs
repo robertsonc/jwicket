@@ -1,4 +1,5 @@
-// Unit tests for src/jwicket/static/js/query.js. Run: node --test tests/js/
+// Unit tests for src/jwicket/static/js/query.js. Run: make test-js, which also runs this file with
+// node --js-regexp-modifiers, so that the modifier-group cases run (see regexvm.test.mjs).
 // Rows and inventory below are synthetic, shaped like the /api/sessions and /api/inventory replies.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -637,6 +638,27 @@ test('time terms set report start/stop and the buffer "since", and stay in the b
   assert.equal(q.toQueryString(b.browser), 'time>=2026-11-24T07:50:00Z family:deny');
 });
 
+test('a report age bound is sent on the device wall clock when opts.wall is given', () => {
+  // The device reads start-time in its local time, as it writes its records (SRX4100, 25.2R1-S1.4).
+  const now = Date.UTC(2026, 11, 8, 18, 3, 22);
+  const realNow = Date.now;
+  Date.now = () => now;
+  try {
+    const cst = (ms) => ms - 6 * 3600000;
+    const local = q.plan(ok('age<15m policy:x'), 'logs:report', { wall: cst });
+    assert.equal(local.device.start, '2026-12-08T11:48:22');
+    assert.equal(local.device.expression, 'policy-name=x');
+    assert.equal(q.toQueryString(local.browser), 'age<15m');
+    // Without a mapping (UTC device, or a zone J-Wicket cannot convert): as before.
+    assert.equal(q.plan(ok('age<15m'), 'logs:report').device.start, '2026-12-08T17:48:22');
+    // time bounds are already in the clock the times are shown in: not mapped.
+    const t = q.plan(ok('time>=2026-12-08T11:21'), 'logs:report', { wall: cst });
+    assert.equal(t.device.start, '2026-12-08T11:21:00');
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 test('policies have no device filtering', () => {
   const p = q.plan(ok('action:deny zone:dmz'), 'policies');
   assert.deepEqual(p.device, {});
@@ -1030,6 +1052,11 @@ test('regular expressions: modifier groups run in the matcher where the engine r
     new RegExp('(?i:a)'); // eslint-disable-line no-new
   } catch (_e) {
     modifiers = false; // Node 22 without --js-regexp-modifiers
+  }
+  // CI's js jobs and make test-js set this for the run with --js-regexp-modifiers: there the cases
+  // below must run, not stop at the engine's syntax error.
+  if (process.env.JWICKET_REQUIRE_REGEXP_MODIFIERS === '1') {
+    assert.ok(modifiers, 'this engine refuses (?i:a): run node with --js-regexp-modifiers (Node 22) or a newer Node');
   }
   // Under smart case (no capital letter) the filter runs with i, so (?i:...) leaves i as it is and
   // (?-i:...) changes it. Where the engine applies such a change wrongly (V8 12.4 and 13.6, see

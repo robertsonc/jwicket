@@ -5,7 +5,7 @@ the log after the offset recorded before the commit (C4), the audit trail (C5), 
 (C7) and the HTTP answer of ``GET /api/session`` (C8, ``https_session``: with ``--access tls`` an HTTPS
 read of the listen address, the certificate pinned, by the workstation or by the on-box op script). No
 check reads anything through an SSH channel (revision R3): forwarding was refused on a lab SRX4100
-running 25.2R1-S1.4 (verified), so C8 is "not available" with ``--access tunnel``, and C9 (NETCONF's
+running 25.2R1-S1.4 (verified), and C9 (NETCONF's
 banner through a channel) is retired. Each returns a ``Result``: ``pass``, ``fail``, ``not-available``
 (recorded with a warning) or ``not-checked`` (a bundle without D2 whose start reply carried no output:
 proceeds only with ``--accept-unchecked-diagnostics``).
@@ -97,7 +97,7 @@ def selftest(text: Optional[str], expect: Mapping[str, str]) -> Result:
 
 def probe(text: Optional[str], expect: Mapping[str, str]) -> Result:
     """C3: every module the backend (and, with --access tls, the listener) needs is 'ok'; the others in
-    ``expect['recorded']`` ('ssl' with --access tunnel) are only recorded."""
+    ``expect['recorded']`` are only recorded."""
     data = json_object(text)
     if data is None:
         return Result("C3", NOT_CHECKED if not text else FAIL, "no probe result" if not text else "not JSON")
@@ -387,7 +387,7 @@ def https_session(raw: bytes, expect: Mapping[str, str], *, connected: bool, pin
 
 
 def not_available(check: str, reason: str) -> Result:
-    """A check the plan records as not available (C8 with ``--access tunnel``: no SSH channel, R3)."""
+    """A check the plan or the executor records as not available (C8 where it cannot be read, R3)."""
     return Result(check, NOT_AVAILABLE, _short(reason) or "not available")
 
 

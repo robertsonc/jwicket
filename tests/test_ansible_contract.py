@@ -538,7 +538,7 @@ class TextTests(unittest.TestCase):
         self.assertIn("R-STATEDIR", text)
         self.assertIn(plan.STATE_DIR_ROOT_STEP.replace(plan.USER_MARKER, "<jwicket_user>"), text)
         self.assertIn("never logs in as root", prose)
-        self.assertIn("administratively prohibited", text)
+        self.assertIn("D27", text)  # the tunnel's withdrawal, where the README lists the access modes
         self.assertIn("reachable by anything that reaches that address", prose)
         self.assertIn(f"`{plan.LAB_HARDWARE_ANSWER}`", text)
         self.assertIn("docs/evidence/2026-11-24-srx4100-lab/README.md", text)
@@ -576,10 +576,10 @@ class TextTests(unittest.TestCase):
 
     def test_the_access_choices_are_the_plans(self) -> None:
         text = code_of(read("install.yml"))
-        self.assertIn("jwicket_access in ['tls', 'tunnel']", text)
-        self.assertEqual(plan.ACCESS_MODES, ("tls", "tunnel"))
+        self.assertIn("jwicket_access is not defined or jwicket_access == 'tls'", text)
+        self.assertEqual(plan.ACCESS_MODES, ("tls",))  # tunnel withdrawn (D27)
+        self.assertNotIn("tunnel", text.replace("tunnel was withdrawn", ""))
         self.assertEqual(plan.DEFAULT_ACCESS, "tls")
-        self.assertIn("jwicket_access | default('tls')", text)
         self.assertEqual(text.count(IPV4_PLAY), 2)  # the input check and the listen-address check
         for probe in PROBES["jwicket_listen_address"]:
             with self.subTest(probe=probe):
@@ -602,7 +602,7 @@ class TextTests(unittest.TestCase):
                 expected = probe.isdigit() and not probe.startswith("0") and 1024 <= int(probe) <= 65535
                 self.assertEqual(by_play, expected)
                 if by_play:
-                    plan.Options(user=s.USER, access="tunnel", port=int(probe))  # raises if the plan refuses
+                    plan.Options(user=s.USER, port=int(probe))  # raises if the plan refuses
 
     def test_every_plan_key_the_install_play_reads_is_written_by_plan_to_json(self) -> None:
         document = json.loads(render.plan_to_json(s.plan_for("own-bootstrap", method=plan.Method.ANSIBLE)))
@@ -653,7 +653,7 @@ class UninstallDocumentTests(unittest.TestCase):
             # Root made the state directory once (R-STATEDIR, verified on SRX4100); the installer never does.
             harness.device.files[plan.STATE_DIR] = f.FakeFile(owner=f.USER, mode=0o700, is_dir=True)
             console = f.FakeConsole(harness.device, f.gate_answers())
-            code, _ = f.install(harness, f.make_bundle(), console, opts=f.options(access="tunnel"))
+            code, _ = f.install(harness, f.make_bundle(), console, opts=f.options())
             self.assertEqual(code, 0, console.out.getvalue()[-2000:])
             console = f.FakeConsole(harness.device, [])
             argv = ["uninstall", "--host", f.ADDRESS, "--user", f.USER, "--method", "ansible", "--json"]
@@ -806,9 +806,7 @@ class StructureTests(unittest.TestCase):
                     )
                 if name == "install.yml":
                     variables += ["jwicket_bootstrap_nonce", "jwicket_release", "jwicket_listen_address"]
-                    self.assertIn(
-                        "jwicket_listen_address is not defined or jwicket_access | default('tls') == 'tls'", that
-                    )
+                    self.assertIn("jwicket_access is not defined or jwicket_access == 'tls'", that)
                 if name == "uninstall.yml":
                     self.assertIn("jwicket_bootstrap_nonce is not defined", that)  # uninstall takes no bootstrap
                 for variable in variables:
@@ -832,9 +830,7 @@ class StructureTests(unittest.TestCase):
         self.assertEqual(conditions, ())
         (clause,) = as_list(args_of(task)["that"])
         clause = " ".join(clause.split())
-        self.assertTrue(
-            clause.startswith("jwicket_access | default('tls') == 'tunnel' or jwicket_listen_address is defined or ")
-        )
+        self.assertTrue(clause.startswith("jwicket_listen_address is defined or "))
         self.assertIn(f"{HOST_EXPRESSION} is match('{IPV4_PLAY}')", clause)
         # Before the first command: nothing has run when it fails.
         first_command = min(i for i, (t, _) in enumerate(tasks) if module_of(t) == "ansible.builtin.command")
@@ -1247,11 +1243,13 @@ class AnsibleRunTests(unittest.TestCase):
                 ["install", "--release", RELEASE, *TARGET, *options, "--json"],
             ],
         )
+        # D27 withdrew the tunnel: the play's input check refuses it before the installer runs.
         tunnel = self.run_playbook(
             "install.yml", {"jwicket_release": RELEASE, "jwicket_access": "tunnel"}, self.outputs()
         )
-        self.assertEqual(tunnel.rc, 0, tunnel.output[-3000:])
-        self.assertEqual(tunnel.calls[0]["argv"], ["install", "--release", RELEASE, *TARGET, *M2, "--access", "tunnel"])
+        self.assertNotEqual(tunnel.rc, 0, tunnel.output[-3000:])
+        self.assertEqual(tunnel.calls, [])
+        self.assertIn("not in the expected form", " ".join(tunnel.output.split()))
 
     def test_bad_access_inputs_stop_before_anything_runs(self) -> None:
         cases: Sequence[Tuple[Mapping[str, Any], str]] = (

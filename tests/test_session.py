@@ -81,6 +81,16 @@ class AllowlistTests(unittest.TestCase):
 
 
 class FilterTests(unittest.TestCase):
+    def test_mnha_filters_request_peer_fields_only(self) -> None:
+        for filter_xml in (S.INVENTORY_FILTER, S.MNHA_FILTER):
+            with self.subTest(filter_xml=filter_xml):
+                chassis = kid(xml(filter_xml), "chassis")
+                self.assertEqual(child_tags(chassis), ["high-availability"])
+                ha = kid(chassis, "high-availability")
+                self.assertEqual(child_tags(ha), ["peer-id"])
+                self.assertEqual(child_tags(kid(ha, "peer-id")), ["name", "peer-ip"])
+        self.assertEqual(child_tags(xml(S.MNHA_FILTER)), ["chassis"])
+
     def test_inventory_filter_is_narrow(self) -> None:
         root = xml(S.INVENTORY_FILTER)
         self.assertEqual(child_tags(root),
@@ -295,12 +305,15 @@ class OpenConfigTests(unittest.TestCase):
         self.assertEqual(warnings, [])
 
     def test_report_says_which_filter_was_used(self) -> None:
-        for full, expected in ((None, "full"), (RpcUnsupported("syntax error: tenants"), "minimal")):
+        cases = ((None, {"filter": "full"}),
+                 (RpcUnsupported("syntax error: tenants"), {"filter": "minimal", "fallback": "unsupported"}),
+                 (RpcDenied("permission denied"), {"filter": "minimal", "fallback": "denied"}))
+        for full, expected in cases:
             with self.subTest(expected=expected):
                 report: Dict[str, str] = {}
                 with self.assertLogs("jwicket.junos", level="DEBUG") if full else contextlib.nullcontext():
                     S.open_config(FakeConfigSession(full), [], report=report)  # type: ignore[arg-type]
-                self.assertEqual(report, {"filter": expected})
+                self.assertEqual(report, expected)
 
     def test_falls_back_to_minimal_filter_with_a_warning(self) -> None:
         sess = FakeConfigSession(RpcUnsupported("syntax error: tenants"))
@@ -312,13 +325,27 @@ class OpenConfigTests(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("logical systems", warnings[0])
 
-    def test_denied_does_not_fall_back(self) -> None:
+    def test_denied_falls_back_once_with_denial_wording(self) -> None:
         sess = FakeConfigSession(RpcDenied("no"))
         warnings: List[str] = []
-        with self.assertRaises(RpcDenied):
+        with self.assertLogs("jwicket.junos", level="WARNING"):
             S.open_config(sess, warnings)  # type: ignore[arg-type]
-        self.assertEqual(sess.filters, [S.INVENTORY_FILTER])
-        self.assertEqual(warnings, [])
+        self.assertEqual(sess.filters, [S.INVENTORY_FILTER, S.INVENTORY_FILTER_MINIMAL])
+        self.assertEqual(warnings, [S.FALLBACK_DENIED])
+
+    def test_refused_retry_stays_denied_without_the_fallback_warning(self) -> None:
+        class RefusesAll(FakeConfigSession):
+            def get_configuration(self, filter_xml: str) -> Any:
+                self.filters.append(filter_xml)
+                raise RpcDenied("permission denied")
+
+        sess = RefusesAll(None)
+        warnings: List[str] = []
+        report: Dict[str, str] = {}
+        with self.assertLogs("jwicket.junos", level="WARNING"), self.assertRaises(RpcDenied):
+            S.open_config(sess, warnings, report=report)  # type: ignore[arg-type]
+        self.assertEqual(sess.filters, [S.INVENTORY_FILTER, S.INVENTORY_FILTER_MINIMAL])
+        self.assertEqual((warnings, report), ([], {}))
 
 
 if __name__ == "__main__":

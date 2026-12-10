@@ -95,13 +95,7 @@ class ConstantsTests(unittest.TestCase):
             # app.py's start line, for each access mode and routing instance the plan renders (R2).
             for name, options, args in (
                 ("python3-netconf-present", {}, (s.LISTEN, 9443, True, "netconf", "default")),
-                ("python3-netconf-present", {"access": "tunnel"}, ("127.0.0.1", 8443, False, "netconf", "default")),
                 ("management-instance", {}, (s.LISTEN, 9443, True, "netconf", "mgmt_junos")),
-                (
-                    "python3-netconf-present",
-                    {"backend": "lab-token"},
-                    ("127.0.0.1", 8443, False, "lab-token", "default"),
-                ),
             ):
                 line = match.group(1) % (*args, found.version, s.PAYLOAD_SHA[:16])
                 bundle_id = dataclasses.replace(s.bundle(), version=found.version)
@@ -116,7 +110,10 @@ class ConstantsTests(unittest.TestCase):
 
         for backend, modules in plan.REQUIRED_MODULES.items():
             self.assertLessEqual(set(modules), set(app.PROBE_MODULES), backend)
-        self.assertEqual(set(plan.REQUIRED_MODULES), set(jwicket_settings.BACKENDS))
+        self.assertEqual(set(plan.REQUIRED_MODULES), set(plan.BACKENDS))
+        # The installers install only netconf; lab-token stays a development-server backend (D27).
+        self.assertLessEqual(set(plan.BACKENDS), set(jwicket_settings.BACKENDS))
+        self.assertNotIn("lab-token", plan.BACKENDS)
 
     def test_version_and_schemas(self) -> None:
         import jwicket_install
@@ -236,8 +233,6 @@ class StatementSetTests(unittest.TestCase):
     def test_cli_netconf_adds_netconf_in_diagnostics(self) -> None:
         install = s.plan_for("fresh-vsrx", method=plan.Method.CLI)
         self.assertEqual(lines_of(install, "diagnostics"), (*self.FRESH_DIAG, "set system services netconf ssh"))
-        lab = s.plan_for("fresh-vsrx", method=plan.Method.CLI, backend="lab-token")
-        self.assertEqual(lines_of(lab, "diagnostics"), self.FRESH_DIAG)
 
     def test_no_jet_checksum_drops_s3_s5_s13(self) -> None:
         install = s.plan_for("fresh-vsrx", jet_checksum=False)
@@ -340,7 +335,7 @@ class InverseTests(unittest.TestCase):
                 self.assertIsNotNone(found)
                 assert found is not None
                 prior = plan.mark_own_bootstrap(pending, found)
-        evidence = plan.ownership_from_history(prior.history, deltas, user=s.USER)
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=s.USER)
         install = plan.build_install_plan(
             s.bundle(),
             s.provenance(),
@@ -355,7 +350,9 @@ class InverseTests(unittest.TestCase):
             self.assertTrue(meta_refusals(name) - {"R-FOREIGN", "R-MANAGED", "R-COMMIT-SCRIPTS"}, name)
             return
         run = s.simulate_install(install, prior, deltas)
-        after_evidence = plan.ownership_from_history(run.prior.history, run.deltas, user=s.USER)
+        after_evidence = plan.ownership_from_history(
+            run.prior.history, run.deltas, committed=run.prior.direct, user=s.USER
+        )
         uplan = plan.build_uninstall_plan(
             after_evidence, facts, run.prior, method=plan.Method.WORKSTATION, remove_shared=True, overrides=overrides
         )
@@ -380,7 +377,7 @@ class InverseTests(unittest.TestCase):
         )
         run = s.simulate_install(install, prior, {})
         uplan = plan.build_uninstall_plan(
-            plan.ownership_from_history(run.prior.history, run.deltas, user=s.USER),
+            plan.ownership_from_history(run.prior.history, run.deltas, committed=run.prior.direct, user=s.USER),
             facts,
             run.prior,
             method=plan.Method.WORKSTATION,
@@ -618,7 +615,7 @@ class OwnershipTests(unittest.TestCase):
         )
         run = s.simulate_install(install, prior, {})
         uplan = plan.build_uninstall_plan(
-            plan.ownership_from_history(run.prior.history, run.deltas, user=s.USER),
+            plan.ownership_from_history(run.prior.history, run.deltas, committed=run.prior.direct, user=s.USER),
             facts,
             run.prior,
             method=plan.Method.WORKSTATION,
@@ -634,7 +631,7 @@ class OwnershipTests(unittest.TestCase):
         )
         forged = dataclasses.replace(prior, history=(entry,))
         evidence = plan.ownership_from_history(
-            forged.history, {0: "[edit system scripts]\n+    language python3;\n"}, user=s.USER
+            forged.history, {0: "[edit system scripts]\n+    language python3;\n"}, committed=forged.direct, user=s.USER
         )
         self.assertIn("S1", evidence.keys)
         uplan = plan.build_uninstall_plan(evidence, facts, forged, method=plan.Method.WORKSTATION)
@@ -720,7 +717,6 @@ class ValidationTests(unittest.TestCase):
             with self.subTest(port=port), self.assertRaises(plan.InputError):
                 s.options(port=port)
         self.assertEqual(s.options(port=0).port, plan.DEFAULT_TLS_PORT)  # 0: the access mode's default
-        self.assertEqual(s.options(access="tunnel").port, plan.DEFAULT_PORT)
         for minutes in (2, 31):
             with self.assertRaises(plan.InputError):
                 s.options(confirm_minutes=minutes)
@@ -732,11 +728,19 @@ class ValidationTests(unittest.TestCase):
             s.options(transfer="refresh-from", pull_url=url)
         s.options(transfer="refresh-from", pull_url=url, cert_file="/var/db/jwicket/lab-ca.pem")
 
-    def test_remove_netconf_needs_lab_token(self) -> None:
-        with self.assertRaises(plan.InputError):
-            s.options(remove_netconf_after=True)
-        self.assertTrue(s.options(backend="lab-token").remove_netconf)
-        self.assertFalse(s.options().remove_netconf)
+    def test_remove_netconf_and_lab_token_are_withdrawn(self) -> None:
+        """D27: netconf is the only sign-in, so nothing installed may remove NETCONF afterwards: Options has no
+        such option, and an install whose bootstrap added netconf ssh plans no netconf-removal stage."""
+        self.assertNotIn("remove_netconf_after", {f.name for f in dataclasses.fields(plan.Options)})
+        with self.assertRaises(TypeError):
+            s.options(remove_netconf_after=False)
+        with self.assertRaisesRegex(plan.InputError, "development server"):
+            s.options(backend="lab-token")
+        self.assertNotIn("netconf-removal", plan.INSTALL_STAGE_ORDER)
+        install = s.plan_for("own-bootstrap")
+        self.assertEqual(install.receipt.bootstrap_added, ("S8",))
+        self.assertEqual([st.name for st in install.stages], ["bootstrap", "diagnostics", "runtime"])
+        self.assertNotIn("REMOVE_NETCONF_WARNING", install.warnings)
 
     def test_bundle_header(self) -> None:
         head = (
@@ -931,23 +935,21 @@ class GateTests(unittest.TestCase):
 
 
 class SettingsTests(unittest.TestCase):
-    """AC-006-08: render_settings passes the daemon's own parser, for both access modes (R2)."""
+    """AC-006-08: render_settings passes the daemon's own parser; TLS is the only access mode (R2, D27)."""
 
-    def test_netconf_and_lab_token(self) -> None:
-        for backend in ("netconf", "lab-token"):
-            for port in (8443, 9443):
-                text = plan.render_settings(s.options(backend=backend, port=port, access="tunnel"))
-                parsed = jwicket_settings.parse_settings(text)
-                self.assertEqual(parsed.server.bind, "127.0.0.1")
-                self.assertTrue(parsed.server.loopback)
-                self.assertFalse(parsed.server.tls_enabled)
-                self.assertEqual(parsed.server.port, port)
-                self.assertEqual(parsed.server.allowed_hosts, (f"127.0.0.1:{port}", f"localhost:{port}"))
-                self.assertEqual(parsed.auth.backend, backend)
-                self.assertEqual(str(parsed.log.file), plan.LOG_PATH)
-                self.assertEqual(str(parsed.log.audit_file), plan.AUDIT_PATH)
-                if backend == "lab-token":
-                    self.assertEqual(str(parsed.auth.lab_token_file), plan.LAB_TOKEN_PATH)
+    def test_the_withdrawn_modes_are_refused_with_their_reason(self) -> None:
+        with self.assertRaisesRegex(plan.InputError, "D27"):
+            s.options(access="tunnel")
+        with self.assertRaisesRegex(plan.InputError, "D27"):
+            s.options(backend="lab-token")
+        for port in (8443, 9443):
+            parsed = jwicket_settings.parse_settings(plan.render_settings(s.options(port=port)))
+            self.assertEqual(parsed.server.port, port)
+            self.assertTrue(parsed.server.tls_enabled)
+            self.assertEqual(parsed.auth.backend, "netconf")
+            self.assertIsNone(parsed.auth.lab_token_file)
+            self.assertEqual(str(parsed.log.file), plan.LOG_PATH)
+            self.assertEqual(str(parsed.log.audit_file), plan.AUDIT_PATH)
 
     def test_tls(self) -> None:
         for routing_instance in (None, plan.MGMT_INSTANCE):
@@ -967,18 +969,15 @@ class SettingsTests(unittest.TestCase):
                     self.assertEqual(parsed.auth.backend, "netconf")
         with self.assertRaises(plan.InputError):
             plan.render_settings(s.options(), routing_instance="other")
-        with self.assertRaises(plan.InputError):
-            plan.render_settings(s.options(access="tunnel"), routing_instance=plan.MGMT_INSTANCE)
 
     def test_no_parameter_changes_the_bind(self) -> None:
-        """INV-10: the bind is 127.0.0.1 (tunnel) or the validated listen address (tls), nothing else; the
+        """INV-10: the bind is the validated listen address (tls, the only mode since D27), nothing else; the
         only routing instance rendered is mgmt_junos, which the plan derives from the configuration."""
         import inspect
 
         self.assertEqual(list(inspect.signature(plan.render_settings).parameters), ["options", "routing_instance"])
         fields = {f.name for f in dataclasses.fields(plan.Options)}
         self.assertFalse(fields & {"bind", "listen", "address", "routing_instance", "tls_cert", "tls_key"})
-        self.assertEqual(s.options(access="tunnel").bind_address, plan.LOOPBACK)
         self.assertEqual(s.options().bind_address, s.LISTEN)
 
     def test_deterministic(self) -> None:
@@ -1387,7 +1386,7 @@ class PatchTests(unittest.TestCase):
 
 
 class AccessTests(unittest.TestCase):
-    """Revision R2: --access tls (default) and --access tunnel; R3: C8 pinned HTTPS, C9 retired."""
+    """Revision R2: --access tls, the only mode (tunnel withdrawn, D27); R3: C8 pinned HTTPS, C9 retired."""
 
     def test_defaults_and_validation(self) -> None:
         options = s.options()
@@ -1405,14 +1404,13 @@ class AccessTests(unittest.TestCase):
         ):
             with self.assertRaises(plan.InputError):
                 needs_address()
-        self.assertEqual(plan.Options(user=s.USER, backend="lab-token").access, "tunnel")
+        with self.assertRaises(plan.InputError):
+            plan.Options(user=s.USER, backend="lab-token")
         for bad in ("192.0.2.010", "2001:DB8::1", "lab-srx-1", "", "192.0.2.10 ", "fe80::1%fxp0"):
             with self.subTest(address=bad), self.assertRaises(plan.InputError):
                 s.options(listen_address=bad)
         with self.assertRaises(plan.InputError):
             s.options(access="tunnel", listen_address=s.LISTEN)
-        with self.assertRaises(plan.InputError):
-            s.options(access="tls", backend="lab-token")  # the daemon refuses a shared token off loopback
         with self.assertRaises(plan.InputError):
             s.options(access="ssh")
         self.assertEqual(plan.default_listen_address("192.0.2.10"), "192.0.2.10")
@@ -1445,7 +1443,6 @@ class AccessTests(unittest.TestCase):
         self.assertIn("routing_instance = mgmt_junos", mgmt.settings_text)
         settings = next(f for f in mgmt.files if f.content == "settings")
         self.assertEqual(settings.sha256, plan.settings_sha256(mgmt.options, routing_instance=plan.MGMT_INSTANCE))
-        self.assertIsNone(s.plan_for("management-instance", access="tunnel").routing_instance)
         self.assertIsNone(s.plan_for("fresh-vsrx").routing_instance)
         self.assertEqual(mgmt.receipt.routing_instance, plan.MGMT_INSTANCE)
 
@@ -1468,8 +1465,7 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(key.source, "in-memory")
         self.assertEqual(s.plan_for("fresh-vsrx", method=plan.Method.CLI).files[-2].source, "device-openssl")
         self.assertIn(plan.TLS_KEY_PATH, install.receipt.files_created)
-        tunnel = s.plan_for("fresh-vsrx", access="tunnel")
-        self.assertFalse([f for f in tunnel.files if f.content in ("tls-key", "tls-cert")])
+        self.assertFalse([f for f in install.files if f.content == "lab-token"])
         moved = s.plan_for("running-install", listen_address="192.0.2.20")  # a new address: a new certificate
         self.assertEqual({f.action for f in moved.files if f.content in ("tls-key", "tls-cert")}, {"write"})
         self.assertIsNone(moved.receipt.tls_cert_sha256)
@@ -1505,12 +1501,6 @@ class AccessTests(unittest.TestCase):
                 expected = "fail" if method is plan.Method.WORKSTATION else "by-hand"
                 self.assertEqual(c8.expect["if_unavailable"], expected)
                 self.assertNotIn("C9", runtime.check_ids)
-        tunnel = s.plan_for("python3-netconf-present", access="tunnel").stage("runtime")
-        assert tunnel is not None
-        c8 = next(c for c in tunnel.checks if c.id == "C8")
-        self.assertEqual(
-            (c8.target, c8.expect["if_unavailable"], c8.required), ("not-available", "not-available", False)
-        )
         for name in s.scenario_names():
             install = s.plan_for(name, overrides=s.all_overrides(name))
             ids = {c.id for st in install.stages for c in st.checks} | {c.id for c in install.status_checks}
@@ -1522,26 +1512,17 @@ class AccessTests(unittest.TestCase):
         c3 = next(c for c in diag.checks if c.id == "C3")
         self.assertIn("ssl", c3.expect["modules"].split(","))
         self.assertEqual(c3.expect["recorded"], "")
-        tunnel = s.plan_for("fresh-vsrx", access="tunnel").stage("diagnostics")
-        assert tunnel is not None
-        c3 = next(c for c in tunnel.checks if c.id == "C3")
-        self.assertNotIn("ssl", c3.expect["modules"].split(","))
-        self.assertEqual(c3.expect["recorded"], "ssl")
 
     def test_posture_warning_per_access_mode(self) -> None:
         tls = s.plan_for("fresh-vsrx")
         self.assertIn("TLS_POSTURE_WARNING", tls.warnings)
         self.assertNotIn("TUNNEL_WARNING", tls.warnings)
-        tunnel = s.plan_for("fresh-vsrx", access="tunnel")
-        self.assertIn("TUNNEL_WARNING", tunnel.warnings)
-        self.assertNotIn("TLS_POSTURE_WARNING", tunnel.warnings)
+        self.assertNotIn("TUNNEL_WARNING", plan.WARNINGS)
         text = plan.TLS_POSTURE_WARNING
         for needed in ("new HTTPS listener", "management address", "reachable by anything that reaches that address",
                        "gate G1", "security review (Q-SEC-01)"):
             self.assertIn(needed, text)
-        for needed in ("administratively prohibited", "'set system services ssh tcp-forwarding' is a syntax error",
-                       "25.2R1-S1.4"):
-            self.assertIn(needed, plan.TUNNEL_WARNING)
+        self.assertIn("governance D27", plan.TUNNEL_WITHDRAWN)
         self.assertIn("NETCONF_NOT_CHECKED", tls.warnings)
 
 

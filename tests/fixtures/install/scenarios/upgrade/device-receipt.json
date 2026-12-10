@@ -21,12 +21,12 @@
   },
   "commits": [
     {
-      "comment": "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f diagnostics lab-install",
+      "comment": "jwicket 0.1.0.dev1 sha256:3d3d3d3d3d3d diagnostics lab-install",
       "confirmed": true,
       "stage": "diagnostics"
     },
     {
-      "comment": "jwicket 0.1.0.dev1 sha256:1f1f1f1f1f1f runtime lab-install",
+      "comment": "jwicket 0.1.0.dev1 sha256:3d3d3d3d3d3d runtime lab-install",
       "confirmed": true,
       "stage": "runtime"
     }

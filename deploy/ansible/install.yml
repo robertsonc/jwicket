@@ -20,8 +20,8 @@
 #
 # Access (Spec 006 section 7.5): --access tls is jwicket-install's default (an HTTPS listener on the
 # device address the browser reaches, --listen-address, which defaults to --host when that is an IPv4
-# address); jwicket_access=tunnel keeps the loopback listener behind 'ssh -L', which SSH refused on
-# SRX4100 25.2R1-S1.4 (verified, docs/evidence/2026-11-24-srx4100-lab).
+# address). It is the only access mode: tunnel (a loopback listener behind 'ssh -L', which SSH refused on
+# SRX4100 25.2R1-S1.4) was withdrawn by the owner on 2026-12-08 (governance D27).
 #
 # Run from deploy/ansible (so ansible.cfg applies):
 #   dry run: ansible-playbook -i inventory.ini install.yml -e jwicket_release=v0.1.0.dev1
@@ -90,15 +90,14 @@
           - ansible_host | default(inventory_hostname) is match('^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$')
           - jwicket_ssh_port is not defined or jwicket_ssh_port | string is match('^[1-9][0-9]{0,4}$')
           - jwicket_ssh_port is not defined or jwicket_ssh_port | int <= 65535
-          # Access (Spec 006 section 7.5): tls (jwicket-install's default) or tunnel.
-          - jwicket_access is not defined or jwicket_access in ['tls', 'tunnel']
+          # Access (Spec 006 section 7.5): tls, the only mode (tunnel was withdrawn, governance D27).
+          - jwicket_access is not defined or jwicket_access == 'tls'
           # The listen address: an IPv4 address in canonical form (plan.canonical_address refuses any
-          # other spelling), and only with tls.
+          # other spelling).
           - jwicket_listen_address is not defined or jwicket_listen_address is string
           - jwicket_listen_address is not defined or jwicket_listen_address == jwicket_listen_address | trim
           - jwicket_listen_address is not defined or jwicket_listen_address is match('^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])([.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$')
-          - jwicket_listen_address is not defined or jwicket_access | default('tls') == 'tls'
-          # J-Wicket's own port (--daemon-port, 1024 to 65535; 9443 with tls and 8443 with tunnel when unset).
+          # J-Wicket's own port (--daemon-port, 1024 to 65535; 9443 when unset).
           - jwicket_daemon_port is not defined or jwicket_daemon_port | string is match('^[1-9][0-9]{3,4}$')
           - jwicket_daemon_port is not defined or jwicket_daemon_port | int >= 1024
           - jwicket_daemon_port is not defined or jwicket_daemon_port | int <= 65535
@@ -129,8 +128,8 @@
           An input is missing or not in the expected form. Needed: jwicket_release (a pre-release tag
           such as v0.1.0.dev1), jwicket_user (the device account: letters, digits, '.', '_', '-', not
           root), ansible_host or the inventory name (a host name or IPv4 address). Optional:
-          jwicket_ssh_port (1 to 65535), jwicket_access (tls or tunnel), jwicket_listen_address (an
-          IPv4 address such as 192.0.2.10, tls only), jwicket_daemon_port (1024 to 65535),
+          jwicket_ssh_port (1 to 65535), jwicket_access (tls, the only mode), jwicket_listen_address (an
+          IPv4 address such as 192.0.2.10), jwicket_daemon_port (1024 to 65535),
           jwicket_lab_hardware (true or false), jwicket_bootstrap_nonce (the 6 lowercase letters or
           digits from the bootstrap units), jwicket_expect_sha256 (64 lowercase hex) together with
           jwicket_expect_source (where that hash came from: one word, at most 64 characters),
@@ -145,14 +144,13 @@
       ansible.builtin.assert:
         that:
           - >-
-            jwicket_access | default('tls') == 'tunnel' or jwicket_listen_address is defined
+            jwicket_listen_address is defined
             or ansible_host | default(inventory_hostname) is match('^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])([.](25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$')
         fail_msg: >-
           {{ inventory_hostname }}: --access tls (the default) listens on the device address your browser
           reaches, and ansible_host is not an IPv4 address that could stand for it. Set
           jwicket_listen_address (fxp0's address when you reach the device through fxp0: 'show interfaces
-          terse fxp0'), or jwicket_access=tunnel (SSH forwarding was refused on SRX4100 25.2R1-S1.4).
-          Nothing was run.
+          terse fxp0'). Nothing was run.
         quiet: true
 
     - name: Check that jwicket-install is installed on this controller
@@ -263,7 +261,7 @@
           - jwicket_plan.blocked | default(true) is false
           - jwicket_plan.no_change | default(none) is boolean
           - jwicket_plan.stages | default(none) is sequence
-          - jwicket_plan.access | default(none) in ['tls', 'tunnel']
+          - jwicket_plan.access | default(none) == 'tls'
           - jwicket_plan.lab_hardware | default(none) is boolean
           # A plan for hardware is blocked without --lab-hardware (R-MODEL), so this fails only when the
           # executor and this play disagree; then nothing is asked or written.
@@ -295,7 +293,7 @@
           provenance: {{ jwicket_plan.provenance.kind }}{{ '' if jwicket_plan.provenance.evidence else ' (NOT qualification evidence)' }}
           device: model {{ jwicket_plan.device.model }}, release {{ jwicket_plan.device.junos_version }}, serial {{ jwicket_plan.device.serial }}
           lab hardware (not a vSRX; 'lab only' is asked after the host name): {{ jwicket_plan.lab_hardware }}
-          access: {{ jwicket_plan.access }} on {{ (jwicket_plan.listen_address ~ ':' ~ jwicket_plan.port) if jwicket_plan.access == 'tls' else ('127.0.0.1:' ~ jwicket_plan.port ~ ', behind ssh -L') }}{{ (', routing instance ' ~ jwicket_plan.routing_instance) if jwicket_plan.routing_instance else '' }}
+          access: {{ jwicket_plan.access }} on {{ jwicket_plan.listen_address ~ ':' ~ jwicket_plan.port }}{{ (', routing instance ' ~ jwicket_plan.routing_instance) if jwicket_plan.routing_instance else '' }}
           upgrade: {{ jwicket_plan.upgrade }}; nothing to change: {{ jwicket_plan.no_change }}
           bootstrap to confirm after the gate: {{ jwicket_plan.bootstrap.kind ~ ' ' ~ jwicket_plan.bootstrap.nonce if jwicket_plan.bootstrap else 'none' }}
           warnings: {{ jwicket_plan.warnings | join(', ') }}

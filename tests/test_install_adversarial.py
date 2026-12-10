@@ -204,17 +204,18 @@ class HealthTests(Base):
         self.assertIn("C7 fail", console.text())
         self.assertIn("restarted", console.text())
 
-    def test_tunnel_access_records_c8_not_available_and_opens_no_channel(self) -> None:
-        """R3: with --access tunnel no check reads through SSH (forwarding refused on SRX4100): C8 is
-        recorded 'not available' with a warning, and C9 never runs."""
-        code, console = self.install(opts=f.options(access="tunnel"))
+    def test_no_check_opens_an_ssh_channel(self) -> None:
+        """R3 and D27: C8 reads over pinned HTTPS to the management address, never through SSH (forwarding
+        can be locked down, and SRX4100 refused it); --access tunnel is withdrawn; C9 never runs."""
+        with self.assertRaises(plan.InputError):
+            f.options(access="tunnel")
+        code, console = self.install()
         self.assertEqual(code, plan.EXIT_OK, console.text())
         text = console.text()
-        self.assertIn("C8 not-available", text)
-        self.assertIn("warning: C8 not available", text)
+        self.assertIn("C8 pass", text)
         self.assertNotIn("  C9 ", text)  # no check line
         names = self.device.names()
-        self.assertNotIn("https-get", names)
+        self.assertIn("https-get", names)
         self.assertFalse([n for n in names if "channel" in str(n)])
 
     def test_c8_trusts_only_the_certificate_this_run_made(self) -> None:
@@ -418,7 +419,7 @@ class HealthUnitTests(unittest.TestCase):
         self.assertIn("answered 421", misdirected.detail)
         self.assertIn(b"Host: 192.0.2.10:9443", health.session_request(9443, "192.0.2.10:9443"))
         self.assertIn(b"Host: 127.0.0.1:8443", health.session_request(8443))
-        self.assertEqual(health.not_available("C8", plan.TUNNEL_C8_REASON).status, health.NOT_AVAILABLE)
+        self.assertEqual(health.not_available("C8", plan.TUNNEL_WITHDRAWN).status, health.NOT_AVAILABLE)
 
     def test_c9_is_retired_and_never_planned(self) -> None:
         self.assertEqual(plan.RETIRED_CHECKS, ("C9",))

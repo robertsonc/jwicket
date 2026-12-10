@@ -3,8 +3,11 @@
 > **LAB ONLY.** This topology starts one throwaway vSRX on a Linux host, for installing, testing and
 > removing J-Wicket pre-releases. Its default credentials are public (below): never run it where
 > anyone but you can reach its management address. **Nothing here has been deployed** (the
-> environment it was written in had no containerlab, KVM or vSRX image), and **no J-Wicket installer
-> step has run on a device: every device step is unverified until lab test Q-INST-06.**
+> environment it was written in had no containerlab, KVM or vSRX image), and no installer run on this
+> topology is recorded. The workstation installer (M1) and its container (M3) have run elsewhere: on
+> one lab SRX4100, owner-verified, not certified ([M1 runs][q-inst-06], [M3 install][qa-sweep]), and
+> M1 on a standalone lab vSRX, as the owner's [alpha decision][alpha] reports. **Every device step
+> stays uncertified until lab test Q-INST-06 is certified.**
 
 [Spec 006](../../docs/specs/006-installation.md) section 6.9 is the design. The topology,
 `jwicket-lab.clab.yml`, has one `juniper_vsrx` node and nothing else: no `startup-config`, no
@@ -123,7 +126,7 @@ mkdir -m 700 /var/db/jwicket && chown admin /var/db/jwicket
 That is the step the installer prints for `--user admin` (`plan.STATE_DIR_ROOT_STEP`). Then, if you
 follow section 3's advice, set `root-login deny`.
 
-**The access mode.** `--host clab-jwicket-lab-vsrx1` is a name, so the default `--access tls` needs
+**The access mode.** `--host clab-jwicket-lab-vsrx1` is a name, so `--access tls`, the only mode, needs
 `--listen-address`: the address J-Wicket binds, which is fxp0's. On this lab that address is very
 likely not one the host can reach (**inferred**): vrnetlab's vSRX launcher passes
 `mgmt_passthrough=False` (`launch.py` at the pinned commit, **verified**), and in that mode the
@@ -133,7 +136,15 @@ example is not a vSRX). The image exposes 22 and 830 (its Dockerfile, **verified
 forwards 9443 is not researched. Even then, the browser's `Host` header and the certificate would name
 the container's address, not the one J-Wicket listens on, and J-Wicket answers a foreign `Host` with
 421 (**verified** on the SRX4100). The installer's HTTPS check C8 would fail, and Junos would roll the
-runtime stage back by itself. So this guide uses `--access tunnel`: J-Wicket on the vSRX's
+runtime stage back by itself.
+
+> **This install section no longer works as written.** The installers' `--access tunnel`, which it
+> uses, was withdrawn by the owner on 2026-12-08
+> ([governance D27](../../docs/governance.md#25-decisions-pending)), and `--access tls` needs the
+> browser to reach the vSRX's own address, which this topology does not give it (above). The text
+> below is kept as it was until a TLS path into the guest is found.
+
+So this guide used `--access tunnel`: J-Wicket on the vSRX's
 `127.0.0.1`, reached through `ssh -L`. Whether this vSRX allows SSH forwarding is **unknown**; the
 SRX4100 refused it (`administratively prohibited`, [lab evidence][srx4100]). containerlab documents a
 Transparent Management mode (`CLAB_MGMT_PASSTHROUGH: "true"`, which gives the guest the address
@@ -200,9 +211,9 @@ run settled what that means for J-Wicket there ([lab evidence][srx4100], **verif
 No installer check opens an SSH forwarding (`direct-tcpip`) channel: check C9, which read the
 `SSH-2.0` banner from `127.0.0.1:830` through one, is retired, and the `netconf` backend's readiness rests on the probe's
 module check (C3), "not checked end to end". Check C8 is an HTTPS read of `/api/session` from the
-workstation with `--access tls`, and "not available" with `--access tunnel`. Sign in once through the
-tunnel to prove the backend. If something fails here, record it against Q-INST-05 rather than
-changing the box's routing instances to make it pass.
+workstation with `--access tls`, the only mode (governance D27). Sign in once to prove the backend.
+If something fails here, record it against Q-INST-05 rather than changing the box's routing
+instances to make it pass.
 
 [clab-vsrx]: https://containerlab.dev/manual/kinds/vr-vsrx/
 [clab-vrnetlab]: https://containerlab.dev/manual/vrnetlab/
@@ -212,3 +223,6 @@ changing the box's routing instances to make it pass.
 [vrnetlab-readme]: https://github.com/srl-labs/vrnetlab/blob/5af59cf917659e3a1b905ea3ffb404c000f83683/juniper/vsrx/README.md
 [ssh-keygen]: https://man.openbsd.org/ssh-keygen.1
 [srx4100]: ../../docs/evidence/2026-11-24-srx4100-lab/README.md
+[q-inst-06]: ../../docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md
+[qa-sweep]: ../../docs/evidence/2026-12-07-srx4100-qa-sweep-m3/README.md
+[alpha]: ../../docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md

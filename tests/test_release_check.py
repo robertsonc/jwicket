@@ -349,8 +349,10 @@ class FakeRunner:
         fail: Sequence[str] = (),
         failures_before_success: int = 0,
         git_record: Optional[bytes] = None,
+        gh_version: bytes = b"gh version 2.93.0 (fake)\nhttps://github.com/cli/cli/releases/tag/v2.93.0\n",
     ) -> None:
         self.source = source
+        self.gh_version = gh_version
         self.fail = tuple(fail)
         self.failures_left = failures_before_success
         self.git_record = git_record
@@ -362,6 +364,8 @@ class FakeRunner:
         self.calls.append(args)
         self.stdin.append(stdin)
         assert timeout > 0
+        if args[1:] == ["--version"]:
+            return subprocess.CompletedProcess(args, 0, self.gh_version, b"")
         joined = " ".join(args[1:3])
         if any(word in joined for word in self.fail):
             return subprocess.CompletedProcess(args, 1, b"", b"refused by the fake")
@@ -400,10 +404,11 @@ class ReleaseRecordTests(unittest.TestCase):
         assets, how = self.fetch(runner)
         self.assertIn("attestation", how)
         gh = "/fake/bin/gh"
-        download = runner.calls[0]
+        self.assertEqual(runner.calls[0], [gh, "--version"])
+        download = runner.calls[1]
         self.assertEqual(download[:7], [gh, "release", "download", TAG, "--repo", REPO_NAME, "--dir"])
-        self.assertEqual(runner.calls[1], [gh, "release", "verify", TAG, "--repo", REPO_NAME])
-        verified = [c[4] for c in runner.calls[2:]]
+        self.assertEqual(runner.calls[2], [gh, "release", "verify", TAG, "--repo", REPO_NAME])
+        verified = [c[4] for c in runner.calls[3:]]
         self.assertEqual(
             [Path(p).name for p in verified],
             [
@@ -414,7 +419,7 @@ class ReleaseRecordTests(unittest.TestCase):
                 "SHA256SUMS",
             ],
         )
-        for call in runner.calls[2:]:
+        for call in runner.calls[3:]:
             self.assertEqual(call[:4], [gh, "release", "verify-asset", TAG])
         record_dir = self.tmp / "docs-releases"
         target, written = release_record.write_record(assets, TAG, record_dir)
@@ -431,7 +436,7 @@ class ReleaseRecordTests(unittest.TestCase):
         with self.assertLogs("jwicket.release_record", "WARNING") as logs:
             self.fetch(runner)
         self.assertEqual(len(logs.records), 2)
-        self.assertEqual([c[1:3] for c in runner.calls[:3]], [["release", "download"]] * 3)
+        self.assertEqual([c[1:3] for c in runner.calls[1:4]], [["release", "download"]] * 3)
         self.work = self.tmp / "work2"
         self.work.mkdir()
         with self.assertRaises(release_record.RecordError), self.assertLogs("jwicket.release_record", "WARNING"):
@@ -673,19 +678,21 @@ class ReleaseNotesTests(unittest.TestCase):
                 lines.append(line)
         return lines
 
-    def test_the_notes_state_both_access_modes_and_roots_step(self) -> None:
-        # Spec 006 revision R2 (--access tls, the default, and --access tunnel) and R4 (the state directory
-        # is root's one-time step): the notes carry them in the installer's own words.
+    def test_the_notes_state_the_access_mode_and_roots_step(self) -> None:
+        # Spec 006 revision R2 (--access tls, the only mode since D27 withdrew --access tunnel) and R4 (the
+        # state directory is root's one-time step): the notes carry them in the installer's own words.
         self.assertEqual(
             set(release_record.PLAN_CONSTANTS),
-            {"DEVICE_STATUS", "POSTURE_WARNING", "TLS_POSTURE_WARNING", "TUNNEL_WARNING", "STATE_DIR_ROOT_STEP"},
+            {"DEVICE_STATUS", "POSTURE_WARNING", "TLS_POSTURE_WARNING", "STATE_DIR_ROOT_STEP"},
         )
         try:
             constants = release_record.plan_constants()
         except release_record.RecordError as exc:
             self.skipTest(f"jwicket_install.plan is not importable here: {exc}")
         self.assertIn(constants["STATE_DIR_ROOT_STEP"], self.code_lines(), "root's step, on a line of its own")
-        for fragment in ("`--access tls`, the default", "`--access tunnel`", "R-STATEDIR", "`--lab-hardware`",
+        self.assertIn("withdrawn by the owner on 2026-12-08 (governance D27)", self.template)
+        self.assertNotIn("> With --access tunnel", self.template)  # the withdrawn warning is not quoted
+        for fragment in ("`--access tls`, the only mode", "`--access tunnel`", "R-STATEDIR", "`--lab-hardware`",
                          "`lab only`", "9443", "SHA-256 fingerprint"):
             self.assertIn(fragment, self.template)
 

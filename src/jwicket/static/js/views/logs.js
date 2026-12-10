@@ -17,7 +17,13 @@
 // where the date changes, hides the RFC 5424 <pri>, "-" and SD-ID boilerplate (and the host while the
 // window holds one host), and paints RT_FLOW lines as a summary (5-tuple, policy, zones, NAT, reason)
 // followed by the remaining fields. Copy line, the decoded panel and the tokenizer stay exact.
+//
+// Helpers that touch no DOM are exported for tests/js/logs.test.mjs: policySel, zoneOffset,
+// utcOffsetLabel, reportStart, bufferSince, hostOnly, quoteValue, termText, the link queries
+// (policyNameQuery, zonePairQuery, flowQuery, sessionTerms), sessionIdOf, withEvent, dedupeRead and
+// countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared with Sessions.
 
+import { csvCell, safeName } from '../format.js';
 import { Histogram, clock } from '../widgets/histogram.js';
 
 const ICON = 'M5 5.5h14M5 9.5h9M5 13.5h14M5 17.5h6M15 17.5h4';
@@ -86,7 +92,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
  * is resolved with the line's own zones (a global policy with no zones applies to any); null when
  * the inventory does not know the name or the zones do not single one row out.
  */
-function policySel(idx, name, from, to) {
+export function policySel(idx, name, from, to) {
   const p = idx ? idx.get(name) : null;
   if (!p) return null;
   if (!p.ambiguous) return p.id || null;
@@ -144,7 +150,7 @@ function zoneFormat(zone) {
 }
 
 /** Milliseconds `zone` is ahead of UTC at the instant `utcMs` (cached per quarter hour), through Intl. */
-function zoneOffset(utcMs, zone) {
+export function zoneOffset(utcMs, zone) {
   const f = zoneFormat(zone);
   if (!f || !Number.isFinite(utcMs)) return 0;
   const key = `${zone}|${Math.floor(utcMs / 900000)}`;
@@ -161,7 +167,7 @@ function zoneOffset(utcMs, zone) {
 }
 
 /** "UTC+1", "UTC\u22125:30" for an offset in ms. */
-function utcOffsetLabel(ms) {
+export function utcOffsetLabel(ms) {
   const m = Math.round(ms / 60000);
   const a = Math.abs(m);
   return `UTC${m >= 0 ? '+' : '\u2212'}${Math.floor(a / 60)}${a % 60 ? `:${pad2(a % 60)}` : ''}`;
@@ -171,11 +177,13 @@ function isoNoZone(ms) {
   return new Date(ms).toISOString().slice(0, 19);
 }
 
-function reportStart(ms) {
+/** The on-box report's start or stop time for `ms`: "2026-11-24T06:00:00" (the server's _REPORT_TIME). */
+export function reportStart(ms) {
   return isoNoZone(ms);
 }
 
-function bufferSince(ms) {
+/** The security log buffer's since time for `ms`: "2026-11-24.06:00:00" (the server's _BUFFER_TIME). */
+export function bufferSince(ms) {
   const iso = isoNoZone(ms);
   return `${iso.slice(0, 10)}.${iso.slice(11, 19)}`;
 }
@@ -196,7 +204,8 @@ function dayLabel(ms) {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
-function hostOnly(v) {
+/** An address without its "/prefix"; null for an empty value or a placeholder (N/A, None, -, 0x0). */
+export function hostOnly(v) {
   if (v === null || v === undefined) return null;
   const s = String(v).trim();
   if (!s || /^(?:N\/A|NA|None|NONE|UNKNOWN|unknown|-|0x0)$/.test(s)) return null;
@@ -218,45 +227,69 @@ function hasMs(p) {
 const SAFE_VALUE = /^[A-Za-z0-9._\-/*@:]+$/;
 const SAFE_FREE = /^[A-Za-z0-9._\-/*@]+$/;
 
-/** Query text for a value: bare when the grammar reads it back unchanged, quoted otherwise. */
-function quoteValue(v, keyed) {
+/**
+ * Query text for a value: bare when the grammar reads it back unchanged, quoted otherwise. A bare word
+ * holding "*" is a wildcard, so a value with a literal "*" is quoted: as free text or after a text key
+ * (policy, reason) it then matches only itself. An address key (src, dst, ip, natsrc, natdst) still
+ * reads an address such as 10.0.0.* as a prefix, quoted or not (query.js parseNet). `wild` keeps such
+ * a word bare: for values whose "*"s J-Wicket put there as wildcards (tokenTerm, for hidden characters).
+ */
+export function quoteValue(v, keyed, wild = false) {
   const s = String(v);
   const ok = keyed ? SAFE_VALUE : SAFE_FREE;
-  if (s && ok.test(s) && !/^[-!]/.test(s) && !/^(and|or|not)$/i.test(s)) return s;
+  if (s && ok.test(s) && (wild || !s.includes('*')) && !/^[-!]/.test(s) && !/^(and|or|not)$/i.test(s)) return s;
   return `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 }
 
-function termText(key, value) {
-  return key ? `${key}:${quoteValue(value, true)}` : quoteValue(value, false);
+/** "key:value" (or the bare value without a key), the value as quoteValue writes it. */
+export function termText(key, value, wild = false) {
+  return key ? `${key}:${quoteValue(value, true, wild)}` : quoteValue(value, false, wild);
+}
+
+/** The Policies query of a flow's policy link: the policy name, as quoteValue writes it. */
+export function policyNameQuery(name) {
+  return `name:${quoteValue(name, true)}`;
+}
+
+/** The Policies query of "Policies for" a flow's zone pair. */
+export function zonePairQuery(from, to) {
+  return `from:${quoteValue(from, true)} to:${quoteValue(to, true)}`;
+}
+
+/** The Logs query of "Only this flow": the flow's source, destination and destination port. */
+export function flowQuery(fl) {
+  return [`src:${quoteValue(fl.src, true)}`, fl.dst ? `dst:${quoteValue(fl.dst, true)}` : null, fl.dport !== null ? `dport:${fl.dport}` : null].filter(Boolean).join(' ');
+}
+
+/** Sessions query for a flow: terms the device filters (src, sport, dst, dport, proto) plus the id. */
+export function sessionTerms(fl, sid) {
+  const proto = fl.protocol && !/\s/.test(fl.protocol) ? fl.protocol : fl.protocolId;
+  return [
+    fl.src ? `src:${quoteValue(fl.src, true)}` : null,
+    fl.sport !== null && fl.sport !== undefined ? `sport:${fl.sport}` : null,
+    fl.dst ? `dst:${quoteValue(fl.dst, true)}` : null,
+    fl.dport !== null && fl.dport !== undefined ? `dport:${fl.dport}` : null,
+    proto !== null && proto !== undefined ? `proto:${proto}` : null,
+    sid ? `id:${sid}` : null,
+  ].filter(Boolean).join(' ');
 }
 
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function safeName(s) {
-  return String(s || '').toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48) || 'x';
-}
-
-function csvCell(v) {
-  if (v === null || v === undefined) return '';
-  let s = String(v);
-  // Spreadsheet formula injection: a cell that starts with = + - @ (or a control) is text.
-  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
-
 const PLACEHOLDER = /^(?:N\/A|NA|None|NONE|UNKNOWN|unknown|-|0x0|)$/;
 const isPlaceholder = (v) => v === undefined || v === null || PLACEHOLDER.test(String(v).trim());
 
-function sessionIdOf(p) {
+/** The session id of a parsed line (RT_FLOW summary, else session-id or session-id-32); null if none. */
+export function sessionIdOf(p) {
   const fromFlow = p.flow && Number.isFinite(p.flow.sessionId) ? p.flow.sessionId : null;
   const raw = fromFlow !== null ? fromFlow : Number((p.fields && (p.fields['session-id'] || p.fields['session-id-32'])) || NaN);
   return Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 
 /** Buffer events carry fields the rendered line does not: fold them into a parse result copy. */
-function withEvent(p, ev, severities) {
+export function withEvent(p, ev, severities) {
   if (!ev) return p;
   const f = { ...(p.fields || {}) };
   const put = (k, v) => {
@@ -277,6 +310,30 @@ function withEvent(p, ev, severities) {
     if (i >= 0) severity = i;
   }
   return { ...p, fields: f, severity };
+}
+
+/**
+ * The items of one live read (report or buffer) that are new to the window. Each read asks again from
+ * the newest line's second, so lines already shown come back. The window is a multiset (`seen`: line
+ * to the number of rows holding it): the k-th copy of a line in one read is new only when the window
+ * holds fewer than k, so two identical lines logged in the same second both stay. `seen` is not changed.
+ */
+export function dedupeRead(items, seen) {
+  const batch = new Map();
+  const out = [];
+  for (const it of items) {
+    const n = (batch.get(it.line) || 0) + 1;
+    batch.set(it.line, n);
+    if (n > (seen.get(it.line) || 0)) out.push(it);
+  }
+  return out;
+}
+
+/** Counts a row's line into (`delta` 1) or out of (-1) the window multiset; a count of 0 is removed. */
+export function countSeen(seen, line, delta) {
+  const n = (seen.get(line) || 0) + delta;
+  if (n > 0) seen.set(line, n);
+  else seen.delete(line);
 }
 
 // ---- the stream: a variable-height virtual list ----------------------------------------------------
@@ -670,6 +727,7 @@ class LogsView {
     this.idle = Boolean(ctx.ui.isIdle?.()); // the shell's idle pause (SL-08)
     this.zoneOn = prefGet(PREF.zone) === '1'; // show times in the configured device zone (LG-02)
     this.zoneName = null; // that zone while the toggle is on and the zone is convertible
+    this.appliedInstantZone = null; // instantZone() at the last applyZone()
 
     if (!this.q || !this.lp) {
       el.append(
@@ -916,7 +974,7 @@ class LogsView {
     on(window, 'jwicket:idle', (e) => this.setIdle(Boolean(e && e.detail && e.detail.idle)));
     this.offs.push(this.ctx.store.on('inventory', () => {
       this.updateHints();
-      if (this.activeZone() !== this.zoneName) this.applyZone();
+      if (this.activeZone() !== this.zoneName || this.instantZone() !== this.appliedInstantZone) this.applyZone();
       else this.list.reconcile(true);
       this.renderSub();
     }));
@@ -1797,17 +1855,12 @@ class LogsView {
   append(items, markers, dedupe, initial) {
     const added = [];
     for (const m of markers) added.push(this.markerRow(m));
-    const batch = new Map();
-    for (const it of items) {
-      if (dedupe) {
-        const n = (batch.get(it.line) || 0) + 1;
-        batch.set(it.line, n);
-        if (n <= (this.seen.get(it.line) || 0)) continue;
-      }
+    for (const it of dedupe ? dedupeRead(items, this.seen) : items) {
       const row = this.makeRow(it.line, it.ev);
       added.push(row);
       // The next report start / buffer since comes from the time as written (read as UTC), as before
-      // LG-02: the zone the device reads those parameters in is unknown.
+      // LG-02. For reports that is right: the device reads start-time in the local time it writes its
+      // records in (recorded on 25.2R1-S1.4). The zone the buffer's since is read in is unknown.
       const t = row.p.time;
       if (Number.isFinite(t) && (this.newest === null || t > this.newest)) this.newest = t;
       if (row.time !== null && (this.newestFrame === null || row.time > this.newestFrame)) this.newestFrame = row.time;
@@ -1829,7 +1882,7 @@ class LogsView {
       this.rows.push(row);
       this.bySeq.set(row.seq, row);
       if (!row.marker) {
-        this.seen.set(row.line, (this.seen.get(row.line) || 0) + 1);
+        countSeen(this.seen, row.line, 1);
         this.hostAdd(row, 1);
       }
     }
@@ -1856,11 +1909,7 @@ class LogsView {
     const removed = this.rows.splice(0, k);
     for (const row of removed) {
       this.bySeq.delete(row.seq);
-      if (!row.marker) {
-        const n = (this.seen.get(row.line) || 0) - 1;
-        if (n > 0) this.seen.set(row.line, n);
-        else this.seen.delete(row.line);
-      }
+      if (!row.marker) countSeen(this.seen, row.line, -1);
       if (row.seq === this.selSeq) this.selSeq = null;
       if (row.seq === this.curSeq) this.curSeq = null;
     }
@@ -2002,7 +2051,8 @@ class LogsView {
     // sent to the device as application=...: it is matched here.
     const held = kind === 'report' ? this.junosAppTerms(parsed.ast) : [];
     const planAst = held.length ? this.withoutItems(parsed.ast, held) : parsed.ast;
-    const plan = this.q.plan(planAst, `logs:${kind}`);
+    const wallZone = kind === 'report' ? this.instantZone() : null;
+    const plan = this.q.plan(planAst, `logs:${kind}`, wallZone ? { wall: (ms) => ms + zoneOffset(ms, wallZone) } : {});
     if (held.length) {
       const items = parsed.ast.type === 'and' ? parsed.ast.items : [parsed.ast];
       const byPos = new Map(plan.explain.map((e) => [e.pos, e]));
@@ -2391,11 +2441,13 @@ class LogsView {
     if (tk.t === 'port' && !tk.q) value = value.replace(/^[/:]/, '');
     if (tk.t === 'str') value = value.replace(/^['"]|['"]$/g, '');
     // Invisible and direction-changing characters never go into the query: they match as a wildcard.
-    if (this.lp.CONTROL_RE && this.lp.CONTROL_RE.test(value)) value = value.split('').map((c) => (this.lp.CONTROL_RE.test(c) ? '*' : c)).join('').replace(/\*+/g, '*');
+    // Otherwise a "*" is the device's own, and quoteValue quotes it so that it is not a wildcard.
+    const wild = Boolean(this.lp.CONTROL_RE && this.lp.CONTROL_RE.test(value));
+    if (wild) value = value.split('').map((c) => (this.lp.CONTROL_RE.test(c) ? '*' : c)).join('').replace(/\*+/g, '*');
     if (!value || value === '*') return null;
-    if (tk.k) return termText(tk.k, value);
-    if (tk.t === 'pid') return termText(null, value.replace(/^\[|\]$/g, ''));
-    return termText(null, value);
+    if (tk.k) return termText(tk.k, value, wild);
+    if (tk.t === 'pid') return termText(null, value.replace(/^\[|\]$/g, ''), wild);
+    return termText(null, value, wild);
   }
 
   rowsForSuggest() {
@@ -2523,6 +2575,7 @@ class LogsView {
     const p = row.p;
     let zone;
     if (this.zoneName) zone = p.zoned ? `shown in the device zone ${this.zoneName} (configured)` : `no zone in the line; read in the device zone ${this.zoneName} (configured)`;
+    else if (!p.zoned && this.instantZone()) zone = `device clock, no zone in the line; the device's local time in ${this.instantZone()} (configured)`;
     else zone = p.zoned ? 'UTC' : 'device clock, no zone in the line (read as UTC)';
     return { t: 'ts', v: shortClock(row.time, hasMs(p)), title: `${this.lp.escapeControls(p.ts)} · ${zone}` };
   }
@@ -2754,6 +2807,9 @@ class LogsView {
         zone.title = row.marker.zoned
           ? `The lines carry their time zone; times are shown in the device's configured zone ${this.zoneName}.`
           : `These lines carry no time zone; J-Wicket reads them in the device's configured zone ${this.zoneName}. A time-zone change takes effect for all processes only after a reboot.`;
+      } else if (!row.marker.zoned && this.instantZone()) {
+        zone.textContent = `device clock, ${this.instantZone()}`;
+        zone.title = `On-box report records carry no time zone: the device writes them in its local time. Times are shown as written; ages are read in the device's configured zone ${this.instantZone()}.`;
       } else {
         zone.textContent = row.marker.zoned ? 'times in UTC' : 'device clock, read as UTC';
         zone.title = row.marker.zoned
@@ -3422,11 +3478,23 @@ class LogsView {
     return p.time;
   }
 
-  /** The real instant of a line, for ages: a zone-less time is read in the device zone when it is on. */
+  /**
+   * The zone a zone-less time is read in for its real instant: the device zone while the toggle is on,
+   * and always for on-box report records when the device zone is known. The device writes those records
+   * in its local time, with no offset, whatever `security log utc-timestamp` says, and reads its
+   * `start-time` in that time too (recorded on the SRX4100, 25.2R1-S1.4). Null: read as UTC.
+   */
+  instantZone() {
+    if (this.zoneName) return this.zoneName;
+    return this.src && this.src.kind === 'report' ? this.deviceZone() : null;
+  }
+
+  /** The real instant of a line, for ages: a zone-less time is read in instantZone() when there is one. */
   instantOf(p) {
     if (!p || !Number.isFinite(p.time)) return null;
-    if (!p.zoned && this.zoneName) {
-      const u = this.fmt.naiveToUtc(p.time, this.zoneName);
+    const zone = p.zoned ? null : this.instantZone();
+    if (zone) {
+      const u = this.fmt.naiveToUtc(p.time, zone);
       return Number.isFinite(u) ? u : p.time;
     }
     return p.time;
@@ -3442,6 +3510,7 @@ class LogsView {
   /** The zone frame changed: every row's time, the paint, the filter and the chart follow. */
   applyZone() {
     this.zoneName = this.activeZone();
+    this.appliedInstantZone = this.instantZone();
     this.newestFrame = null;
     for (const row of this.rows) {
       if (row.marker) continue;
@@ -3666,7 +3735,9 @@ class LogsView {
             class: 'lg-d-time mono',
             title: this.zoneName
               ? `As written: ${this.lp.escapeControls(p.ts || '(no time)')}. Shown in the device's configured zone ${this.zoneName}${p.zoned ? '' : ' (the line carries no zone; J-Wicket reads it in that zone)'}.`
-              : p.zoned ? `As written: ${this.lp.escapeControls(p.ts)}` : `As written: ${this.lp.escapeControls(p.ts || '(no time)')}. The line carries no time zone; J-Wicket reads it as UTC. If the device logs in local time, this is off by its UTC offset.`,
+              : p.zoned ? `As written: ${this.lp.escapeControls(p.ts)}`
+              : this.instantZone() ? `As written: ${this.lp.escapeControls(p.ts || '(no time)')}. On-box report records carry no time zone: the device writes them in its local time, so J-Wicket reads them in its configured zone ${this.instantZone()} for ages.`
+              : `As written: ${this.lp.escapeControls(p.ts || '(no time)')}. The line carries no time zone; J-Wicket reads it as UTC. If the device logs in local time, this is off by its UTC offset.`,
           },
           row.time !== null ? stampMs(row.time, hasMs(p)) : this.vis(p.ts || 'no time'),
           row.time !== null ? h('span', { class: 'lg-d-zone' }, ` ${this.zoneTag(p)}`) : null,
@@ -3734,7 +3805,7 @@ class LogsView {
     const hp = (ip, port) => this.vis(ip ? `${ip.includes(':') ? `[${ip}]` : ip}${port !== null && port !== undefined ? `:${port}` : ''}` : '?');
     const zone = (z, key) => (z ? h('button', { class: 'zone lg-d-zone', type: 'button', title: `Filter ${key}:${this.lp.escapeControls(z)}`, on: { click: (e) => { const t = this.tokenTerm({ t: 'zone', v: z, k: key }); if (t) this.addTerm(t, e.altKey); } } }, this.vis(z)) : h('span', { class: 'faint' }, 'zone ?'));
     const policy = fl.policy
-      ? h('button', { class: 'policy-link', type: 'button', title: `Open policy ${this.lp.escapeControls(fl.policy)} in Policies`, on: { click: () => this.ctx.navigate('policies', { q: `name:${quoteValue(fl.policy, true)}`, sel: policySel(this.ctx.store.policyIndex(), fl.policy, fl.from, fl.to) }) } }, this.vis(fl.policy))
+      ? h('button', { class: 'policy-link', type: 'button', title: `Open policy ${this.lp.escapeControls(fl.policy)} in Policies`, on: { click: () => this.ctx.navigate('policies', { q: policyNameQuery(fl.policy), sel: policySel(this.ctx.store.policyIndex(), fl.policy, fl.from, fl.to) }) } }, this.vis(fl.policy))
       : h('span', { class: 'faint mono' }, 'no policy');
     // Deny lines keep the denied style and never get a close-reason badge.
     const verdict = row.fam === 'deny' ? h('span', { class: 'pill deny' }, 'denied') : row.fam === 'close' ? this.closePill(fl.reason) : h('span', { class: 'pill permit' }, 'permitted');
@@ -3832,7 +3903,7 @@ class LogsView {
     const filterBtn = row.sid
       ? h('button', { class: 'btn sm', type: 'button', on: { click: () => this.setQuery(`session:${row.sid}`) } }, icon('filter'), `Only session ${row.sid}`)
       : fl.src
-        ? h('button', { class: 'btn sm', type: 'button', on: { click: () => this.setQuery([`src:${quoteValue(fl.src, true)}`, fl.dst ? `dst:${quoteValue(fl.dst, true)}` : null, fl.dport !== null ? `dport:${fl.dport}` : null].filter(Boolean).join(' ')) } }, icon('filter'), 'Only this flow')
+        ? h('button', { class: 'btn sm', type: 'button', on: { click: () => this.setQuery(flowQuery(fl)) } }, icon('filter'), 'Only this flow')
         : null;
     return h(
       'section',
@@ -3843,19 +3914,6 @@ class LogsView {
       missing.length ? h('ul', { class: 'lg-d-missing' }, missing.map((m) => h('li', null, m))) : null,
       this.liveLinkEl,
     );
-  }
-
-  /** Sessions query for a flow: terms the device filters (src, sport, dst, dport, proto) plus the id. */
-  sessionTerms(fl, sid) {
-    const proto = fl.protocol && !/\s/.test(fl.protocol) ? fl.protocol : fl.protocolId;
-    return [
-      fl.src ? `src:${quoteValue(fl.src, true)}` : null,
-      fl.sport !== null && fl.sport !== undefined ? `sport:${fl.sport}` : null,
-      fl.dst ? `dst:${quoteValue(fl.dst, true)}` : null,
-      fl.dport !== null && fl.dport !== undefined ? `dport:${fl.dport}` : null,
-      proto !== null && proto !== undefined ? `proto:${proto}` : null,
-      sid ? `id:${sid}` : null,
-    ].filter(Boolean).join(' ');
   }
 
   /**
@@ -3875,7 +3933,7 @@ class LogsView {
     }
     el.hidden = false;
     const at = row.time !== null ? `${stampMs(row.time, hasMs(row.p)).slice(11)} ${this.zoneName || row.p.zoned ? this.zoneTag(row.p) : '(device clock)'}` : null;
-    const terms = this.sessionTerms(fl, null);
+    const terms = sessionTerms(fl, null);
     const go = (sel) => this.ctx.navigate('sessions', sel ? { q: terms, sel } : { q: terms });
     const btn = (label, sel) => h('button', { class: 'btn sm', type: 'button', title: `Sessions with ${terms}`, on: { click: () => go(sel) } }, icon('sessions'), label);
     if (row.fam === 'close') {
@@ -3971,7 +4029,7 @@ class LogsView {
       h(
         'div',
         { class: 'lg-d-acts' },
-        h('button', { class: 'btn sm', type: 'button', title: `The policies of zone pair ${pair}, in evaluation order`, on: { click: () => this.ctx.navigate('policies', { q: `from:${quoteValue(fl.from, true)} to:${quoteValue(fl.to, true)}` }) } }, icon('policies'), 'Policies for ', this.vis(pair)),
+        h('button', { class: 'btn sm', type: 'button', title: `The policies of zone pair ${pair}, in evaluation order`, on: { click: () => this.ctx.navigate('policies', { q: zonePairQuery(fl.from, fl.to) }) } }, icon('policies'), 'Policies for ', this.vis(pair)),
       ),
     );
     return h('section', { class: 'panel-section' }, h('h3', null, 'Test on the device'), body);
@@ -4198,7 +4256,10 @@ class LogsView {
     if (this.zoneName) return `device zone ${this.zoneName} (configured)`;
     for (let i = this.rows.length - 1; i >= 0 && i >= this.rows.length - 50; i -= 1) {
       const r = this.rows[i];
-      if (!r.marker && r.time !== null) return r.p.zoned ? 'UTC' : 'device clock, read as UTC';
+      if (!r.marker && r.time !== null) {
+        if (r.p.zoned) return 'UTC';
+        return this.instantZone() ? `device clock (local time in ${this.instantZone()})` : 'device clock, read as UTC';
+      }
     }
     return 'UTC';
   }

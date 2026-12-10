@@ -21,7 +21,14 @@ from pathlib import Path
 from typing import Any, Iterator, List, Optional
 
 from jwicket import __version__
-from jwicket.api import App, build_router, bundle_payload_sha256, prune_reuse, record_session_end
+from jwicket.api import (
+    App,
+    build_router,
+    bundle_payload_sha256,
+    prune_reuse,
+    record_session_end,
+    record_session_refused,
+)
 from jwicket.auth.backends import AuthBackend, LabTokenBackend, NetconfBackend
 from jwicket.auth.sessions import SessionStore
 from jwicket.auth.throttle import LoginThrottle
@@ -96,6 +103,8 @@ def build_app(
     )
     # Idle, absolute and shutdown ends get a session_ended audit event; the others have their own.
     app.sessions.on_end = lambda sess, reason: record_session_end(app, sess, reason)
+    # A session's cookie presented from another peer than it signed in from (gap 8), aggregated.
+    app.sessions.on_other_address = lambda client: record_session_refused(app, client)
     return app
 
 
@@ -167,7 +176,7 @@ def serve(settings: Settings, app: App) -> int:
     signal.signal(signal.SIGINT, on_signal)
 
     if tls is None:
-        LOG.warning("TLS is off; listening on loopback only (%s). Reach it through an SSH tunnel.", srv.bind)
+        LOG.warning("TLS is off; listening on loopback only (%s), for a browser on this machine.", srv.bind)
     # The build is in the start line and record so an installer can tell this process from an earlier
     # one (installation spec, bundle change D3); payload is the payload digest, "none" from src/. The
     # installer's check C4 (tools/jwicket_install/plan.py start_line) matches this text exactly.

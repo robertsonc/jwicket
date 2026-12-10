@@ -10,15 +10,21 @@ bundle's per-tag release URL. Nothing of the installer goes into ``dist/jwicket.
 Deterministic: modules are sorted, literals are written with ``ascii()``, the payload is JSON with sorted
 keys, and nothing depends on the time, the machine or the Python version that runs this tool, so two
 builds from the same tree and bundle are byte-identical (``--check`` proves it). The generated file
-starts with a prelude in plain syntax that checks the Python version before anything is compiled and
-removes the script's own directory from ``sys.path`` (``/var/db/scripts/op`` may hold other operators'
-scripts; a ``json.py`` there must not stand in for the standard library).
+starts with the shebang and two license comment lines (``LICENSE_HEADER``, the same as the bundle's),
+then the docstring header, then a prelude in plain syntax that checks the Python version before anything
+is compiled and removes the script's own directory from ``sys.path`` (``/var/db/scripts/op`` may hold
+other operators' scripts; a ``json.py`` there must not stand in for the standard library).
 
 Python 3.7 (revision R1): Junos 25.2R1-S1.4 ships Python 3.7.10 (verified on a lab SRX4100,
 docs/evidence/2026-11-24-srx4100-lab), so ``MIN_PYTHON`` is (3, 7). Every embedded module must parse with
 Python 3.7's grammar (``ast.parse(feature_version=(3, 7))`` where the running Python offers it, 3.8 and
-later; on 3.7 its own grammar is the floor) and import at module level only standard-library modules that
-Python 3.7 has (``STDLIB_37``). This tool itself runs on Python 3.7 too.
+later; on 3.7 its own grammar is the floor) and import at module level only the standard-library modules
+listed in ``STDLIB_37``, an allowlist of modules that Python 3.7 has. No embedded module may import a module
+in ``NO_PROCESS``, modules that can start a process, at module level or inside a function: no J-Wicket code in
+the op script starts a process itself. The build refuses an import statement (``import``, ``from ... import``)
+of one; it reads the source, so it catches that plain spelling, not a module name passed to
+``importlib.import_module`` or ``__import__``, or a name built at run time. This tool itself runs on Python
+3.7 too.
 
 Usage::
 
@@ -55,16 +61,21 @@ DEFAULT_OUT = Path("dist") / plan.OP_FILE
 # The modules the op script embeds, in the package; nothing else of it is shipped to a device.
 EMBEDDED: Tuple[str, ...] = ("__init__", "health", "op_template", "plan", "render", "state", "transport")
 FILENAME_PREFIX = "jwicket-install-op/"
+# The comment lines right after the shebang, as tools/bundle.py LICENSE_HEADER writes them into the bundle
+# (pyproject.toml's license, NOTICE's copyright line). Outside MODULES_SHA256, which covers the embedded
+# modules only; tests/test_license.py holds the two headers to LICENSE, NOTICE and pyproject.toml.
+LICENSE_HEADER = "# SPDX-License-Identifier: Apache-2.0\n# Copyright 2026 the J-Wicket authors\n"
 MIN_PYTHON = (3, 7)
 _TAG_RE = re.compile(r"^v[0-9][0-9A-Za-z.+_-]{0,62}\Z")
 _REPO_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}\Z")
 # Imports an embedded module may make besides the standard library and the embedded modules themselves:
 # PyEZ, lxml, paramiko and scp are imported lazily inside functions, never at module level.
 _LAZY_TOP_LEVEL: Tuple[str, ...] = ()
-# The standard-library modules an embedded module may import at module level, each of which Python 3.7 (the
-# box's) has: a newer one (graphlib, zoneinfo, tomllib) fails the build here rather than the run on a device.
-# Newer submodules of older packages are refused by name. On 3.10 and later the list is also checked
-# against sys.stdlib_module_names (a test).
+# The standard-library modules an embedded module may import at module level, an allowlist, each of which
+# Python 3.7 (the box's) has: a newer one (graphlib, zoneinfo, tomllib) fails the build here rather than the
+# run on a device. Newer submodules of older packages are refused by name. On 3.10 and later the list is
+# also checked against sys.stdlib_module_names (a test). An import statement of a module in NO_PROCESS is
+# refused first.
 STDLIB_37: FrozenSet[str] = frozenset(
     {
         "__future__",
@@ -103,7 +114,6 @@ STDLIB_37: FrozenSet[str] = frozenset(
         "stat",
         "string",
         "struct",
-        "subprocess",
         "sys",
         "tempfile",
         "textwrap",
@@ -119,6 +129,16 @@ STDLIB_37: FrozenSet[str] = frozenset(
         "xml",
         "zlib",
     }
+)
+# Modules that can start a process, as tools/bundle.py's FORBIDDEN_IMPORTS lists them for the daemon bundle.
+# No embedded module may import one, at module level or inside a function: no J-Wicket code in the op script
+# starts a process itself (it reads veriexec with sysctlbyname, op_template.read_veriexec_sysctl).
+# collect_modules refuses import statements of these (import, from ... import). It reads the source, so it
+# catches that plain spelling, not a name passed to importlib.import_module or __import__, or built at run
+# time. os can start a process too and is allowed; tests/test_install_op_veriexec.py checks that no embedded
+# module names an os function that does.
+NO_PROCESS: FrozenSet[str] = frozenset(
+    {"_posixsubprocess", "asyncio", "concurrent", "multiprocessing", "pty", "subprocess"}
 )
 # Submodules of a 3.7 package that are newer than 3.7.
 _NEWER_SUBMODULES: FrozenSet[str] = frozenset({"importlib.metadata", "importlib.resources.abc"})
@@ -240,9 +260,23 @@ def _imported(tree: ast.AST) -> List[Tuple[int, str]]:
     return found
 
 
+def _process_imports(tree: ast.AST) -> List[str]:
+    """Every absolute import statement (``import``, ``from ... import``) of a module in ``NO_PROCESS``, at
+    module level or inside a function. A module name passed to ``importlib.import_module`` or ``__import__``
+    is not seen."""
+    found: List[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            found.extend(alias.name for alias in node.names if alias.name.split(".")[0] in NO_PROCESS)
+        elif isinstance(node, ast.ImportFrom) and not node.level and (node.module or "").split(".")[0] in NO_PROCESS:
+            found.append(node.module or "")
+    return found
+
+
 def collect_modules(package_dir: Path = PACKAGE_DIR) -> Tuple[Module, ...]:
-    """The embedded modules, each checked to compile for Python 3.7 and to import at module level only
-    Python 3.7's standard library (``STDLIB_37``) and other embedded modules."""
+    """The embedded modules, each checked to compile for Python 3.7, to have no import statement of a module
+    that can start a process (``NO_PROCESS``) anywhere, and to import at module level only the
+    standard-library modules in ``STDLIB_37`` and other embedded modules."""
     modules: List[Module] = []
     for stem in sorted(EMBEDDED):
         path = package_dir / f"{stem}.py"
@@ -258,6 +292,12 @@ def collect_modules(package_dir: Path = PACKAGE_DIR) -> Tuple[Module, ...]:
             compile(source, relpath, "exec", dont_inherit=True)
         except SyntaxError as exc:
             raise BuildError(f"{relpath} does not compile for Python 3.7 (line {exc.lineno}): {exc.msg}") from exc
+        process = _process_imports(tree)
+        if process:
+            raise BuildError(
+                f"{relpath} imports {process[0]}, a module that can start a process; no embedded module may "
+                "import one (build_op.NO_PROCESS)"
+            )
         for level, name in _imported(tree):
             if level:
                 if name.split(".")[0] not in EMBEDDED:
@@ -271,8 +311,8 @@ def collect_modules(package_dir: Path = PACKAGE_DIR) -> Tuple[Module, ...]:
                 continue
             if top not in STDLIB_37 and top not in _LAZY_TOP_LEVEL:
                 raise BuildError(
-                    f"{relpath} imports {name} at module level: only Python 3.7's standard library is allowed "
-                    "(build_op.STDLIB_37)"
+                    f"{relpath} imports {name} at module level: only the standard-library modules in "
+                    "build_op.STDLIB_37 are allowed"
                 )
             if name in _NEWER_SUBMODULES:
                 raise BuildError(f"{relpath} imports {name}, which Python 3.7 does not have")
@@ -306,7 +346,7 @@ def _literal_tuple(items: Sequence[str], indent: int) -> str:
 def _header(bundle: plan.BundleId, tag: str, repo: str, url: str, digest: str, modules: Sequence[Module]) -> str:
     names = ", ".join(m.name for m in modules)
     return f'''#!/usr/bin/env python3
-"""J-Wicket on-box installer (op script). GENERATED by tools/jwicket_install/build_op.py: DO NOT EDIT.
+{LICENSE_HEADER}"""J-Wicket on-box installer (op script). GENERATED by tools/jwicket_install/build_op.py: DO NOT EDIT.
 
 LAB ONLY. {plan.DEVICE_STATUS}
 

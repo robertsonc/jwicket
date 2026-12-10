@@ -32,7 +32,7 @@ INSTALLER_MODULES = (
     "health",
     "provenance",
     "receipt",
-    "tunnel",
+    "reach",
     "__main__",
 )
 
@@ -193,7 +193,7 @@ class SurfaceTests(CliBase):
                 "--expect-source",
                 "local-build",
                 "--access",
-                "tunnel",
+                "tls",
             ],
         ):
             _, console = self.run_cli(argv)
@@ -525,33 +525,33 @@ class CredentialTests(CliBase):
         with mock.patch.object(cli.sys.stdin, "isatty", return_value=False), self.assertRaises(cli.CliError):
             cli.credentials(args)
 
-    def test_lab_token_never_appears_in_outputs_or_records(self) -> None:
-        """The lab token half of AC-006-22 (the password half: the test after this one)."""
-        records: List[str] = []
+    def test_the_withdrawn_lab_token_and_tunnel_stop_before_the_device(self) -> None:
+        """D27: --backend lab-token and --access tunnel are refused with their reason, and nothing is read
+        from or written to the device (installs are reached over TLS only, so no shared token exists)."""
+        for extra, reason in (
+            (("--backend", "lab-token"), plan.LAB_BACKEND_WITHDRAWN),
+            (("--access", "tunnel"), plan.ACCESS_TUNNEL_WITHDRAWN),
+            # The NETCONF-removal flag went with lab-token: an older command line gets the reason, not
+            # argparse's "unrecognized arguments".
+            (("--remove-netconf-after",), cli.NETCONF_FLAGS_WITHDRAWN),
+        ):
+            with self.subTest(extra=extra):
+                code, console = self.run_cli(self.install_args("--apply", *extra))
+                self.assertEqual(code, plan.EXIT_INPUT, console.text())
+                self.assertIn(reason, console.text())
+        self.assertEqual(self.device.calls, [])
+        self.assertNotIn(plan.LAB_TOKEN_PATH, self.device.files)
 
-        class Capture(logging.Handler):
-            def emit(self, record: logging.LogRecord) -> None:
-                records.append(self.format(record))
-
-        handler = Capture(level=logging.DEBUG)
-        logger = logging.getLogger("jwicket_install")
-        logger.addHandler(handler)
-        old_level = logger.level
-        logger.setLevel(logging.DEBUG)
-        self.addCleanup(logger.removeHandler, handler)
-        self.addCleanup(logger.setLevel, old_level)
-        code, console = self.run_cli(["-v", "-v", *self.install_args("--apply", "--backend", "lab-token")])
+    def test_keep_netconf_is_accepted_with_a_note_and_keeps_netconf(self) -> None:
+        """D27: --keep-netconf asks for what every install does, so an older command line still installs; it
+        says once that the flag has no effect, and the bootstrap's follow-up command does not repeat it."""
+        code, console = self.run_cli(self.install_args("--apply", "--keep-netconf"))
         self.assertEqual(code, 0, console.text())
-        token = self.device.files[plan.LAB_TOKEN_PATH].data.decode("ascii").strip()
-        self.assertEqual(len(token), 48)
-        self.assertEqual(self.device.files[plan.LAB_TOKEN_PATH].mode, 0o600)
-        haystacks = [console.text(), "\n".join(records)]
-        for path in self.harness.store.root.rglob("*"):
-            if path.is_file():
-                haystacks.append(path.read_text(encoding="utf-8", errors="replace"))
-        haystacks.append(self.device.files[plan.RECEIPT_PATH].data.decode("utf-8"))
-        for text in haystacks:
-            self.assertNotIn(token, text)
+        self.assertEqual(console.text().count(cli.KEEP_NETCONF_NOTE), 1)
+        self.assertTrue(self.device.netconf_on())
+        args = cli.build_parser().parse_args(self.install_args("--keep-netconf"))
+        self.assertFalse([line for line in cli._follow_up(args) if "netconf" in line])
+        self.assertEqual(cli.options_of(args), cli.options_of(cli.build_parser().parse_args(self.install_args())))
 
     def test_a_typed_password_never_appears_in_outputs_logs_or_records(self) -> None:
         """SEC-06, AC-006-22, INV-08: the real CLI path (cli.credentials, _real_executor) with a password
@@ -642,7 +642,7 @@ class RenderUninstallTests(CliBase):
 class OpenTests(CliBase):
     """`open` (spec 6.2 step 4, UI-006-06, revision R3): it forwards nothing. With --access tls it prints
     the URL and the certificate's fingerprint from this workstation's record and checks them with C8's
-    pinned read; with --access tunnel the 'ssh -L' line to run by hand and TUNNEL_WARNING."""
+    pinned read. The tunnel was withdrawn (D27): no line it prints opens an SSH channel."""
 
     def test_tls_prints_the_url_and_the_fingerprint_and_reads_c8(self) -> None:
         self.assertEqual(self.run_cli(self.install_args("--apply"))[0], 0)
@@ -657,15 +657,6 @@ class OpenTests(CliBase):
         later = [c[0] for c in self.device.calls[mark:]]
         self.assertEqual([n for n in later if n not in ("host-key", "https-get", "https-request")], [])
 
-    def test_tunnel_prints_the_ssh_line_with_the_warning(self) -> None:
-        self.assertEqual(self.run_cli(self.install_args("--apply", "--access", "tunnel"))[0], 0)
-        code, console = self.run_cli(["open", "--host", f.ADDRESS, "--user", f.USER])
-        self.assertEqual(code, plan.EXIT_OK, console.text())
-        text = console.text()
-        self.assertIn("ssh -L 127.0.0.1:8443:127.0.0.1:8443 labadmin@192.0.2.10", text)
-        self.assertIn(plan.TUNNEL_WARNING, text)
-        self.assertNotIn("https-get", self.device.names())
-
     def test_no_record_is_exit_1_with_how_to_reach_it(self) -> None:
         code, console = self.run_cli(["open", "--host", f.ADDRESS, "--user", f.USER])
         self.assertEqual(code, plan.EXIT_REFUSED)
@@ -679,7 +670,8 @@ class OpenTests(CliBase):
 
 class AccessArgumentTests(CliBase):
     """Revision R2: --access tls (the default) on --listen-address (default --host when it is an IP
-    address), port 9443; --access tunnel on 127.0.0.1:8443. Bad combinations are exit 2 before contact."""
+    address), port 9443, the only access mode (D27 withdrew --access tunnel and, for installs, --backend
+    lab-token). Bad combinations and withdrawn modes are exit 2 before contact."""
 
     def test_the_listen_address_defaults_to_an_ip_host(self) -> None:
         code, console = self.run_cli(self.install_args("--json"))
@@ -690,10 +682,10 @@ class AccessArgumentTests(CliBase):
     def test_bad_combinations_are_exit_2_before_any_contact(self) -> None:
         cases = (
             ["install", "--host", "lab-vsrx-1", "--user", f.USER, "--bundle", str(self.bundle)],  # a name, no address
-            self.install_args("--access", "tunnel", "--listen-address", f.ADDRESS),
+            self.install_args("--access", "tunnel", "--listen-address", f.ADDRESS),  # withdrawn (D27)
             self.install_args("--listen-address", "192.0.2.010"),  # not canonical
             self.install_args("--listen-address", "lab-vsrx-1"),
-            self.install_args("--backend", "lab-token", "--access", "tls"),  # the daemon refuses a shared token there
+            self.install_args("--backend", "lab-token", "--access", "tls"),  # withdrawn for installs (D27)
             self.install_args("--daemon-port", "80"),
         )
         for argv in cases:
@@ -778,8 +770,8 @@ class FollowUpTests(unittest.TestCase):
             "--port 2222 --daemon-port 9444"
         ).split()
         for extra in (
-            ["--listen-address", "192.0.2.10", "--keep-netconf"],
-            ["--backend", "lab-token", "--access", "tunnel", "--remove-netconf-after"],
+            ["--listen-address", "192.0.2.10"],
+            ["--backend", "netconf", "--access", "tls", "--listen-address", "192.0.2.10"],
         ):
             with self.subTest(extra=extra):
                 args = cli.build_parser().parse_args(argv + extra)

@@ -2006,6 +2006,10 @@ function bufferTimeText(ms) {
  * also checked in the browser (the device does a superset match).
  * `opts.browserOnly` (sessions): query keys never pushed to the device, for a filter the device did not
  * accept; such a term's explain entry carries `note`, which explainText() appends.
+ * `opts.wall` (report): maps a UTC instant to the device's local wall time, read as UTC. An `age`
+ * bound is an instant (now minus the age), but the device reads `start-time` in its local time, as it
+ * writes its records (recorded on the SRX4100, 25.2R1-S1.4). `time` bounds need no mapping: they are
+ * already in the clock the times are shown in, which for report records is as written.
  */
 export function plan(ast, view, opts = {}) {
   const { base, source: vs } = viewOf(view);
@@ -2085,7 +2089,8 @@ export function plan(ast, view, opts = {}) {
     for (const it of items) {
       const tm = timeBound(it, fields);
       if (tm) {
-        if (tm.start !== undefined && out.device.start === undefined) out.device.start = reportTime(tm.start);
+        const wall = tm.age && typeof opts.wall === 'function' ? opts.wall : (ms) => ms;
+        if (tm.start !== undefined && out.device.start === undefined) out.device.start = reportTime(wall(tm.start));
         else if (tm.stop !== undefined && out.device.stop === undefined) out.device.stop = reportTime(tm.stop);
         else continue;
         keepInBrowser.add(it);
@@ -2131,7 +2136,7 @@ export function plan(ast, view, opts = {}) {
   return out;
 }
 
-/** start/stop/since bounds from a positive time (or age) comparison. */
+/** start/stop/since bounds from a positive time (or age) comparison; `age` marks a bound from now. */
 function timeBound(node, fields) {
   if (node.type !== 'term' || !node.key || node.values.length !== 1) return null;
   const hit = resolveKey(fields, node.key);
@@ -2148,7 +2153,7 @@ function timeBound(node, fields) {
     const d = parseDuration(v.text);
     if (d === null) return null;
     const start = Date.now() - d * 1000;
-    return { start, since: start - 1000 };
+    return { start, since: start - 1000, age: true };
   }
   return null;
 }

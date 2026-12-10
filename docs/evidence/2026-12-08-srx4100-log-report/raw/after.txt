@@ -1,0 +1,19 @@
+# show system commit (first four), read 17:47:49 desk UTC
+0   2026-12-08 11:22:33 CST by jwicket via cli
+1   2026-12-08 11:21:32 CST by jwicket via cli commit confirmed, rollback in 5mins
+2   2026-12-08 07:33:27 CST by jwicket via cli
+3   2026-12-07 20:56:19 CST by jwicket via netconf
+
+# show system alarms
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-08 11:23:11 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-08 11:23:11 CST  Minor  License for feature IDP-SIG(29) is about to expire
+
+# show configuration security log | display set (mode and report lines)
+set security log mode stream
+set security log report
+
+# show system processes extensive | match jwicket (J-Wicket process)
+16726 jwicket      20    0    56M    34M select   1   0:08   0.00% cscript{cscript}
+16726 jwicket      20    0    56M    34M usem     1   0:00   0.00% cscript{cscript}

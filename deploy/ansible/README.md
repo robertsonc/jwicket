@@ -36,7 +36,7 @@ no Ansible collection is installed (section 6.14 says why each was not used).
 | The device's host key in `~/.ssh/known_hosts`, for the address and port the inventory names | `jwicket-install` refuses unknown host keys; M2 cannot run its interactive `--accept-new-host-key`, so log in once with `ssh <user>@<device>` and compare the fingerprint first |
 | A super-user-class device account that is not `root` | It becomes J-Wicket's account (spec 7.5) |
 | `/var/db/jwicket` on each device, made once by root | That account cannot create it (**verified** on a lab SRX4100, below); until it exists the dry run reports R-STATEDIR and the host stops |
-| With `--access tls` (the default): a path from this controller to the device's listen address and port (9443 unless `jwicket_daemon_port`) | The health check C8 is an HTTPS read from here to J-Wicket, pinned to the certificate the run made |
+| With `--access tls` (the only mode): a path from this controller to the device's listen address and port (9443 unless `jwicket_daemon_port`) | The health check C8 is an HTTPS read from here to J-Wicket, pinned to the certificate the run made |
 
 ## Set-up, once per controller
 
@@ -102,9 +102,9 @@ host names; labels that differ from the host names keep the screen from giving t
 | `ansible_host` | inventory | The device's IPv4 address or DNS name, passed as `--host` (defaults to the inventory name); `jwicket-install` takes no IPv6 address, so the play refuses one |
 | `jwicket_user` | inventory | The device account, passed as `--user`; super-user class, not `root` |
 | `jwicket_ssh_port` | inventory, optional | The device's SSH port, passed as `--port` (default 22); NETCONF runs on it too |
-| `jwicket_access` | inventory, optional | `tls` (`jwicket-install`'s default) or `tunnel`, passed as `--access`; see [Access](#access) |
-| `jwicket_listen_address` | inventory, optional | `tls` only: the IPv4 address J-Wicket listens on, passed as `--listen-address`; defaults to `ansible_host` when that is an IPv4 address, else required |
-| `jwicket_daemon_port` | inventory, optional | J-Wicket's port, 1024 to 65535, passed as `--daemon-port` (default 9443 with `tls`, 8443 with `tunnel`); never J-Web's or REST's port (R-PORT) |
+| `jwicket_access` | inventory, optional | `tls`, the only mode, passed as `--access`; see [Access](#access) |
+| `jwicket_listen_address` | inventory, optional | The IPv4 address J-Wicket listens on, passed as `--listen-address`; defaults to `ansible_host` when that is an IPv4 address, else required |
+| `jwicket_daemon_port` | inventory, optional | J-Wicket's port, 1024 to 65535, passed as `--daemon-port` (default 9443); never J-Web's or REST's port (R-PORT) |
 | `jwicket_lab_hardware` | inventory or `-e`, optional | `true` passes `--lab-hardware` and adds the `lab only` pause (install, upgrade and uninstall); see [Lab hardware](#lab-hardware) |
 | `jwicket_release` | `-e` | The pre-release tag, such as `v0.1.0.dev1` (install and upgrade) |
 | `jwicket_apply` | `-e` | `true` to pass the gate and change the device; anything else is a dry run. Refused with `--check` |
@@ -123,7 +123,7 @@ ever a variable: the first task refuses `jwicket_gate_typed` and `jwicket_lab_ty
 `jwicket-install` decides how J-Wicket is reached (Spec 006 section 7.5); the plays only pass the
 choice on.
 
-- **`tls` (the default).** J-Wicket listens with TLS on the listen address and port, in the
+- **`tls` (the only mode).** J-Wicket listens with TLS on the listen address and port, in the
   `mgmt_junos` routing instance when the device has `system management-instance`. The installer makes
   a self-signed certificate for that address in memory, copies the key and certificate to
   `/var/db/jwicket`, and prints and records only the certificate's SHA-256 fingerprint: compare it in
@@ -132,14 +132,12 @@ choice on.
   G1 or a security review. The same listener settings ran on a lab SRX4100 (25.2R1-S1.4) by hand, with
   a key made on the box (**verified**, [lab evidence][srx4100]); the installer's certificate and copy
   are **unverified**.
-- **`tunnel`.** J-Wicket stays on the device's `127.0.0.1`, reached through `ssh -L` (the installer
-  prints the line). On that SRX4100 SSH refused the forward (`administratively prohibited`), and
-  `set system services ssh tcp-forwarding` is a syntax error on 25.2R1-S1.4 (**verified**,
-  [lab evidence][srx4100]), so the installer warns. Whether a vSRX allows it is **unknown**. C8 is then
-  recorded "not available".
+- **`tunnel` (withdrawn).** A loopback listener reached through `ssh -L` was withdrawn by the owner on
+  2026-12-08 ([governance D27](../../docs/governance.md#25-decisions-pending)): SSH forwarding can be
+  locked down, and the lab SRX4100 refused it. The play refuses `jwicket_access=tunnel`.
 
-The play refuses `jwicket_listen_address` with `tunnel`, and stops a `tls` host whose `ansible_host`
-is a name and that has no `jwicket_listen_address`, before anything runs.
+The play stops a host whose `ansible_host` is a name and that has no `jwicket_listen_address`, before
+anything runs.
 
 ## The state directory (R-STATEDIR)
 
@@ -270,7 +268,7 @@ transfers (M5); `--rollback-now`; `--keep-partial`; the CLI paste units (M6); cr
 | The typed answers reach the executor's standard input one per line, the host name first | **Verified** with a fake executor (behaviour test); that the real executor reads the second line only for lab hardware is **unverified** against it |
 | The executor's flags and its `--json` documents behave as these plays expect | Flags: checked against the real argument parser (contract test). Documents: the install plan against `render.plan_to_json`, the uninstall document against the real CLI on the fake device. Otherwise **unverified**: the behaviour tests use a fake that records arguments |
 | `/var/db/jwicket` cannot be made by the account; root's step works; the `tls` listener settings; `commit confirmed` rolls back by itself | **Verified** on a lab SRX4100 by hand ([lab evidence][srx4100]), not through these plays |
-| Every device step | **Unverified**: they are M1's, and none has run on a device (Q-INST-06) |
+| Every device step | **Uncertified** until Q-INST-06: they are M1's. M1 has run on a lab SRX4100, owner-verified, not certified ([M1 runs][q-inst-06]), though some of its steps no run has reached ([Spec 006, section 14](../../docs/specs/006-installation.md#14-what-is-verified-inferred-and-unknown-in-one-place)); no run of these plays is recorded |
 
 ## Checks
 
@@ -300,3 +298,4 @@ together. The file was resolved for that one environment: `cryptography` 49 and 
 Intel macOS wheel (`requirements-install.txt`'s header), so an Intel Mac controller is not covered.
 
 [srx4100]: ../../docs/evidence/2026-11-24-srx4100-lab/README.md
+[q-inst-06]: ../../docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md

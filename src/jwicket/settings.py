@@ -12,7 +12,7 @@ import ipaddress
 import os
 import re
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import FrozenSet, Optional, Tuple
 
@@ -24,6 +24,8 @@ MIN_LAB_TOKEN_LEN = 32
 _HOST_RE = re.compile(r"^(?=.{1,253}\Z)[A-Za-z0-9.\-\[\]:]+\Z")
 # Junos routing-instance names: letters, digits, '-', '_' and '.', up to 128 characters.
 _INSTANCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}\Z")
+# The suffix of a rotated log copy: logging.handlers.RotatingFileHandler names them <name>.1, <name>.2...
+_ROTATED_SUFFIX = re.compile(r"\.[0-9]+\Z")
 
 
 KNOWN_KEYS = {
@@ -80,9 +82,8 @@ class AuthSettings:
     max_sessions_per_user: int = 2
     # Failed sign-ins per minute for one user name from one source address.
     login_failures_per_user_per_min: int = 5
-    # Failed sign-ins per minute from one source address over all user names (behind the SSH tunnel
-    # every client is 127.0.0.1, so for tunnel users this is a daemon-wide budget). Successful
-    # sign-ins and requests that never reach Junos do not count.
+    # Failed sign-ins per minute from one source address over all user names (operators behind one
+    # NAT address share it). Successful sign-ins and requests that never reach Junos do not count.
     login_failures_per_source_per_min: int = 20
     # Sign-ins the backend checks at once; more at the same moment get 429.
     login_concurrent: int = 2
@@ -248,6 +249,37 @@ def check_log_paths(settings: LogSettings) -> None:
         except OSError as exc:
             raise ConfigError(f"{label} {path} cannot be read: {exc}") from exc
         check_output_stat(st, path, label=label)
+    if settings.file is not None and settings.audit_file is not None:
+        _check_separate_log_files(settings.file, settings.audit_file)
+
+
+def _rotation_overlap(name: str, other: str) -> bool:
+    """Two file names in one directory are one file, or one is a rotated copy of the other."""
+    return any(
+        b == a or (b.startswith(a) and _ROTATED_SUFFIX.match(b[len(a):]) is not None)
+        for a, b in ((name, other), (other, name))
+    )
+
+
+def _shared_log_files(diagnostic: Path, audit: Path) -> ConfigError:
+    return ConfigError(
+        f"[log] file = {diagnostic} and [log] audit_file = {audit} must be separate files, and neither "
+        "may be a rotated copy of the other (<name>.1, <name>.2 and so on): any client that can send "
+        "requests could rotate a shared file, and the audit trail with it"
+    )
+
+
+def _check_separate_log_files(diagnostic: Path, audit: Path) -> None:
+    """The rule in :func:`validate`, with the directories as the kernel resolves them (a link owned
+    by root may lead two names to one directory), and the files themselves when both exist."""
+    try:
+        shared = diagnostic.parent.samefile(audit.parent) and _rotation_overlap(diagnostic.name, audit.name)
+        if not shared and diagnostic.exists() and audit.exists():
+            shared = diagnostic.samefile(audit)
+    except OSError as exc:
+        raise ConfigError(f"[log] file {diagnostic} and audit_file {audit} cannot be compared: {exc}") from exc
+    if shared:
+        raise _shared_log_files(diagnostic, audit)
 
 
 def read_trusted_text(path: Path, *, label: str, secret: bool) -> str:
@@ -320,6 +352,28 @@ def _get_ip(sec: configparser.SectionProxy, key: str, default: str) -> str:
         raise ConfigError(f"[{sec.name}] {key} = {raw!r} must be an IP address, not a host name") from exc
 
 
+def default_allowed_hosts(bind: str, port: int) -> Tuple[str, ...]:
+    """The ``Host`` values accepted when ``allowed_hosts`` is not set (architecture section 15, gap 5):
+    the names a browser sends for the listen address and port. A loopback bind also accepts
+    ``localhost`` and both loopback addresses, as a browser on the same machine sends them (the
+    development server; a device is reached only by TLS on its management address). A wildcard bind has
+    no name to derive, so it needs ``allowed_hosts``."""
+    addr = ipaddress.ip_address(bind)
+    if addr.is_unspecified:
+        raise ConfigError(
+            f"[server] bind = {bind} listens on every address, so J-Wicket cannot tell which Host names "
+            "are its own: set allowed_hosts to the <address>:<port> values browsers will use"
+        )
+
+    def host_port(a: str) -> str:
+        return f"[{a}]:{port}" if ":" in a else f"{a}:{port}"
+
+    names = [host_port(bind)]
+    if addr.is_loopback:
+        names += [host_port(a) for a in ("127.0.0.1", "::1")] + [f"localhost:{port}"]
+    return tuple(dict.fromkeys(names))
+
+
 def parse_settings(text: str, source: Optional[Path] = None) -> Settings:
     cp = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";", "#"))
     try:
@@ -345,9 +399,11 @@ def parse_settings(text: str, source: Optional[Path] = None) -> Settings:
     instance = (s.get("routing_instance") or "").strip() or None
     if instance is not None and not _INSTANCE_RE.match(instance):
         raise ConfigError(f"[server] routing_instance {instance!r} is not a Junos routing-instance name")
+    bind = _get_ip(s, "bind", "127.0.0.1")
+    port = _get_int(s, "port", 8443, 1024, 65535)
     server = ServerSettings(
-        bind=_get_ip(s, "bind", "127.0.0.1"),
-        port=_get_int(s, "port", 8443, 1024, 65535),
+        bind=bind,
+        port=port,
         tls_cert=_get_path(s, "tls_cert"),
         tls_key=_get_path(s, "tls_key"),
         allowed_hosts=hosts,
@@ -384,6 +440,9 @@ def parse_settings(text: str, source: Optional[Path] = None) -> Settings:
 
     settings = Settings(server=server, auth=auth, log=log, source=source)
     validate(settings)
+    if not hosts:
+        # After validate(), so a bind refused for its transport is reported for that first.
+        settings = replace(settings, server=replace(server, allowed_hosts=default_allowed_hosts(bind, port)))
     return settings
 
 
@@ -395,7 +454,7 @@ def validate(settings: Settings) -> None:
     if not srv.loopback and not srv.tls_enabled:
         raise ConfigError(
             f"[server] bind = {srv.bind} is not a loopback address, so TLS is required: set tls_cert and "
-            "tls_key, or bind to 127.0.0.1 and reach J-Wicket through an SSH tunnel"
+            "tls_key (a loopback bind serves only a browser on the same machine)"
         )
     if auth.session_idle_s > auth.session_absolute_s:
         raise ConfigError("[auth] session_idle_s cannot be longer than session_absolute_s")
@@ -413,6 +472,20 @@ def validate(settings: Settings) -> None:
             )
         if auth.lab_token_file is None:
             raise ConfigError("[auth] backend = lab-token needs lab_token_file")
+    log = settings.log
+    if log.file is not None and log.audit_file is None:
+        raise ConfigError(
+            "[log] file is set but [log] audit_file is not, so the audit trail would be written into the "
+            "diagnostic log file, which any client that can send requests could rotate away: set "
+            "audit_file to a separate file, or unset file"
+        )
+    if (
+        log.file is not None
+        and log.audit_file is not None
+        and log.file.parent == log.audit_file.parent
+        and _rotation_overlap(log.file.name, log.audit_file.name)
+    ):
+        raise _shared_log_files(log.file, log.audit_file)
 
 
 def load_settings(path: Path = DEFAULT_CONFIG_PATH) -> Settings:
