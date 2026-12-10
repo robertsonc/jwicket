@@ -22,7 +22,7 @@ const MNHA_DENIED = {
 };
 const MNHA = {
   status: 'ok', mode: 'mnha', basis: 'configuration', peer_health: 'not-checked',
-  message: 'Multinode High Availability is configured: this device is one of two independent devices, and J-Wicket shows this device only. Peer health and failover were not checked.',
+  message: 'Multinode High Availability is configured. J-Wicket shows only this independent node. In a two-node deployment, this is one of two independent devices. Peer health and failover were not checked.',
   checks: { cluster: 'not-enabled', mnha: 'configured' },
 };
 const CLUSTER = {

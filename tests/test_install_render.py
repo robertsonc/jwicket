@@ -380,6 +380,7 @@ class WarningTests(unittest.TestCase):
         uplan, uprior = uninstall_of("running-install", remove_shared=True)
         utext = render.units_to_text(render.render_cli_uninstall_units(uplan, prior=uprior))
         self.assertTrue(utext.startswith(plan.DEVICE_STATUS))
+        self.assertIn(plan.EXTENSION_BASELINE_UNVERIFIED, utext)
         for needed in (plan.REMOVE_LANGUAGE_WARNING, plan.REMOVE_NETCONF_WARNING, plan.NOT_REMOVED_BY_TOOL):
             self.assertIn(needed, utext)
 

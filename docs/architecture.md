@@ -678,8 +678,9 @@ the RG0-secondary node can read the configuration over NETCONF is **unknown** (Q
 
 **What J-Wicket does today:** if there is no recognised cluster reply and the configuration has an
 active (not deactivated) `chassis high-availability` peer, the HA panel says that Multinode High
-Availability is configured, that this device is one of two independent devices, that J-Wicket
-shows this device only, and that peer health and failover were not checked (`basis:
+Availability is configured, that J-Wicket shows this independent node only, and that peer
+health and failover were not checked. It describes a two-node deployment conditionally rather
+than inferring the number of nodes or peers (`basis:
 configuration`, `peer_health: not-checked`; [`api._read_ha`](../src/jwicket/api.py)). The MNHA
 status RPC is not on the allowlist, so node role, peer state and SRG states are not shown. A
 change preview (Spec 002) must say which node or nodes it will be committed on. Q-HA-03 settles

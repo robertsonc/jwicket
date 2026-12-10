@@ -881,6 +881,7 @@ class LabHardwareCliTests(CliBase):
         )
         self.assertEqual(code, plan.EXIT_OK, console.err.getvalue())
         body = json.loads(console.out.getvalue())["uninstall"]
+        self.assertIn("EXTENSION_BASELINE_UNVERIFIED", body["warnings"])
         self.assertTrue(body["lab_hardware"])
         self.assertIn("outbound-ssh client: sd-cloud", body["production_signs"])  # for uninstall.yml, before the gate
 
