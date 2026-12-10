@@ -160,7 +160,7 @@ class RecordedVsrxHttpTests(LiveHttpBase):
     def test_listed_file_denied_after_sources_ok(self) -> None:
         dev = FakePyEzDevice()
         device = PyEzUserSession(dev, "op")
-        token, _ = self.app.sessions.create(user="op", backend="netconf", device=device, source="t")
+        token, _ = self.app.sessions.create(user="op", backend="netconf", device=device, source="127.0.0.1")
         cookie = f"{COOKIE_PLAIN}={token}"
 
         status, _, data = self.get("/api/logs/sources", cookie)

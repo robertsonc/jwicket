@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from helpers import BRANCH, FakeClock, FakeDevice, LiveServer, StaticBackend, csrf_token, make_app
 
 from jwicket import api
+from jwicket.auth.sessions import ANY_PEER
 from jwicket.devserver import FixtureBackend
 from jwicket.logs import AuditTrail
 from jwicket.web import http as H
@@ -187,7 +188,7 @@ class CsrfTokenTests(RouterCase):
                 unknown = {"Cookie": f"{H.COOKIE_PLAIN}=not-a-session", "X-CSRF-Token": self.sess.csrf}
                 resp = self.router.dispatch(request(method, path, unknown))
                 self.assertEqual((resp.status, body(resp)["reason"]), (401, "unknown"))
-        self.app.sessions.remove(self.token)
+        self.app.sessions.remove(self.token, client=ANY_PEER)
         resp = self.router.dispatch(request("GET", "/api/inventory", self.headers(csrf=None)))
         self.assertEqual((resp.status, body(resp)["reason"]), (401, "signed-out"))
 

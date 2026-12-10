@@ -22,6 +22,12 @@ the session's CSRF token. A request whose session has ended is answered 401 with
 ``signin_required``). A read that would collide with the same session's identical read moments
 earlier gets that read's payload (``meta.reused``) instead of a 429 (``reuse_or_wait``); nothing is
 shared across sessions.
+
+A session answers only to the peer it signed in from: the TCP peer's IPv4 address or IPv6 /64
+(``Request.client``), never a header. Its cookie presented from another peer is answered as a token
+J-Wicket never issued, neither refreshes nor ends the session, and is audited as ``session_refused``
+(``record_session_refused``; architecture section 15, gap 8). The one exception is a new sign-in in
+that browser, from a new address, by the same Junos user: it ends the earlier session.
 """
 
 from __future__ import annotations
@@ -123,9 +129,9 @@ def _session(app: App, req: Request) -> Optional[WebSession]:
     requests this leaves out are ``GET /api/session`` and a refused sign-out: a page on another
     origin that the browser sends the cookie for cannot keep a session alive through them."""
     token = req.cookie()
-    sess = app.sessions.get(token, touch=False)
+    sess = app.sessions.get(token, client=req.client, touch=False)
     if sess is not None and not is_background(req) and _csrf_ok(sess, req):
-        sess = app.sessions.get(token)  # the same session, its idle clock now refreshed
+        sess = app.sessions.get(token, client=req.client)  # the same session, its idle clock now refreshed
     if sess is not None and sess.reuse:
         _prune(sess, app.mono_clock())  # B-8: any request of the session drops its expired reads
     return sess
@@ -135,6 +141,13 @@ def record_session_end(app: App, sess: WebSession, reason: str) -> None:
     """The store's ``on_end`` hook: audit the ends that have no audit event of their own."""
     if reason in AUDITED_ENDS:
         app.audit.record("session_ended", user=sess.user, source=sess.source, reason=reason)
+
+
+def record_session_refused(app: App, client: str) -> None:
+    """The store's ``on_other_address`` hook: a session's cookie presented from another peer than the
+    one it signed in from (architecture section 15, gap 8). The presenter has no session, so this is
+    aggregated like every refusal of such a client, and names no user."""
+    app.audit.record_refusal("session_refused", source=client, reason="other-address")
 
 
 def _ended_text(app: App, reason: str) -> str:
@@ -154,7 +167,9 @@ def _ended_text(app: App, reason: str) -> str:
 
 
 def _ended_of(app: App, req: Request) -> Optional[Ended]:
-    return app.sessions.ended(req.cookie())
+    """The cookie's tombstone, or None, also when the request comes from another peer than the
+    session signed in from: a replayer is not told why or when the operator's session ended."""
+    return app.sessions.ended(req.cookie(), client=req.client)
 
 
 def signin_required(app: App, req: Request) -> Response:
@@ -164,7 +179,8 @@ def signin_required(app: App, req: Request) -> Response:
         return Response.error(401, "sign-in required", reason="none")
     ended = _ended_of(app, req)
     if ended is None:
-        # Evicted from the bounded tombstones, or the daemon restarted with the same cookie name.
+        # Evicted from the bounded tombstones, the daemon restarted with the same cookie name, or the
+        # cookie presented from another peer than its session signed in from (live or ended).
         return Response.error(401, _ended_text(app, "unknown"), reason="unknown")
     return Response.error(401, _ended_text(app, ended.reason), reason=ended.reason, at=_utc(ended.at_wall))
 
@@ -234,7 +250,7 @@ def add_read_route(router: Router, path: str, app: App, handler: Callable[[App, 
     admission; the handler retains normal authentication, background and validation semantics.
     """
     def admitted(req: Request) -> Response:
-        sess = app.sessions.get(req.cookie(), touch=False)
+        sess = app.sessions.get(req.cookie(), client=req.client, touch=False)
         if sess is None:
             return handler(app, req)
         account = name_key(sess.user)
@@ -542,15 +558,19 @@ def login(app: App, req: Request) -> Response:
     finally:
         app.throttle.end_for(throttle_name)
     # Only now, with Junos having accepted the credentials, is this browser's current session ended (a
-    # failed sign-in leaves it alive). A fresh sign-in always gets a fresh token: no fixation.
-    old = app.sessions.remove(req.cookie(), reason="new-sign-in")
+    # failed sign-in leaves it alive). From another peer than it signed in from, only when the same
+    # Junos user signs in again (the operator's address changed): a stolen cookie and another account
+    # cannot sign the operator out, and the earlier session does not linger and push the account's
+    # other session out at the per-person limit. A fresh sign-in always gets a fresh token: no fixation.
+    user_key = name_key(device.user) if per_person else None
+    old = app.sessions.remove(req.cookie(), client=req.client, reason="new-sign-in", user_key=user_key)
     if old is not None:
         app.audit.record("logout", user=old.user, source=req.client, reason="new-sign-in")
     replaced: List[WebSession] = []
     try:
         token, sess = app.sessions.create(
             user=device.user, backend=app.backend.name, device=device, source=req.client,
-            user_key=name_key(device.user) if per_person else None, replaced=replaced,
+            user_key=user_key, replaced=replaced,
         )
     except SessionLimit as refusal:
         device.close()
@@ -585,7 +605,7 @@ def logout(app: App, req: Request) -> Response:
         return Response.json(200, {"authenticated": False}, clear)
     if not _csrf_ok(sess, req):
         return csrf_refused()
-    app.sessions.remove(req.cookie())
+    app.sessions.remove(req.cookie(), client=req.client)
     app.audit.record("logout", user=sess.user, source=req.client)
     return Response.json(200, {"authenticated": False}, clear)
 
@@ -965,7 +985,7 @@ def signed_in_guard(app: App) -> Callable[[Request], Optional[Response]]:
         refused = fetch_site_refused(req)
         if refused is not None:
             return refused
-        sess = app.sessions.get(req.cookie(), touch=False)
+        sess = app.sessions.get(req.cookie(), client=req.client, touch=False)
         if sess is None:
             return signin_required(app, req)
         if not _csrf_ok(sess, req):
@@ -1014,5 +1034,6 @@ def build_router(app: App) -> Router:
 
 # Re-exported for tests that want to assert error mapping without reaching into junos.errors.
 __all__ = [
-    "App", "RpcDenied", "build_router", "bundle_payload_sha256", "read_snapshot", "signed_in_guard", "signin_required",
+    "App", "RpcDenied", "build_router", "bundle_payload_sha256", "read_snapshot", "record_session_refused",
+    "signed_in_guard", "signin_required",
 ]
