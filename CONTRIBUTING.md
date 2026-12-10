@@ -484,6 +484,10 @@ The rules for what counts are in [governance, section 6](docs/governance.md#6-ev
 
 ## Commits and pull requests
 
+J-Wicket is licensed under the [Apache License, Version 2.0](LICENSE) ([NOTICE](NOTICE)). Inbound
+equals outbound: by opening a pull request you submit your contribution under that license, as its
+section 5 provides, with no further terms. Submit only work you have the right to license that way.
+
 ### Commits
 
 - One logical change per commit.
