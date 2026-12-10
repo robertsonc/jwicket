@@ -21,15 +21,20 @@ partial observations for Q-RT-02, Q-TLS-01, Q-NET-01, Q-NET-03, Q-AUTH-01 and Q-
 session and log replies that the tests replay (Q-REL-01 stays partial, now on two platforms and
 releases), and a Q-HA-03 detection gap. By owner decision D20 (2026-11-26), those observations
 count as partial vSRX statuses for that proof build only, each labelled as such; they say nothing
-about J-Wicket's own bundle, which has not run on a vSRX. Every other reply the tests parse is
-synthetic. G1 remains open.
+about J-Wicket's own bundle, which had not run on a vSRX then (dev6 ran on a standalone lab vSRX
+on 2026-12-08, [record](evidence/2026-12-08-vsrx-dev6-browser-polling/README.md)). The other replies
+the tests parsed then were synthetic; replies recorded on the SRX4100 for the
+[G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md) now cover every RPC in `ALLOWED_RPCS`. G1 remains open.
 None of these results is certified, and nothing is qualified
 ([section 3.2](#32-what-qualified-platform-means)). While the owner is the only active
 contributor, pre-releases, hardware runs on the owner's lab hardware and a read-only alpha
 proceed under the sole-maintainer interim ([section 2.6](#26-interim-sole-maintainer),
 [ADR 0017](adr/0017-sole-maintainer-interim.md)): results are **owner-verified**, never certified, and no gate moves.
-The installers of [Spec 006](specs/006-installation.md) are built against fakes only, are
-lab-gated until G1, and have not run on any device ([section 3](#3-gates-g0-to-g5)).
+The installers of [Spec 006](specs/006-installation.md) are built against fakes and are
+lab-gated until G1; only the workstation installer (M1) and its container (M3) have run on a
+device: both on one lab SRX4100, owner-verified, not certified, and M1 on a standalone lab vSRX, as
+the owner's [alpha decision](evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports
+([section 3](#3-gates-g0-to-g5)).
 
 **What comes next.** G1: least-privilege, TLS-protected on-box reads, proven on a device. Nothing
 writes to a device before G4. The next three deliverables are in
@@ -917,7 +922,13 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   On 7 December, with dev6, from the lab server: no compression was negotiated on TLS 1.2 or 1.3,
   also with compression offered on 1.2 (whether that client build can offer it was not checked);
   over 30 new connections each, the handshake took a median 19.0 ms on TLS 1.3 (p90 31.2, max
-  35.2) and 28.0 ms on TLS 1.2 (p90 39.8, max 50.8) ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md), not certified). Not done:
+  35.2) and 28.0 ms on TLS 1.2 (p90 39.8, max 50.8) ([G1 reads](evidence/2026-12-07-srx4100-g1-reads/README.md), not certified).
+  Also on 7 December, the workstation installer's RSA-2048 pair, made in memory off the device and
+  copied to it, loaded and served the pinned C8 read (HTTP 200) on the same
+  SRX4100, from M1 and from its container M3 (owner-verified, not certified;
+  [M1](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
+  [M3](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)). That is one path observed working, not a
+  provisioning path chosen: "a spec chooses it" stays open. Not done:
   a directory-owner refusal, and a provisioning path (Spec 006 section 7.5 describes one; that spec
   awaits D18 and D19; [Spec 008](specs/008-tls-and-certificates.md) proposes one for each method, not accepted). Evidence: [SRX4100 lab record](evidence/2026-11-24-srx4100-lab/README.md). The spike's T8 (TLS) was not run.
 - **Status, vSRX 24.4R2-S3.5, proof build (26 November 2026):** **partial**, counted toward the
@@ -1575,11 +1586,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
 
 #### Q-INST-06 End-to-end per method
 
-- **Purpose:** the run that lets `DEVICE_STATUS` change from its interim wording ("Only the workstation
-  installer (M1) has run on a device: one lab SRX4100, owner-verified, not certified. The other methods
-  have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is
-  certified.", D26) to a certified one: each built installer method on a lab device, from bootstrap to
-  uninstall.
+- **Purpose:** the run that lets `DEVICE_STATUS` (`tools/jwicket_install/plan.py`) change from its
+  interim wording under D26 to a certified one: each built installer method on a lab device, from
+  bootstrap to uninstall.
 - **Method:** M1, M2, M3, M4, M4U, the M5 pull options and M6 (the paste units, both with `--host` and
   offline) on a lab vSRX 24.4: the dry run's R-STATEDIR before root's one-time directory step, then
   bootstrap, dry run, install with each access mode (`tls`: the certificate, its fingerprint in the
@@ -1593,7 +1602,7 @@ installer's transcript, so that installer faults cannot mix with runtime results
 - **Platforms:** lab vSRX 24.4; lab hardware only with `--lab-hardware` and the lab owner's
   approval, since the hardware procedure (D12) is not written.
 - **Status:** proposed (D10); not run. Needs a lab owner (D2) and a decision on D15. Owner-verified
-  lab evidence toward it, M1 on one SRX4100 only: [2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)
+  lab evidence toward it, M1 on one SRX4100: [2026-12-06](evidence/2026-11-30-srx4100-dev4-status-replies/README.md)
   (install and uninstall) and [2026-12-07](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md)
   (re-run, induced failure and revert, uninstall, reinstall, port 9443 from the data plane). The
   [upgrade to dev5](evidence/2026-12-07-srx4100-dev5-upgrade/README.md) failed safely at C4: the
@@ -1605,6 +1614,9 @@ installer's transcript, so that installer faults cannot mix with runtime results
   M3 then ran a fresh install of dev5 in the [QA sweep](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md),
   and the released dev6 image [upgraded it to dev6](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)
   with the guide's unmodified `docker run`: the restart was sent, every check passed and both stages were confirmed.
+  The owner's [alpha decision](evidence/2026-12-09-dev6-standalone-alpha-decision.md) (2026-12-09)
+  reports a fresh M1 install of dev6 on a standalone lab vSRX 24.4R2.21, and a stock uninstall there
+  that left configuration behind; its test records (#71, #74) are not in this repository.
 
 **Proposed site wizard tests (Spec 007).** [Spec 007](specs/007-site-setup-wizard.md#15-qualification-needed)
 marks which of its Junos facts are verified from documentation and YANG only, and names the test that
