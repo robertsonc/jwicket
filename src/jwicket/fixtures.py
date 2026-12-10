@@ -93,7 +93,7 @@ class FixtureSession:
             base = base_file.read_text(encoding="utf-8") if base_file.is_file() else ""
             if self._live is None and not base:
                 raise RpcUnsupported(f"fixture has no log {filename}")
-            body = self._live.log_text(filename, base) if self._live is not None else base
+            body = self._live.log_text(filename, base, self._user) if self._live is not None else base
             reply = ElementTree.Element("file-content", {"filename": f"/var/log/{filename}"})
             reply.text = body
             return reply
@@ -143,8 +143,26 @@ class LiveModel:
       ``multi-routing-engine-results``; every session appears on every node under the same session
       identifier (as in the CLI sample of show security flow session extensive node all; the XML
       reply is not recorded), later nodes' copies have zero
-      counters (the backup copy; Spec 004 section 7.5), no role field is sent, and each later node
-      reports a slightly smaller, deterministic active count.
+      counters (the backup copy; Spec 004 section 7.5), no role field is sent unless the profile
+      sets ``ha_state`` (then ``session-state`` reads Active on the first node and Backup on later
+      ones, J-Wicket's inferred reading of that element), and each later node reports a slightly
+      smaller, deterministic active count.
+    * A profile's ``validity`` is sent as ``sess-state`` (default ``Valid``, the only recorded value).
+
+    The fixture's own choices, also not device behaviour:
+
+    * A profile with its own ``flows_per_second`` draws its flows from its own random stream, so
+      adding one leaves every other profile's flows unchanged. Its session identifiers start at
+      ``(position in profiles + 1) * 10,000,000``.
+    * A profile with ``"logged": false`` writes no RT_FLOW lines and no buffer events, as for a
+      policy without a log statement.
+    * ``close_undocumented`` holds close reasons that are not among the 28 documented ones, drawn
+      like ``close``, to show how an unknown reason is displayed.
+    * ``netconf_reads`` adds UI_NETCONF_CMD lines to one file: the reading user's own reads and
+      another NETCONF client's, at fixed intervals.
+    * ``rotate`` maps a file name to a period in seconds: the file then holds only the lines since
+      the last multiple of that period, after a newsyslog turnover line, so a cursor from before
+      the turnover is not found and the read is a reset.
     """
 
     def __init__(self, spec: Dict[str, Any], clock: Callable[[], float] = time.time) -> None:
@@ -153,39 +171,57 @@ class LiveModel:
         self.host = str(spec.get("hostname", "fixture-fw"))
         self.seed = str(spec.get("seed", "jwicket"))
         self.rate = float(spec.get("flows_per_second", 2.0))
-        self.profiles: List[Dict[str, Any]] = list(spec["profiles"])
+        everything: List[Dict[str, Any]] = list(spec["profiles"])
+        # The shared stream picks among the profiles without a rate of their own, by weight.
+        self.profiles: List[Dict[str, Any]] = [p for p in everything if "flows_per_second" not in p]
         self.weights = [float(p.get("weight", 1)) for p in self.profiles]
+        self.own_streams: List[Tuple[int, Dict[str, Any]]] = [
+            (index, p) for index, p in enumerate(everything) if "flows_per_second" in p
+        ]
         self.nodes: List[str] = [str(n) for n in spec.get("nodes", [])]
+
+    @staticmethod
+    def _flow(rng: random.Random, prof: Dict[str, Any], slot: int, sid: int) -> Dict[str, Any]:
+        """One flow starting in ``slot``. The order of the draws is fixed: changing it would change
+        every flow of the fixture."""
+        src = rng.choice(prof["src"])
+        dst = rng.choice(prof["dst"])
+        sport = rng.randint(1024, 65000)
+        dport = int(rng.choice(prof["dport"]))
+        nat_src = None
+        if prof.get("snat"):
+            nat_src = (prof["snat"], rng.randint(1024, 65000))
+        # Under destination NAT, the client targets the public address and the session is
+        # translated to the private server address held in ``dst``.
+        nat_dst = (dst, dport) if prof.get("public") else None
+        dur = rng.uniform(float(prof["duration"][0]), float(prof["duration"][1]))
+        reasons = list(prof.get("close", [])) + list(prof.get("close_undocumented", []))
+        return {
+            "sid": sid,
+            "start": slot + rng.random(),
+            "duration": dur,
+            "rate": rng.uniform(float(prof["bps"][0]), float(prof["bps"][1])) / 8.0,
+            "prof": prof,
+            "src": src, "sport": sport, "dst": dst, "dport": dport,
+            "nat_src": nat_src, "nat_dst": nat_dst,
+            "reason": rng.choice(reasons or ["TCP FIN"]),
+        }
 
     def _flows_in(self, slot: int) -> List[Dict[str, Any]]:
         rng = random.Random(f"{self.seed}:{slot}")  # noqa: S311 - synthetic fixture data, not security
-        count = int(rng.random() * self.rate * 2 + 0.5)
+        count = int(rng.random() * self.rate * 2 + 0.5) if self.profiles else 0
         flows = []
         for k in range(count):
             prof = rng.choices(self.profiles, weights=self.weights)[0]
-            src = rng.choice(prof["src"])
-            dst = rng.choice(prof["dst"])
-            sport = rng.randint(1024, 65000)
-            dport = int(rng.choice(prof["dport"]))
-            nat_src = None
-            if prof.get("snat"):
-                nat_src = (prof["snat"], rng.randint(1024, 65000))
-            # Under destination NAT, the client targets the public address and the session is
-            # translated to the private server address held in ``dst``.
-            nat_dst = (dst, dport) if prof.get("public") else None
-            dur = rng.uniform(float(prof["duration"][0]), float(prof["duration"][1]))
-            flows.append(
-                {
-                    "sid": 100000 + (slot % 100000) * 8 + k,
-                    "start": slot + rng.random(),
-                    "duration": dur,
-                    "rate": rng.uniform(float(prof["bps"][0]), float(prof["bps"][1])) / 8.0,
-                    "prof": prof,
-                    "src": src, "sport": sport, "dst": dst, "dport": dport,
-                    "nat_src": nat_src, "nat_dst": nat_dst,
-                    "reason": rng.choice(prof.get("close", ["TCP FIN"])),
-                }
-            )
+            flows.append(self._flow(rng, prof, slot, 100000 + (slot % 100000) * 8 + k))
+        for index, prof in self.own_streams:
+            own = random.Random(f"{self.seed}:{prof['name']}:{slot}")  # noqa: S311 - synthetic fixture data
+            rate = float(prof["flows_per_second"])
+            # The whole part every second, plus one more with the fraction's chance; at most 63, so
+            # identifiers stay distinct.
+            n = min(63, int(rate) + (1 if own.random() < rate % 1 else 0))
+            base = (index + 1) * 10_000_000 + (slot % 100_000) * 64
+            flows.extend(self._flow(own, prof, slot, base + k) for k in range(n))
         return flows
 
     def flows(self, now: float) -> List[Dict[str, Any]]:
@@ -252,17 +288,23 @@ class LiveModel:
             age = now - f["start"]
             item = ElementTree.SubElement(root, "flow-session")
             # Validity goes in sess-state, the element both recorded lists carry (SRX4100 25.2R1-S1.4,
-            # vSRX 24.4R2-S3.5); no session-state, since neither recording has one (Spec 004 7.3).
-            for tag, value in (
+            # vSRX 24.4R2-S3.5), where it is always Valid. No session-state, since neither recording
+            # has one (Spec 004 7.3), except on a cluster for a profile that sets ha_state.
+            fields: List[Tuple[str, Any]] = [
                 ("session-identifier", f["sid"]),
                 ("status", "Normal"),
-                ("sess-state", "Valid"),
+                ("sess-state", prof.get("validity", "Valid")),
+            ]
+            if self.nodes and prof.get("ha_state"):
+                fields.append(("session-state", "Active" if node == 0 else "Backup"))
+            fields += [
                 ("policy", f"{prof['policy']}/{prof.get('policy_index', 4)}"),
                 ("configured-timeout", prof.get("timeout", 1800)),
                 ("timeout", max(1, int(prof.get("timeout", 1800) - (age % 10)))),
                 ("start-time", int(f["start"])),
                 ("duration", int(age)),
-            ):
+            ]
+            for tag, value in fields:
                 ElementTree.SubElement(item, tag).text = str(value)
             if prof.get("alg"):
                 ElementTree.SubElement(item, "application").text = str(prof["alg"])
@@ -354,6 +396,8 @@ class LiveModel:
     def _flow_events(self, now: float) -> List[Tuple[float, str, Dict[str, Any]]]:
         events = []
         for f in self.flows(now):
+            if f["prof"].get("logged") is False:
+                continue
             if f["prof"].get("action") == "deny":
                 events.append((f["start"], "RT_FLOW_SESSION_DENY", f))
             else:
@@ -430,15 +474,67 @@ class LiveModel:
         """A health reply whose CPU, memory, load and session figures move with the clock."""
         return _vary_health(self, copy.deepcopy(reply))
 
-    def log_text(self, name: str, base: str) -> str:
+    def _netconf_lines(self, now: float, user: str) -> List[Tuple[float, str]]:
+        """UI_NETCONF_CMD lines: ``user``'s own reads and another NETCONF client's, at fixed intervals.
+
+        The wording and the two spaces before the host follow the lines recorded in
+        interactive-commands on SRX4100 25.2R1-S1.4 (docs/evidence/2026-12-07-srx4100-g1-reads); the
+        command texts, the intervals and the other client are the fixture's choice.
+        """
+        spec = self.spec.get("netconf_reads") or {}
+        out: List[Tuple[float, str]] = []
+        start = now - LOOKBACK_S
+        for who, every, commands in (
+            (user, spec.get("own_every_s"), spec.get("own_commands")),
+            (spec.get("other_user"), spec.get("other_every_s"), spec.get("other_commands")),
+        ):
+            if not who or not every or not commands:
+                continue
+            step = float(every)
+            rng = random.Random(f"{self.seed}:netconf:{who}")  # noqa: S311 - synthetic fixture data
+            pid = rng.randint(2000, 9800)  # one NETCONF session, so one mgd process
+            phase = rng.random() * step
+            k = int(math.ceil((start - phase) / step))
+            while k * step + phase <= now:
+                ts = k * step + phase
+                command = commands[k % len(commands)]
+                out.append((ts, f"{_bsd_time(ts)}  {self.host} mgd[{pid}]: UI_NETCONF_CMD: User '{who}' "
+                                f"used NETCONF client to run command '{command}'"))
+                k += 1
+        return out
+
+    def _turned_over(self, name: str, now: float) -> Optional[float]:
+        """When ``name`` last rotated, or None when the spec does not rotate it."""
+        every = (self.spec.get("rotate") or {}).get(name)
+        if not every:
+            return None
+        step = float(every)
+        return math.floor(now / step) * step
+
+    def log_text(self, name: str, base: str, user: str = "") -> str:
+        """The text ``show log <name>`` returns to ``user``: ``base`` (the fixture's file) and then the
+        lines of the last 15 minutes. A rotated file holds only the lines since its last turnover,
+        after the turnover line, and no ``base``."""
         now = self.clock()
+        since = self._turned_over(name, now)
+
+        def kept(ts: float) -> bool:
+            return since is None or ts >= since
+
+        lines: List[str] = []
+        if since is not None:
+            # The recorded newsyslog wording (SRX4100 25.2R1-S1.4 messages excerpt); this fixture
+            # rotates on a timer, not on size.
+            pid = random.Random(f"{self.seed}:newsyslog:{int(since)}").randint(1200, 9800)  # noqa: S311
+            lines.append(f"{_bsd_time(since)} {self.host} newsyslog[{pid}]: logfile turned over due to size>1024K")
+            base = ""
         if name == self.spec.get("traffic_file", "traffic-log"):
-            lines = [self._sd_line(ts, tag, f) for ts, tag, f in self._flow_events(now)]
+            lines += [self._sd_line(ts, tag, f) for ts, tag, f in self._flow_events(now) if kept(ts)]
         else:
-            lines = [ln for _ts, ln in sorted(self._system_lines(now))]
+            lines += [ln for ts, ln in sorted(self._system_lines(now)) if kept(ts)]
             # Event-mode denies also reach the messages file in BSD format.
             for ts, tag, f in self._flow_events(now):
-                if tag == "RT_FLOW_SESSION_DENY":
+                if tag == "RT_FLOW_SESSION_DENY" and kept(ts):
                     prof = f["prof"]
                     proto_id = {"tcp": 6, "udp": 17}.get(prof["proto"], 1)
                     lines.append(
@@ -447,6 +543,9 @@ class LiveModel:
                         f"{proto_id}(0) {prof['policy']} {prof['from']} {prof['to']} "
                         f"UNKNOWN UNKNOWN N/A(N/A) {prof['in_iface']} No policy deny"
                     )
+            if name == (self.spec.get("netconf_reads") or {}).get("file"):
+                lines += [ln for ts, ln in self._netconf_lines(now, user) if kept(ts)]
+            # Stable: the turnover line stays first among the lines of its second.
             lines.sort(key=_bsd_sort_key)
         return base + "\n".join(lines) + ("\n" if lines else "")
 

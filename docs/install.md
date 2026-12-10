@@ -496,11 +496,15 @@ Check at least one source that is independent of the release page
 If using `gh` for release or attestation verification (directly or through the installer), run
 `gh --version` first and use an up-to-date version, at least 2.93.0. Update older clients before
 verifying. See [GitHub's token-handling advisory](https://github.com/cli/cli/security/advisories/GHSA-8xvp-7hj6-mcj9).
+The workstation installer reads `gh --version` once and, with an older `gh` or one whose version it
+cannot read, counts P-A and P-B as failed ("gh older than 2.93.0") and tries the other sources;
+`tools/release_record.py record` and `fetch` (`make release-record`, `make container-context`)
+refuse such a `gh` with exit 1.
 
 | Source | How to check it |
 | --- | --- |
 | P-A, the immutable release's attestation | `gh release verify-asset <tag> <file> --repo <owner>/<repo>`, for each file (needs the GitHub CLI) |
-| P-B, the build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit>`, where `<commit>` is the `source ref:` line of the bundle's header (so the attestation must name that commit), and that commit is on `main` |
+| P-B, the build-provenance attestation | `gh attestation verify <file> --repo <owner>/<repo> --signer-workflow <owner>/<repo>/.github/workflows/release.yml --source-ref refs/tags/<tag> --source-digest <commit> --deny-self-hosted-runners`, where `<commit>` is the `source ref:` line of the bundle's header (so the attestation must name that commit), and that commit is on `main`. Every release job runs on a GitHub-hosted runner, so an attestation made on a self-hosted one fails |
 | P-C, the release record on `main` | `docs/releases/<tag>.sha256sums` is byte-identical to `SHA256SUMS` ([docs/releases/README.md](releases/README.md)); it is added by a reviewed pull request after publication |
 | P-D, a local reproduction | In a checkout of the tagged commit, `python3 tools/bundle.py --out dist/jwicket.py --source-ref <commit>` gives the same SHA-256 (the release notes list all four rebuild commands) |
 | P-E, a hash you already hold | You pass it as `--expect-sha256 <hex> --expect-source <word>`; recorded as yours. The weakest source |
@@ -1231,6 +1235,12 @@ What it removes is decided by what this installer added, as Junos recorded it:
 
   > Removing netconf ssh ('delete system services netconf ssh') stops new NETCONF sessions to this device and may end every open one (unverified, lab test Q-INST-05), including tools that started using it after J-Wicket was installed.
 
+- The commit history counts only when every commit after this installer's last change to its
+  statements is also this installer's. It never reads the change of a commit made by another
+  account, which may hold device secrets. So after such a commit, or after Junos's own rollback of a
+  stage that was not confirmed (a failed run with `--keep-partial`), the history decides nothing and
+  the shared statements stay with `sources disagree`; one line says why
+  ([Spec 006, section 7.9](specs/006-installation.md#79-uninstall-inverse-and-ownership)).
 - Anything present before the install stays, even with `--remove-shared`. Each kept statement is
   printed as a `Stays:` line with the statement, its key and the reason, for example
   `Stays: 'set system scripts language python3' (S1): present before install (workstation record)`.
@@ -1273,6 +1283,42 @@ if you canceled or the preview refused.
 4. Verify the starting device state was restored. The guided installer never receives the
    root credential for these steps.
 
+### Verify and restore a disposable lab baseline
+
+For an Alpha Exit test, confirm restoration separately from the uninstall exit code. This
+procedure is for a dedicated, disposable vSRX with an exclusive change window, not a shared or
+production device.
+
+1. Before installing, save the full committed configuration in a private location (for example,
+   `show configuration | display set | no-more`), preserving line order. Record the pre-install
+   commit so you can also use Junos's native rollback comparison. Record the initial application
+   files and listener state. The snapshot can contain secrets; do not publish it.
+2. Run the released installer's uninstall preview, then apply. Verify the J-Wicket service, files,
+   and listener are gone. Read the committed configuration again and compare it to the saved
+   baseline. Do not assume exit 0 means the configuration matches.
+3. If the only residuals are an empty J-Wicket-created `system extensions extension-service
+   application` and/or `system scripts language python3`, and the baseline proves those
+   statements were absent, inspect the committed hierarchy, including inherited config, and the
+   Python script inventory. Stop for another configured app or script, files not attributable to
+   the baseline image, or an unrelated configuration change. An unconfigured, pre-existing
+   vendor file is not itself a config change; verify it is part of the baseline rather than
+   deleting it. Do not restore the whole saved configuration over a different live device state.
+4. In an exclusive Junos configuration session, verify the candidate is clean. Use
+   `delete system scripts language python3` only when step 3 proved J-Wicket added it and nothing depends on
+   it. For an empty application, Junos can retain its empty parents if only the application
+   is deleted. Delete the highest empty, installer-created parent that was absent from the
+   baseline. For example, use `delete system extensions` only when the entire hierarchy
+   was absent from the baseline and contains nothing but the empty J-Wicket-created
+   application. Never delete a parent that was present before install or holds other entries.
+5. Use `show | compare` and stop unless it shows exactly the intended deletions. Use
+   `commit confirmed 5`; before confirming, verify the committed configuration exactly
+   matches the saved baseline, the listener stays closed, and the J-Wicket files stay absent.
+   If the pre-install revision is still in history, `show system rollback 0 compare <baseline>`
+   must show no change. If any check fails, do not confirm; let Junos roll back and investigate.
+
+Record whether uninstall alone or the separate verified rollback restored the baseline. This
+procedure does not expand what the installer may delete automatically.
+
 ## Revert after a failure
 
 When a check fails after a `commit confirmed`, the installer does not confirm. It prints which check
@@ -1291,7 +1337,8 @@ stays unless you passed `--remove-shared`. The state directory is never removed.
 - `--rollback-now` asks you to type `rollback` after a failed check, to roll back at once instead of
   waiting for the deadline (a write, printed as such).
 - `--keep-partial` skips the revert stage, for debugging; the device keeps what the confirmed stages
-  added, and `uninstall --apply` removes it later.
+  added, and `uninstall --apply` removes it later, except the shared statements when Junos itself
+  rolled the failed stage back (see [Uninstall](#uninstall)).
 - If the connection drops after a `commit confirmed`, Junos rolls the stage back at its deadline (or
   earlier when the session ends; documented for a killed NETCONF session, **inferred** for a drop).
   The installer reconnects only to read and never confirms from a new session.

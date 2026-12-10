@@ -40,8 +40,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
+      # No pip cache, as in release.yml's lint job: a restored cache would supply the tools' files, and
+      # nothing checks their bytes while requirements-dev.txt has no hashes (CONTRIBUTING.md).
       - name: Install the pinned development tools
         run: python -m pip install -r requirements-dev.txt
       - name: ruff
@@ -102,6 +102,61 @@ jobs:
       - name: Query language and log parser tests (no packages)
         # Node 22 does not take a directory for --test; the shell expands the glob.
         run: node --test tests/js/*.test.mjs
+      - name: regexvm and query tests again with modifier groups on (Node 22 reads them only with the flag)
+        # Without --js-regexp-modifiers, Node 22 refuses (?i:...): regexvm's two modifier-group tests skip,
+        # modifier patterns drop out of the differential loops, query's modifier-group test checks only the
+        # syntax error, and the ENGINE_QUIRKS.caseModifierGroups refusal never runs. With the variable
+        # set, an engine without modifier groups fails the step.
+        env:
+          JWICKET_REQUIRE_REGEXP_MODIFIERS: "1"
+        run: node --js-regexp-modifiers --test tests/js/regexvm.test.mjs tests/js/query.test.mjs
+
+  coverage:
+    name: coverage (browser modules, reporting only)
+    # Reports what the Node tests execute in src/jwicket/static; it is not a test result (the js job is)
+    # and sets no floor. CI-only: coverage is not a release property (Spec 006 section 11.3). Python
+    # coverage waits for coverage to be pinned by hash in requirements-dev.txt (CONTRIBUTING.md).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          # As in the js job: no package.json, and CI keeps no cache it did not ask for.
+          package-manager-cache: false
+      - name: Browser-module coverage table, to the log and the step summary
+        # V8's coverage instrumentation slows the code, so tests that hold a time budget can fail here;
+        # the summary says how many did, and the step does not fail on them. It fails when Node gives
+        # no coverage report.
+        run: |
+          report="$RUNNER_TEMP/js-coverage.tap"
+          code=0
+          node --test --experimental-test-coverage --test-coverage-include='src/jwicket/static/**' \
+            --test-reporter=tap tests/js/*.test.mjs > "$report" || code=$?
+          table=$(sed -n '/^# start of coverage report/,/^# end of coverage report/s/^# //p' "$report")
+          if [ -z "$table" ]; then
+            cat "$report"
+            echo "::error::node --test gave no coverage report (exit $code)"
+            exit 1
+          fi
+          echo "$table"
+          failed=$(sed -n 's/^# fail //p' "$report")
+          {
+            echo "### Browser-module coverage (Node $(node --version), reporting only)"
+            echo
+            echo '```'
+            # file, line %, branch % and function %; the job's log also lists the lines not run
+            echo "$table" | awk -F '|' 'NF >= 5 { print $1 "|" $2 "|" $3 "|" $4 }'
+            echo '```'
+            if [ "$code" -ne 0 ]; then
+              echo
+              echo "Under coverage instrumentation the run exited $code (failed tests: ${failed:-unknown})."
+              echo "Time budgets do not hold there; the js job's run is the test result."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
   bundle:
     name: bundle (dist/jwicket.py)

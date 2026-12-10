@@ -1,0 +1,99 @@
+$ show system commit | no-more   (read 2026-12-09, after the compare reads)
+0   2026-12-08 11:22:33 CST by jwicket via cli
+    jwicket: confirm on-box security log report
+1   2026-12-08 11:21:32 CST by jwicket via cli commit confirmed, rollback in 5mins
+    jwicket: on-box security log report for report-entry parsing (finding 1)
+2   2026-12-08 07:33:27 CST by jwicket via cli
+    Q-LOAD-03: temporary account ACCOUNT_TEMP, no password set here
+3   2026-12-07 20:56:19 CST by jwicket via netconf
+    jwicket 0.1.0.dev6 sha256:53f46d2a7776 runtime confirmed
+4   2026-12-07 20:55:30 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev6 sha256:53f46d2a7776 runtime lab-install
+5   2026-12-07 20:55:25 CST by jwicket via netconf
+    jwicket 0.1.0.dev6 sha256:53f46d2a7776 diagnostics confirmed
+6   2026-12-07 20:55:19 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev6 sha256:53f46d2a7776 diagnostics lab-install
+7   2026-12-07 18:51:08 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime confirmed
+8   2026-12-07 18:50:29 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+9   2026-12-07 18:50:26 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics confirmed
+10  2026-12-07 18:50:20 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics lab-install
+11  2026-12-07 18:46:41 CST by jwicket via cli
+    QA sweep: add the container key to jwicket confirmed
+12  2026-12-07 18:46:32 CST by jwicket via cli commit confirmed, rollback in 5mins
+    QA sweep: add the container key to jwicket
+13  2026-12-07 18:37:52 CST by jwicket via cli
+    QA sweep: remove the J-Wicket 9443 lab filter and language python3 confirmed
+14  2026-12-07 18:37:42 CST by jwicket via cli commit confirmed, rollback in 5mins
+    QA sweep: remove the J-Wicket 9443 lab filter and language python3
+15  2026-12-07 18:37:03 CST by jwicket via netconf
+    jwicket uninstall confirmed
+16  2026-12-07 18:37:01 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket uninstall lab-install
+17  2026-12-07 18:13:50 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime confirmed
+18  2026-12-07 18:13:00 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+19  2026-12-07 17:38:43 CST by root via other
+20  2026-12-07 17:33:18 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+21  2026-12-07 16:31:36 CST by root via other
+22  2026-12-07 16:26:15 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c runtime lab-install
+23  2026-12-07 16:26:10 CST by jwicket via netconf
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics confirmed
+24  2026-12-07 16:26:04 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev5 sha256:93ec3170a50c diagnostics lab-install
+25  2026-12-07 14:30:56 CST by root via cli
+    Confirm three password-only J-Wicket lab logins
+26  2026-12-07 14:30:51 CST by root via cli commit confirmed, rollback in 5mins
+    Add password-only J-Wicket lab accounts
+27  2026-12-07 14:02:53 CST by jwicket via netconf
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 runtime confirmed
+28  2026-12-07 14:02:15 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 runtime lab-install
+29  2026-12-07 14:02:11 CST by jwicket via netconf
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 diagnostics confirmed
+30  2026-12-07 14:02:05 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 diagnostics lab-install
+31  2026-12-07 14:00:49 CST by jwicket via netconf
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 revert confirmed
+32  2026-12-07 14:00:46 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 revert lab-install
+33  2026-12-07 14:00:35 CST by root via other
+34  2026-12-07 13:54:57 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 runtime lab-install
+35  2026-12-07 13:54:52 CST by jwicket via netconf
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 diagnostics confirmed
+36  2026-12-07 13:54:47 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev4 sha256:d70416f6d2e0 diagnostics lab-install
+37  2026-12-07 13:53:47 CST by jwicket via netconf
+    jwicket uninstall confirmed
+38  2026-12-07 13:53:45 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket uninstall lab-install
+39  2026-12-07 13:51:13 CST by root via cli
+    Confirm J-Wicket lab operator keys from LAB_SERVER_IP
+40  2026-12-07 13:50:51 CST by root via cli commit confirmed, rollback in 5mins
+    Add key-only J-Wicket lab operators
+41  2026-12-07 12:48:33 CST by jwicket via cli
+    lab Q-LOAD-04 B1 at 500: remove load rig policy and addresses confirmed
+42  2026-12-07 12:48:17 CST by jwicket via cli commit confirmed, rollback in 5mins
+    lab Q-LOAD-04 B1 at 500: remove load rig policy and addresses
+43  2026-12-07 08:43:09 CST by jwicket via cli
+    lab Q-LOAD-04 B1 at cap: re-add load rig policy and addresses confirmed
+44  2026-12-07 08:42:53 CST by jwicket via cli commit confirmed, rollback in 5mins
+    lab Q-LOAD-04 B1 at cap: re-add load rig policy and addresses
+45  2026-12-07 07:51:37 CST by jwicket via cli
+    lab Q-LOAD-04 phase 5: remove load rig policy and addresses confirmed
+46  2026-12-07 07:51:17 CST by jwicket via cli commit confirmed, rollback in 5mins
+    lab Q-LOAD-04 phase 5: remove load rig policy and addresses
+47  2026-12-06 22:11:49 CST by jwicket via cli
+    lab load hosts: permit inet-sim-1 to inet-sim-2 gen to sink confirmed
+48  2026-12-06 22:11:07 CST by jwicket via cli commit confirmed, rollback in 5mins
+    lab load hosts: permit inet-sim-1 to inet-sim-2 gen to sink add
+49  2026-12-06 17:02:19 CST by jwicket via netconf
+    lab Q-LOAD-04 phase 0 cpu_source_probe delete run 2
+rescue  2025-11-12 23:46:23 CST by root via netconf

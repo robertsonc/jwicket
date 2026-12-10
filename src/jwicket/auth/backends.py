@@ -25,6 +25,10 @@ from jwicket.junos.session import DeviceSession, PyEzLocalSession, PyEzUserSessi
 # Junos local user names are short; remote (RADIUS/TACACS+) names may carry a realm.
 _USERNAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@\-]{0,63}\Z")
 MAX_SECRET_LEN = 512
+# What the sign-in page shows for root in any letter case. It states a fixed rule, the same on every
+# device, and says nothing about any account. It is still the format check's 401, which uses no
+# throttle budget and is audited as before (login_failed, reason "format").
+ROOT_REFUSED = "The root account cannot sign in to J-Wicket. Sign in with your own named Junos account."
 
 if TYPE_CHECKING:
     from typing_extensions import Protocol
@@ -43,7 +47,7 @@ class AuthBackend(Protocol):
 
 def validate_username(username: str) -> str:
     if username.casefold() == "root":
-        raise LoginRejected("the local root account is not accepted by the web sign-in")
+        raise LoginRejected("the local root account is not accepted by the web sign-in", ROOT_REFUSED)
     if not _USERNAME.match(username):
         raise LoginRejected(f"user name {username[:70]!r} rejected by format check")
     return username

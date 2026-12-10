@@ -170,7 +170,7 @@ def prior_of(name: str) -> plan.PriorState:
 
 def evidence_of(name: str, prior: Optional[plan.PriorState] = None) -> plan.OwnershipEvidence:
     prior = prior if prior is not None else prior_of(name)
-    return plan.ownership_from_history(prior.history, deltas_of(name), user=USER)
+    return plan.ownership_from_history(prior.history, deltas_of(name), committed=prior.direct, user=USER)
 
 
 def prepared(name: str, method: plan.Method = plan.Method.WORKSTATION) -> Tuple[plan.DeviceFacts, plan.PriorState]:

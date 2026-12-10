@@ -5,11 +5,19 @@
 //   `reason` is the body's machine-readable reason (429 "rate"/"busy", 401 "idle"/"replaced", ...) or
 //   null; `waited` is the time spent in retry429 waits; `internal` marks a J-Wicket fault (5xx other
 //   than 503), whose missing or generic text is replaced by messages.INTERNAL_ERROR.
-// * POST adds Content-Type: application/json and X-CSRF-Token.
+// * Every request carries X-CSRF-Token once the token is known (setCsrf), GETs included: the server
+//   refuses a signed-in route without it (403, reason "csrf"), and only a request with it refreshes
+//   the session's idle clock. POST also adds Content-Type: application/json.
+// * A GET answered 403 "csrf" holds the token of the browser's previous session (another tab signed in
+//   since): the call reads /api/session once, takes the token it gives and sends the GET once more.
+//   Concurrent calls share that one read. A POST is left to its caller (signOut does the same itself).
+//   A keep-alive answered with another token than the one it carried (the server did not count it)
+//   takes that token and goes out once more.
 // * 401 is reported to the shell (back to sign-in with the server's reason) and still resolves.
 // * 429 honours Retry-After: the call resolves with retryAfter seconds, and later calls for the same
-//   endpoint wait until then instead of hammering the device. With opts.retry429 the call waits and
-//   sends again itself, within a budget (attempts, maxWaitMs), telling opts.onWait at each wait.
+//   endpoint (and log source, or rows mode of /api/sessions: bucket below) wait until then instead of
+//   hammering the device. With opts.retry429 the call waits and sends again itself, within a budget
+//   (attempts, maxWaitMs), telling opts.onWait at each wait.
 // * While the tab is hidden, GETs wait for it to be visible again, so live polling stops and resumes
 //   on its own (Junos logs every read; nobody is watching a hidden tab).
 // * Idle pause: after setIdleLimit(ms) with no keyboard, pointer or touch input, GETs wait for the
@@ -20,7 +28,8 @@
 //   call is made, before any wait. Every other GET carries X-JWicket-Background: 1, and the server
 //   leaves its idle clock alone for it, so timer-driven polls never keep a session alive. A POST never
 //   carries the header. When the operator was active but no foreground request went out within 60 s,
-//   a keep-alive (GET /api/session) reports the activity, at most once a minute.
+//   a keep-alive (GET /api/session) reports the activity, at most once a minute, plus the one resend
+//   with a newer token described above.
 // * Network errors resolve { ok: false, status: 0 }. A GET whose connection was refused or closed
 //   quickly (within 5 s) is tried once more after 1.5 s; a POST is never retried.
 // * download() fetches a file (the inventory export) so that only a 200 body becomes a file.
@@ -29,10 +38,13 @@
 
 const PATH = /^\/api\/[a-z][a-z/]*$/;
 const TIMEOUT_MS = 30000;
-const NETWORK_ERROR =
-  'J-Wicket did not answer. Check that it is running on the device and, if you reach it through an SSH tunnel, that the tunnel is open.';
-const NETWORK_ERROR_TWICE =
-  'J-Wicket did not answer twice in a row. It may be busy (too many open connections) or not running; through an SSH tunnel, check the tunnel.';
+// J-Wicket is reached only by TLS on the management address (governance D27), so that path is what to
+// check. The placeholders are written out as the install guide writes them, and the address carries
+// no scheme because static files hold no URL (tests/test_static.py).
+const REACH_ADVICE =
+  'Check that this computer reaches <management address>:<port> over HTTPS (the address of this page) and that the management source filter admits it on TCP 9443, or the port J-Wicket was installed on. An administrator can run jwicket-install status --host <device> --user <user> to see whether J-Wicket is running.';
+const NETWORK_ERROR = `J-Wicket did not answer. ${REACH_ADVICE}`;
+const NETWORK_ERROR_TWICE = `J-Wicket did not answer twice in a row. It may be busy (too many open connections) or not running. ${REACH_ADVICE}`;
 // "<status>" is replaced by the HTTP status.
 const INTERNAL_ERROR =
   'J-Wicket hit an internal error (HTTP <status>). This is a J-Wicket fault, not a device failure; the J-Wicket log on the device has the details.';
@@ -47,6 +59,8 @@ const NET_QUICK_FAIL_MS = 5000;
 const RETRY429_DEFAULTS = { attempts: 4, maxWaitMs: 20000 };
 
 let csrf = '';
+// The /api/session read that a 403 "csrf" started, shared by every call that got one meanwhile.
+let csrfRefresh = null;
 let unauthorizedHandler = null;
 let responseHook = null;
 const notBefore = new Map();
@@ -119,16 +133,33 @@ function keepAliveTick() {
   // Signed out, hidden or idle: no keep-alive (the next input arms it again).
   if (!csrf || hidden() || idleNow) return;
   lastKeepAlive = now;
+  sendKeepAlive(true);
+}
+
+/** The keep-alive itself; `again`: it may go out once more with a newer token (see below). */
+function sendKeepAlive(again) {
+  const sent = csrf;
+  const gen = generation;
   get('/api/session', null, { foreground: true }).then((res) => {
     const d = res && res.data;
-    if (res && res.ok && d && d.authenticated === false && unauthorizedHandler) {
+    if (!res || !res.ok || !d) return;
+    if (d.authenticated === false && unauthorizedHandler) {
       const ended = d.ended && typeof d.ended === 'object' ? d.ended : {};
       try {
         unauthorizedHandler({ reason: ended.reason || 'unknown', at: ended.at || null }, '/api/session');
       } catch (_err) {
         // The shell's handler must never break the keep-alive.
       }
+      return;
     }
+    // Another tab of this browser signed in since, so the browser's session has another token, and
+    // the server did not count a keep-alive sent with the old one (only a request with the session's
+    // token refreshes its idle clock). Take the new token and send the keep-alive once more with it.
+    // A later read then shows whether the session is another user's (meta.read_as; the shell checks).
+    if (!again || gen !== generation || d.authenticated !== true) return;
+    if (typeof d.csrf !== 'string' || !d.csrf || d.csrf === sent) return;
+    setCsrf(d.csrf);
+    sendKeepAlive(false);
   });
 }
 
@@ -211,12 +242,29 @@ export function buildUrl(path, params) {
   return qs ? `${path}?${qs}` : path;
 }
 
-// The server rate-limits per endpoint (and per log source); back-off is tracked the same way.
+// The server rate-limits per endpoint and per log source, and for /api/sessions it throttles the
+// table-wide summary (rows=none) in a bucket of its own, apart from the list (rows=list, the default;
+// live.py, "sessions-summary"). Two keys follow from that:
+// * pace: endpoint and log source. Pacing (MIN_GAP_MS) does not split by rows, so the Overview's list
+//   read still goes out 1.6 s after its summary read, not in the same tick as the summary and health
+//   reads: the server runs at most two read routes at once for an account and answers a third 429
+//   "busy" (api.py, MAX_ACCOUNT_READS).
+// * hold: the pace key, and rows=none for /api/sessions. A 429's Retry-After holds only its own key,
+//   so a pressure 429 on the list never holds back the Overview gauge, nor the reverse (Spec 004
+//   5.8.3, AC-004-39). A held read is not sent, so it sets no pacing time for the other.
 function bucket(path, params) {
   let source = '';
-  if (params instanceof URLSearchParams) source = params.get('source') || '';
-  else if (params && params.source) source = String(params.source);
-  return source ? `${path}|${source}` : path;
+  let rows = '';
+  if (params instanceof URLSearchParams) {
+    source = params.get('source') || '';
+    rows = params.get('rows') || '';
+  } else if (params) {
+    if (params.source) source = String(params.source);
+    if (params.rows) rows = String(params.rows);
+  }
+  const pace = source ? `${path}|${source}` : path;
+  const hold = path === '/api/sessions' && rows === 'none' ? `${pace}|rows=none` : pace;
+  return { pace, hold };
 }
 
 function sleep(ms, signal) {
@@ -287,7 +335,7 @@ function finish(res, waited) {
 }
 
 /** One request: waits (hidden, idle, Retry-After, pacing), sends (a quick network failure of a GET is tried again once), reads. */
-async function sendOnce(method, path, url, key, body, opts, background, gen) {
+async function sendOnce(method, path, url, keys, body, opts, background, gen) {
   const signal = opts.signal || null;
   const gone = () => (signal && signal.aborted) || gen !== generation;
   if (method === 'GET' && !opts.evenIfHidden) {
@@ -300,21 +348,21 @@ async function sendOnce(method, path, url, key, body, opts, background, gen) {
   // Wait out a Retry-After, then the endpoint's minimum gap. Concurrent callers queue behind each other.
   for (;;) {
     const gap = MIN_GAP_MS[path] || 0;
-    const due = Math.max(notBefore.get(key) || 0, gap ? (lastSent.get(key) || 0) + gap : 0);
+    const due = Math.max(notBefore.get(keys.hold) || 0, gap ? (lastSent.get(keys.pace) || 0) + gap : 0);
     const wait = due - Date.now();
     if (wait <= 0) break;
     await sleep(wait, signal);
     if (gone()) break;
   }
   if (gone()) return ABORTED();
-  if (MIN_GAP_MS[path]) lastSent.set(key, Date.now());
+  if (MIN_GAP_MS[path]) lastSent.set(keys.pace, Date.now());
 
   const headers = { Accept: 'application/json' };
   if (background) headers['X-JWicket-Background'] = '1';
+  if (csrf) headers['X-CSRF-Token'] = csrf;
   const init = { method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error' };
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
-    if (csrf) headers['X-CSRF-Token'] = csrf;
     init.body = JSON.stringify(body || {});
   }
 
@@ -378,7 +426,7 @@ async function sendOnce(method, path, url, key, body, opts, background, gen) {
   let retryAfter = 0;
   if (res.status === 429) retryAfter = retryAfterOf(res, data) || 2;
   else if (res.status === 503) retryAfter = retryAfterOf(res, data);
-  if (res.status === 429) notBefore.set(key, Date.now() + retryAfter * 1000);
+  if (res.status === 429) notBefore.set(keys.hold, Date.now() + retryAfter * 1000);
   if (responseHook) {
     try {
       responseHook(data, path);
@@ -397,10 +445,29 @@ async function sendOnce(method, path, url, key, body, opts, background, gen) {
   return { ok: res.ok, status: res.status, data, retryAfter, internal };
 }
 
+/** One read of /api/session for the current token, shared by the calls a 403 "csrf" holds up. */
+function refreshCsrf(gen) {
+  if (csrfRefresh && csrfRefresh.gen === gen) return csrfRefresh.promise;
+  const path = '/api/session';
+  const entry = { gen, promise: null };
+  csrfRefresh = entry;
+  entry.promise = sendOnce('GET', path, path, bucket(path, null), null, { evenIfHidden: true }, true, gen).then((res) => {
+    if (csrfRefresh === entry) csrfRefresh = null;
+    const d = res.data && typeof res.data === 'object' ? res.data : {};
+    if (res.ok && gen === generation && d.authenticated === true && typeof d.csrf === 'string') setCsrf(d.csrf);
+    return res;
+  });
+  return entry.promise;
+}
+
+function csrfRefused(method, path, res) {
+  return method === 'GET' && path !== '/api/session' && res.status === 403 && Boolean(res.data) && res.data.reason === 'csrf';
+}
+
 async function request(method, path, params, body, opts = {}) {
   const o = opts || {};
   const url = buildUrl(path, params);
-  const key = bucket(path, params);
+  const keys = bucket(path, params);
   // Foreground or background is decided now, before any wait: input made while this call waits
   // (Retry-After, pacing, a hidden tab) is reported by the next call.
   let background = false;
@@ -410,8 +477,17 @@ async function request(method, path, params, body, opts = {}) {
   const retry = retryPolicy(o.retry429);
   const gen = generation;
   let waited = 0;
+  let tokenRead = false;
   for (let attempt = 1; ; attempt += 1) {
-    const res = await sendOnce(method, path, url, key, body, o, background, gen);
+    let res = await sendOnce(method, path, url, keys, body, o, background, gen);
+    if (!tokenRead && csrfRefused(method, path, res)) {
+      // Once per call: a second 403 "csrf" is returned as it is.
+      tokenRead = true;
+      const fresh = await refreshCsrf(gen);
+      if ((o.signal && o.signal.aborted) || gen !== generation) return finish(ABORTED(), waited);
+      // Sent again whatever the read said: with no session left, the server's 401 gives the reason.
+      if (fresh.ok) res = await sendOnce(method, path, url, keys, body, o, background, gen);
+    }
     if (res.status !== 429 || !retry || res.aborted) return finish(res, waited);
     if (attempt >= retry.attempts || waited + res.retryAfter * 1000 > retry.maxWaitMs) return finish(res, waited);
     if (typeof o.onWait === 'function') {
@@ -422,7 +498,7 @@ async function request(method, path, params, body, opts = {}) {
       }
     }
     const t0 = Date.now();
-    await sleep((notBefore.get(key) || 0) - Date.now(), o.signal || null);
+    await sleep((notBefore.get(keys.hold) || 0) - Date.now(), o.signal || null);
     waited += Date.now() - t0;
     if ((o.signal && o.signal.aborted) || gen !== generation) return finish(ABORTED(), waited);
   }
@@ -448,6 +524,7 @@ export function post(path, body, opts) {
 export function reset() {
   generation += 1;
   csrf = '';
+  csrfRefresh = null;
   notBefore.clear();
   lastSent.clear();
   clearTimeout(keepTimer);

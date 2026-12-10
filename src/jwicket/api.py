@@ -4,16 +4,24 @@ Endpoints (all JSON unless noted):
 
 * ``GET  /api/session``    who is signed in, which credential the sign-in form needs, the CSRF token,
   the version and the build (the bundle's payload digest)
-* ``POST /api/login``      same-origin only, throttled; opens the operator's own Junos session
+* ``POST /api/login``      same-origin only, throttled; opens the operator's own Junos session; the
+  reply repeats the version and the build (``release_facts``)
 * ``POST /api/logout``     same-origin and CSRF token; closes the device session
 * ``GET  /api/inventory``  ``?scope=root|lsys:<name>|tenant:<name>``; the Spec 001 snapshot
 * ``GET  /api/export``     ``?scope=...&format=json|csv``; the same snapshot as a download
 
+Every ``/api/`` request that a browser marks as coming from another site, or from another origin of
+this site such as another port of the same host (``Sec-Fetch-Site`` other than ``same-origin`` or
+``none``), is answered 403 with ``reason: fetch-site`` before its session is looked up
+(``fetch_site_refused``). Every route that needs a session also needs the session's CSRF token in
+``X-CSRF-Token``, GETs included; without it the answer is 403 with ``reason: csrf``.
+
 A GET carrying ``X-JWicket-Background: 1`` is a background poll: it is answered as usual but does not
-refresh the session's idle clock (the header can only shorten a session). A request whose session has
-ended is answered 401 with a ``reason`` (see ``signin_required``). A read that would collide with the
-same session's identical read moments earlier gets that read's payload (``meta.reused``) instead of a
-429 (``reuse_or_wait``); nothing is shared across sessions.
+refresh the session's idle clock (the header can only shorten a session). Nor does a request without
+the session's CSRF token. A request whose session has ended is answered 401 with a ``reason`` (see
+``signin_required``). A read that would collide with the same session's identical read moments
+earlier gets that read's payload (``meta.reused``) instead of a 429 (``reuse_or_wait``); nothing is
+shared across sessions.
 """
 
 from __future__ import annotations
@@ -42,7 +50,14 @@ from jwicket.junos.errors import (
     RpcUnsupported,
     SessionLost,
 )
-from jwicket.junos.inventory import SCHEMA, build_inventory, configuration_root, scope_summaries, unselectable_warnings
+from jwicket.junos.inventory import (
+    SCHEMA,
+    build_inventory,
+    configuration_root,
+    root_confirmed,
+    scope_summaries,
+    unselectable_warnings,
+)
 from jwicket.junos.xmlutil import Element, local
 from jwicket.junos.session import MNHA_FILTER, DeviceSession, open_config
 from jwicket.logs import AuditTrail
@@ -65,6 +80,13 @@ MAX_ACCOUNT_READS = 2
 MAX_ERROR_TEXT = 500
 _SHA256 = re.compile(r"^[0-9a-f]{64}\Z")
 BACKGROUND_HEADER = "X-JWicket-Background"
+CSRF_HEADER = "X-CSRF-Token"
+# Fetch Metadata: the browser says where a request came from, and a page cannot set or change the
+# header. "same-site" includes another port of the same host name (J-Web on 443, say), which
+# SameSite=Strict does not tell apart. A request without the header (curl, the installer, the lab
+# tools, an older browser) is let through; the session and CSRF token checks still apply to it.
+FETCH_SITE_HEADER = "Sec-Fetch-Site"
+FETCH_SITE_ALLOWED = frozenset({"same-origin", "none"})
 # Session ends recorded as their own audit event; the others already have one (session_replaced,
 # logout, session_lost).
 AUDITED_ENDS = ("idle", "absolute", "shutdown")
@@ -96,7 +118,14 @@ def is_background(req: Request) -> bool:
 
 
 def _session(app: App, req: Request) -> Optional[WebSession]:
-    sess = app.sessions.get(req.cookie(), touch=not is_background(req))
+    """The request's live session, or None. Only a foreground request that carries the session's CSRF
+    token refreshes its idle clock. The guard refuses a protected route without the token, so the
+    requests this leaves out are ``GET /api/session`` and a refused sign-out: a page on another
+    origin that the browser sends the cookie for cannot keep a session alive through them."""
+    token = req.cookie()
+    sess = app.sessions.get(token, touch=False)
+    if sess is not None and not is_background(req) and _csrf_ok(sess, req):
+        sess = app.sessions.get(token)  # the same session, its idle clock now refreshed
     if sess is not None and sess.reuse:
         _prune(sess, app.mono_clock())  # B-8: any request of the session drops its expired reads
     return sess
@@ -141,8 +170,24 @@ def signin_required(app: App, req: Request) -> Response:
 
 
 def _csrf_ok(sess: WebSession, req: Request) -> bool:
-    presented = req.headers.get("X-CSRF-Token") or ""
+    presented = req.headers.get(CSRF_HEADER) or ""
     return hmac.compare_digest(presented.encode("utf-8"), sess.csrf.encode("utf-8"))
+
+
+def csrf_refused() -> Response:
+    """The 403 for a live session's request without its CSRF token, or with another one (a tab that
+    still holds the token of the browser's previous session: it reads ``GET /api/session`` again)."""
+    return Response.error(403, "missing or wrong CSRF token", reason="csrf")
+
+
+def fetch_site_refused(req: Request) -> Optional[Response]:
+    """The 403 for a request the browser says came from another site, or from another origin of this
+    site such as another port of the same host: ``Sec-Fetch-Site`` present and not ``same-origin`` or
+    ``none``. None to let the request through, including one without the header."""
+    raw = req.headers.get(FETCH_SITE_HEADER)
+    if raw is None or raw.strip().lower() in FETCH_SITE_ALLOWED:
+        return None
+    return Response.error(403, "request from another site or another port of this host refused", reason="fetch-site")
 
 
 def _utc(ts: float) -> str:
@@ -381,15 +426,23 @@ def session_facts(app: App, sess: WebSession) -> Json:
     }
 
 
+def release_facts() -> Json:
+    """The version and build of this process, as ``GET /api/session`` and the sign-in reply both give
+    them. ``build`` is the first 16 hex characters of the bundle's payload digest (it lets an installer
+    tell which build is listening), or None from src/. The sign-in reply carries them too, so a tab that
+    signs in again after an upgrade shows this process's version and build, never one process's
+    version with another's build."""
+    payload = bundle_payload_sha256()
+    return {"version": __version__, "build": payload[:16] if payload else None}
+
+
 def get_session(app: App, req: Request) -> Response:
     sess = _session(app, req)
-    payload = bundle_payload_sha256()
     base: Json = {
         "credential": app.backend.credential,
         "backend": app.backend.name,
         "fixture": app.fixture,
-        "version": __version__,
-        "build": payload[:16] if payload else None,  # lets an installer tell which build is listening
+        **release_facts(),
     }
     if sess is None:
         out: Json = {"authenticated": False, **base}
@@ -434,11 +487,17 @@ def _session_limit(app: App, refusal: SessionLimit) -> Response:
     )
 
 
+def audit_cross_origin_login(app: App, req: Request) -> None:
+    """A sign-in from another origin: refused by its ``Origin`` header, or earlier by its
+    ``Sec-Fetch-Site`` (``build_router``). Aggregated, as every refusal of a client without a session."""
+    app.audit.record_refusal("login_refused", source=req.client, reason="cross-origin")
+
+
 def login(app: App, req: Request) -> Response:
     """Sign-in. Refusals of a client that has no session are aggregated in the audit trail; only a
     sign-in that reaches the backend and fails uses up the throttle (see auth/throttle.py)."""
     if not req.same_origin():
-        app.audit.record_refusal("login_refused", source=req.client, reason="cross-origin")
+        audit_cross_origin_login(app, req)
         return Response.error(403, "cross-origin sign-in refused")
     try:
         body = req.json()
@@ -511,7 +570,7 @@ def login(app: App, req: Request) -> Response:
             "idle_timeout_s": app.session_idle_s,
             **session_facts(app, sess),
             "fixture": app.fixture,
-            "version": __version__,
+            **release_facts(),
         },
         [("Set-Cookie", session_cookie(req.cookie_name, token, tls=req.tls))],
     )
@@ -525,7 +584,7 @@ def logout(app: App, req: Request) -> Response:
     if sess is None:
         return Response.json(200, {"authenticated": False}, clear)
     if not _csrf_ok(sess, req):
-        return Response.error(403, "missing or wrong CSRF token")
+        return csrf_refused()
     app.sessions.remove(req.cookie())
     app.audit.record("logout", user=sess.user, source=req.client)
     return Response.json(200, {"authenticated": False}, clear)
@@ -542,42 +601,106 @@ MINIMAL_CLOCK = {
     "status": "unsupported",
     "message": "The time zone was not read: the device rejected the configuration filter that includes it.",
 }
+# After Junos refused the full filter to the login class (session.open_config, fallback "denied").
+DENIED_MANAGEMENT = {
+    "status": "denied",
+    "message": ("Central management was not read: Junos refused the configuration read that includes it. Your "
+                "login class may not view [edit system] or [edit chassis]."),
+}
+DENIED_CLOCK = {
+    "status": "denied",
+    "message": ("The time zone was not read: Junos refused the configuration read that includes it. Your login "
+                "class may not view [edit system] or [edit chassis]."),
+}
+
+# What J-Wicket checked to decide the HA mode (``ha.checks``), each a closed set, so that the UI can say
+# why without device text. ``cluster``, the get-chassis-cluster-status read: "cluster" (a recognised
+# cluster reply), "not-enabled" (the standalone error), "denied", "unsupported", "failed", or
+# "unrecognised" (an answer that is neither). ``mnha``, the Multinode HA peer settings in the committed
+# configuration: "configured" (an active peer is visible), "deactivated", "not-visible" (read, with no
+# active peer in it: not configured, incomplete, or hidden from the login class), "denied",
+# "unsupported" or "failed" (the narrow MNHA read; the HA status is then the same word), "not-read"
+# (the configuration read did not succeed), or "skipped" (a recognised cluster reply is authoritative).
+_CLUSTER_MODE_CHECK = {"chassis-cluster": "cluster", "standalone": "not-enabled"}
+_CLUSTER_TEXT = {
+    "not-enabled": "Chassis cluster is not enabled.",
+    "denied": "Chassis cluster status was not read: your login class does not allow it.",
+    "unsupported": "Chassis cluster status was not read: the device reported the request as unsupported.",
+    "failed": "Chassis cluster status could not be read.",
+    "unrecognised": "The chassis cluster status reply was not one J-Wicket recognises.",
+}
+_MNHA_TEXT = {
+    "deactivated": "Multinode HA is deactivated in the configuration.",
+    "not-visible": ("No active Multinode HA peer is visible in the configuration J-Wicket read: it may not be "
+                    "configured, or your login class may not view it."),
+    "denied": "Multinode HA settings were not read: your login class may not view [edit chassis high-availability].",
+    "unsupported": "Multinode HA settings were not read: the device reported the request as unsupported.",
+    "failed": "Multinode HA settings could not be read.",
+}
+MNHA_NOT_READ_DENIED = "Multinode HA settings were not read: your login class may not view the configuration."
+MNHA_NOT_READ = "Multinode HA settings were not read: the configuration could not be read."
+MNHA_CONFIGURED = (
+    "Multinode High Availability is configured: this device is one of two independent devices, and J-Wicket "
+    "shows this device only. Peer health and failover were not checked."
+)
 
 
-def _read_ha(device: DeviceSession, config: Optional[Element], minimal: bool) -> Json:
-    """One operational cluster read; at most one narrow MNHA read after inventory fallback."""
+def _ha_reason(cluster: str, mnha: str, config_status: Json) -> str:
+    """The operator-safe reason for an HA result, from the checks alone (device text is only logged)."""
+    if mnha == "not-read":
+        mnha_text = MNHA_NOT_READ_DENIED if config_status.get("status") == "denied" else MNHA_NOT_READ
+    else:
+        mnha_text = _MNHA_TEXT.get(mnha, "")
+    return " ".join(t for t in (_CLUSTER_TEXT.get(cluster, ""), mnha_text) if t)
+
+
+def _read_ha(device: DeviceSession, config: Optional[Element], minimal: bool, config_status: Json) -> Json:
+    """One operational cluster read; at most one narrow MNHA read after inventory fallback.
+
+    ``config`` is the inventory configuration (None when that read did not succeed, ``config_status``
+    says why); ``minimal`` means it holds no chassis settings, so the MNHA peer fields are read apart.
+    """
     try:
         cluster = facts.cluster(device.rpc("get-chassis-cluster-status"))
+        cluster_check = _CLUSTER_MODE_CHECK.get(str(cluster.get("mode")), "unrecognised")
     except SessionLost:
         raise
     except RpcUnsupported as err:
         if "chassis cluster is not enabled" in str(err).lower():
-            cluster = facts.standalone()
+            cluster, cluster_check = facts.standalone(), "not-enabled"
         else:
-            cluster = {**_panel_error(err, "chassis cluster status"), "mode": "unknown"}
+            cluster, cluster_check = {**_panel_error(err, "chassis cluster status"), "mode": "unknown"}, "unsupported"
     except JunosError as err:
         cluster = {**_panel_error(err, "chassis cluster status"), "mode": "unknown"}
+        cluster_check = "denied" if isinstance(err, RpcDenied) else "failed"
 
-    if cluster.get("mode") == "chassis-cluster":
-        return cluster
+    if cluster_check == "cluster":
+        return {**cluster, "checks": {"cluster": "cluster", "mnha": "skipped"}}
     if minimal:
         try:
             config = configuration_root(device.get_configuration(MNHA_FILTER))
         except SessionLost:
             raise
         except JunosError as err:
-            return {**_panel_error(err, "Multinode HA configuration"), "mode": "unknown"}
+            # The cluster evidence is kept, but the mode stays unknown: never standalone without both.
+            # The status is the check itself, so the panel state, the check and the reason agree.
+            mnha_check = ("denied" if isinstance(err, RpcDenied) else
+                          "unsupported" if isinstance(err, RpcUnsupported) else "failed")
+            return {**_panel_error(err, "Multinode HA configuration"), "status": mnha_check, "mode": "unknown",
+                    "message": _ha_reason(cluster_check, mnha_check, config_status),
+                    "checks": {"cluster": cluster_check, "mnha": mnha_check}}
 
     configured = facts.mnha_peer_configured(config)
     if configured is True:
-        return {"status": "ok", "mode": "mnha",
-                "message": "Multinode High Availability is configured. Peer health was not checked."}
-    if configured is False or cluster.get("status") != "ok":
-        return cluster
-    message = "No active Multinode HA peer was visible. The configuration may be absent or restricted."
-    if cluster.get("message"):
-        message = f"{cluster['message']} {message}"
-    return {"status": "ok", "mode": "unknown", "message": message}
+        return {"status": "ok", "mode": "mnha", "basis": "configuration", "peer_health": "not-checked",
+                "message": MNHA_CONFIGURED, "checks": {"cluster": cluster_check, "mnha": "configured"}}
+    mnha_check = "deactivated" if configured is False else "not-read" if config is None else "not-visible"
+    checks = {"cluster": cluster_check, "mnha": mnha_check}
+    message = _ha_reason(cluster_check, mnha_check, config_status)
+    if cluster_check == "not-enabled" and mnha_check == "deactivated":
+        # Positive evidence for both: the standalone error and an explicitly deactivated MNHA.
+        return {**facts.standalone(), "message": message, "checks": checks}
+    return {"status": cluster.get("status", "failed"), "mode": "unknown", "message": message, "checks": checks}
 
 
 def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
@@ -590,6 +713,7 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
     clock: Json
     inventories: Dict[str, Json] = {}
     config_root = None
+    root_ok = False
     used: Dict[str, str] = {}
 
     with device_turn(sess):
@@ -602,12 +726,14 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
         try:
             config_root = configuration_root(open_config(sess.device, warnings, report=used))
             config_status = {"status": "ok", "filter": used.get("filter", "full")}
+            if "fallback" in used:
+                config_status["fallback"] = used["fallback"]
         except SessionLost:
             raise
         except JunosError as err:
             config_status = _panel_error(err, "inventory configuration read")
         minimal = config_status.get("filter") == "minimal"
-        ha = _read_ha(sess.device, config_root, minimal)
+        ha = _read_ha(sess.device, config_root, minimal, config_status)
 
     if config_root is None:
         # Central management and the time zone are read from the configuration, so they share its
@@ -618,8 +744,9 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
         inventories = build_inventory(config_root)
         if minimal:
             # The minimal filter has no system or chassis part: not read is not "not configured".
-            management = dict(MINIMAL_MANAGEMENT)
-            clock = dict(MINIMAL_CLOCK)
+            denied = config_status.get("fallback") == "denied"
+            management = dict(DENIED_MANAGEMENT if denied else MINIMAL_MANAGEMENT)
+            clock = dict(DENIED_CLOCK if denied else MINIMAL_CLOCK)
         else:
             management = facts.central_management(config_root)
             clock = facts.time_zone(config_root)
@@ -632,6 +759,16 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
                 f"Either nothing is configured, or {sess.user}'s login class cannot view it (Junos may leave "
                 "it out rather than refuse)."
             )
+        # The top of the reply is labelled "Root system" either way; the scope id stays "root".
+        root_ok = not minimal and root_confirmed(config_root)
+        if not root_ok:
+            why = ("the narrower read asks for nothing that only the root system has" if minimal else
+                   "the reply has no system or chassis settings and no logical or tenant systems")
+            warnings.append(
+                f"J-Wicket cannot confirm that this is the root system's configuration: {why}. If {sess.user}'s "
+                "login class is bound to a logical or tenant system, this is that system's configuration, not the "
+                "root."
+            )
         warnings.extend(unselectable_warnings(inventories))
 
     if config_root is not None and scope not in inventories:
@@ -643,6 +780,8 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
             "read_at": _utc(read_at),
             "scope": scope,
             "scopes": scope_summaries(inventories),
+            # Whether the reply shows it is the root system's configuration (inventory.root_confirmed).
+            "root_confirmed": root_ok,
             "read_as": {"user": sess.user, "backend": sess.backend},
             "source": {"database": "committed", "inheritance": True, "groups_annotated": True},
             "fixture": app.fixture,
@@ -816,28 +955,55 @@ def healthz(_req: Request) -> Response:
 
 
 def signed_in_guard(app: App) -> Callable[[Request], Optional[Response]]:
-    """The router's default check for every route not added as public: no live session, the 401.
-    It leaves the idle clock alone (``touch=False``); the handler's own check refreshes it as usual."""
+    """The router's default check for every route not added as public, in this order: a request from
+    another site or another port of this host, the 403 (``fetch_site_refused``, before any session
+    lookup); no live session, the 401; no CSRF token or another one, the 403 (``csrf_refused``). So a
+    request without a cookie still gets its 401 and reason. It leaves the idle clock alone
+    (``touch=False``); the handler's own check refreshes it as usual."""
 
     def guard(req: Request) -> Optional[Response]:
-        if app.sessions.get(req.cookie(), touch=False) is not None:
-            return None
-        return signin_required(app, req)
+        refused = fetch_site_refused(req)
+        if refused is not None:
+            return refused
+        sess = app.sessions.get(req.cookie(), touch=False)
+        if sess is None:
+            return signin_required(app, req)
+        if not _csrf_ok(sess, req):
+            return csrf_refused()
+        return None
 
     return guard
+
+
+def from_this_origin(handler: Callable[[Request], Response],
+                     on_refused: Optional[Callable[[Request], None]] = None) -> Callable[[Request], Response]:
+    """A public ``/api/`` route's handler behind the ``Sec-Fetch-Site`` check that the guard makes
+    for every other route (the router does not call the guard for public routes)."""
+
+    def checked(req: Request) -> Response:
+        refused = fetch_site_refused(req)
+        if refused is None:
+            return handler(req)
+        if on_refused is not None:
+            on_refused(req)
+        return refused
+
+    return checked
 
 
 def build_router(app: App) -> Router:
     """Every route needs a signed-in session unless added with ``public=True`` (architecture section
     15, gap 4). The public ones are the page and its assets, the health probe, and the three session
-    endpoints, which answer without a session by design."""
+    endpoints, which answer without a session by design; those three still refuse a request from
+    another site or another port of this host (architecture section 15, gap 8)."""
     router = Router(guard=signed_in_guard(app))
     router.add("GET", "/", lambda _r: serve_asset("index.html"), public=True)
     router.add_prefix("GET", "/static/", lambda _r, rest: serve_asset(rest), public=True)
     router.add("GET", "/healthz", healthz, public=True)
-    router.add("GET", "/api/session", lambda r: get_session(app, r), public=True)
-    router.add("POST", "/api/login", lambda r: login(app, r), public=True)
-    router.add("POST", "/api/logout", lambda r: logout(app, r), public=True)
+    router.add("GET", "/api/session", from_this_origin(lambda r: get_session(app, r)), public=True)
+    sign_in = from_this_origin(lambda r: login(app, r), lambda r: audit_cross_origin_login(app, r))
+    router.add("POST", "/api/login", sign_in, public=True)
+    router.add("POST", "/api/logout", from_this_origin(lambda r: logout(app, r)), public=True)
     add_read_route(router, "/api/inventory", app, inventory)
     add_read_route(router, "/api/export", app, export)
     from jwicket import live  # live imports helpers from this module, so import it late

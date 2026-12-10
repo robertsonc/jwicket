@@ -130,9 +130,26 @@ class SessionBuildTests(unittest.TestCase):
             self.assertEqual(self.session()["build"], DIGEST[:16])
             reply, cookie = self.srv.login("admin", FIXTURE_PASSWORD)
             self.assertEqual(reply.status, 200, reply.body)
+            signed_in: Dict[str, Any] = reply.json()
+            self.assertEqual((signed_in["build"], signed_in["version"]), (DIGEST[:16], __version__))
             body = self.session(cookie)
             self.assertTrue(body["authenticated"])
             self.assertEqual((body["build"], body["version"]), (DIGEST[:16], __version__))
+
+    def test_the_sign_in_reply_carries_the_same_version_and_build_as_the_session(self) -> None:
+        # The browser builds its session from the sign-in reply over what it read at page load, which
+        # may be another process's (an upgrade while the tab was open) or nothing (no answer at page
+        # load). So the reply carries both, and About never pairs one build's version with another's.
+        for embedded in (None, fake_embedded(PAYLOAD_SHA256=DIGEST)):
+            modules = {} if embedded is None else {"jwicket._embedded": embedded}
+            with self.subTest(bundle=embedded is not None), mock.patch.dict(sys.modules, modules):
+                reply, cookie = self.srv.login("admin", FIXTURE_PASSWORD)
+                self.assertEqual(reply.status, 200, reply.body)
+                signed_in: Dict[str, Any] = reply.json()
+                self.assertIn("build", signed_in)
+                session = self.session(cookie)
+                self.assertEqual((signed_in["version"], signed_in["build"]), (session["version"], session["build"]))
+                self.assertEqual(signed_in["build"], DIGEST[:16] if embedded is not None else None)
 
 
 # --- the daemon itself ------------------------------------------------------------------------------

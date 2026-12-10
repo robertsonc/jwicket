@@ -49,6 +49,10 @@ PUBLISH_IF = (
 RELEASE_PERMISSIONS: Dict[str, Dict[str, str]] = {
     "verify": {"contents": "read"},
     "test": {"contents": "read"},
+    "lint": {"contents": "read"},
+    "js": {"contents": "read"},
+    "install-test": {"contents": "read"},
+    "install-autospec": {"contents": "read"},
     "build": {"contents": "read"},
     "rebuild": {"contents": "read"},
     "attest": {"contents": "read", "id-token": "write", "attestations": "write"},
@@ -57,13 +61,17 @@ RELEASE_PERMISSIONS: Dict[str, Dict[str, str]] = {
 RELEASE_NEEDS: Dict[str, Tuple[str, ...]] = {
     "verify": (),
     "test": ("verify",),
-    "build": ("verify", "test"),
+    "lint": ("verify",),
+    "js": ("verify",),
+    "install-test": ("verify",),
+    "install-autospec": ("verify",),
+    "build": ("verify", "test", "lint", "js", "install-test", "install-autospec"),
     "rebuild": ("verify", "build"),
     "attest": ("build", "rebuild"),
     "publish": ("verify", "build", "rebuild", "attest"),
 }
 CI_EXISTING_JOBS = ("lint", "test", "js", "bundle")
-CI_NEW_JOBS = ("install-test", "install-autospec", "ansible", "actionlint", "container", "reproduce")
+CI_NEW_JOBS = ("install-test", "install-autospec", "ansible", "actionlint", "container", "reproduce", "coverage")
 # (Python, runner) of release.yml's test and rebuild jobs. 3.7 is the SRX's Python (Junos 25.2R1-S1.4,
 # verified on a lab SRX4100); setup-python has no 3.7 for ubuntu-24.04, so it runs on ubuntu-22.04.
 RELEASE_PYTHONS = {("3.7", "ubuntu-22.04"), ("3.9", "ubuntu-24.04"), ("3.13", "ubuntu-24.04")}
@@ -244,7 +252,10 @@ class TextChecks(unittest.TestCase):
     def test_release_has_no_cache_and_no_workflow_permissions(self) -> None:
         text = read(RELEASE)
         self.assertRegex(text, r"(?m)^permissions: \{\}$")
-        self.assertNotRegex(text, r"(?m)^\s*(cache|cache-dependency-path|package-manager-cache):")
+        self.assertNotRegex(text, r"(?m)^\s*(cache|cache-dependency-path):")
+        # setup-node v7 caches by itself when a package.json names a package manager; only false is allowed.
+        for value in re.findall(r"(?m)^\s*package-manager-cache:(.*)$", text):
+            self.assertEqual(value.strip(), "false")
         self.assertNotIn("actions/cache", text)
 
     def test_no_dangerous_trigger_secret_or_floating_reference(self) -> None:

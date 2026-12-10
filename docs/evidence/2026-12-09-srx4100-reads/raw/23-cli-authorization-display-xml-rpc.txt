@@ -1,0 +1,10 @@
+### show cli authorization | display xml rpc
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <get-authorization-information>
+        </get-authorization-information>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>

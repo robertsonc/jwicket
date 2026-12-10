@@ -380,6 +380,32 @@
   --state-soft: var(--reject-soft);
 }
 
+/* While a read runs: what it reads and how long it has taken. The line keeps its height when it is
+ * empty and never wraps, so a refresh does not push the strip and the table down and back. */
+.sx-read-progress {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  min-width: 0;
+  min-height: 18px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* the status region and the quiet span read as one label; on a narrow screen it is cut, not wrapped */
+.sx-rp-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sx-rp-time {
+  flex: none;
+}
+
 /* before the first read, while another read of this session holds the device turn (429) */
 .sx-waitnote {
   flex: none;
@@ -1512,7 +1538,9 @@
 }
 
 /* Nothing on this view can be read (denied, unsupported, outside the root system): only the
- * explanation and its way out remain. */
+ * explanation and its way out remain. Outside the root system no read runs, so no line is kept for
+ * its progress. */
+.sx-offscope .sx-read-progress,
 .sx-solo-hard .sx-strip,
 .sx-solo-hard .sx-qb,
 .sx-solo-hard .sx-every,
@@ -1528,6 +1556,13 @@
 
 .sx-offscope .sx-body.facets-open {
   grid-template-columns: minmax(0, 1fr);
+}
+
+/* Denied or unsupported with no device filters, or the query engine did not load: no blank line is
+ * kept, but a read still runs (Refresh, and the polls that go on when the query engine did not
+ * load), so its progress shows while it has some. There is no table for the line to move. */
+.sx-solo-hard .sx-read-progress:not(.sx-rp-busy) {
+  display: none;
 }
 
 /* query chips: a zone term that cannot be evaluated, and the last good plan while the bar has an error */

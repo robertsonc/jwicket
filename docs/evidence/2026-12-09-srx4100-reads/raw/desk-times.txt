@@ -1,0 +1,33 @@
+### On the desk, after the run: each capture file's last-modified time in UTC, as macOS stat reads it.
+### NN.txt is the desk's capture of command NN of commands.txt, before redaction; raw/NN-*.txt is its redacted copy.
+### A modification time is when a file was last written. All 29 fall within 14 seconds, in command order.
+$ TZ=UTC stat -f '%N %Sm' -t '%Y-%m-%dT%H:%M:%SZ' 01.txt ... 29.txt  (desk, macOS stat, in the capture directory)
+01.txt 2026-12-09T17:15:03Z
+02.txt 2026-12-09T17:15:03Z
+03.txt 2026-12-09T17:15:04Z
+04.txt 2026-12-09T17:15:05Z
+05.txt 2026-12-09T17:15:05Z
+06.txt 2026-12-09T17:15:06Z
+07.txt 2026-12-09T17:15:06Z
+08.txt 2026-12-09T17:15:07Z
+09.txt 2026-12-09T17:15:07Z
+10.txt 2026-12-09T17:15:08Z
+11.txt 2026-12-09T17:15:08Z
+12.txt 2026-12-09T17:15:09Z
+13.txt 2026-12-09T17:15:09Z
+14.txt 2026-12-09T17:15:10Z
+15.txt 2026-12-09T17:15:10Z
+16.txt 2026-12-09T17:15:11Z
+17.txt 2026-12-09T17:15:11Z
+18.txt 2026-12-09T17:15:12Z
+19.txt 2026-12-09T17:15:12Z
+20.txt 2026-12-09T17:15:13Z
+21.txt 2026-12-09T17:15:13Z
+22.txt 2026-12-09T17:15:13Z
+23.txt 2026-12-09T17:15:14Z
+24.txt 2026-12-09T17:15:14Z
+25.txt 2026-12-09T17:15:15Z
+26.txt 2026-12-09T17:15:15Z
+27.txt 2026-12-09T17:15:16Z
+28.txt 2026-12-09T17:15:16Z
+29.txt 2026-12-09T17:15:17Z
