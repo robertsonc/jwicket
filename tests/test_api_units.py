@@ -88,7 +88,7 @@ class ReadSnapshotTests(unittest.TestCase):
         self.assertEqual(status, 404)
         self.assertEqual([s["id"] for s in payload["scopes"]], ["root", "lsys:LS-1"])
 
-    def test_mnha_describes_the_local_node_not_the_topology(self) -> None:
+    def test_mnha_detected_when_cluster_rpc_unsupported(self) -> None:
         another_peer = "<peer-id><name>peer-c</name><peer-ip>192.0.2.3</peer-ip></peer-id>"
         for visible_peers in (PEER, PEER + another_peer):
             with self.subTest(visible_peers=visible_peers):
