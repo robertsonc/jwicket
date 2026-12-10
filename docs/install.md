@@ -85,11 +85,32 @@ means tested only against fake devices so far.
 | --- | --- | --- | --- | --- |
 | Linux | [M1](#m1-workstation-installer-jwicket-install), with `jwicket-install guide` | M1 has run; the guide has never run | Python 3.9.2 or later with `venv`, `curl` | The easiest path |
 | macOS | M1, with `jwicket-install guide` | As Linux | Python 3.9.2 or later: the `python3` of Apple's command line tools (3.9.6) should qualify (**inferred**) | `shasum -a 256 -c` replaces `sha256sum -c`. [M3](#m3-container-image) is not advised: how Docker Desktop mounts the SSH agent is **unknown** |
-| Windows 10 or 11 with WSL2 | M1 inside WSL2 (Ubuntu), with `jwicket-install guide` | As Linux | Ubuntu's Python, `python3-venv`, `curl` | Run `ssh` and the installer inside WSL: it keeps its own `known_hosts`. A VPN or WSL's own network may not reach the management network (**inferred**): check `ssh <user>@<device>` from WSL first |
+| Windows 10 or 11 with WSL2 | M1 inside WSL2 ([Ubuntu 24.04 setup](#set-up-ubuntu-2404-in-wsl2)), with `jwicket-install guide` | WSL2 path unverified on a device | Ubuntu 24.04, Python 3.12, `python3-venv`, `curl` | Run `ssh` and the installer inside WSL: it keeps its own `known_hosts`. A VPN or WSL's own network may not reach the management network (**inferred**): check `ssh <user>@<device>` from WSL first |
 | Windows 10 or 11 without WSL | [M4](#m4-on-box-op-script-run-locally), the on-box op script | **Never run** | An SSH client with `scp`: the OpenSSH client that Windows 10 and 11 include (`ssh`, `scp`, `ssh-keygen`), or PuTTY with `pscp`; and a browser | The most manual path: two shell sessions on the SRX and four paste units. M1 to M3 **do not run** on Windows itself (the installer checks its record files with `os.geteuid`, which Windows Python lacks, and stops). To use M1, install WSL2 (`wsl --install`, which needs administrator rights and a restart), then take the row above. For M4 from Windows, all **inferred** until a Windows run is recorded ([M4, unit 0](#m4-on-box-op-script-run-locally)): check `ssh -V`; before OpenSSH 9.0, `scp` may not know `-O`, so drop it; with PuTTY, use `pscp -scp`; paste one unit at a time and check the prompt; checksums are compared on the box with `file checksum sha-256`, so no Windows hashing tool is needed |
 | Linux where you cannot install Python packages | M3, the container image | Has run (dev5 install, dev6 upgrade; Docker Engine on Linux) | Docker, a checkout of this repository, `make` | You build the image yourself: none is published |
 | Any computer, when you only want to use the Junos CLI | M4 | **Never run** | An SSH client | As Windows without WSL |
 | A tablet or phone | Not supported | | | Install from a computer. Once installed, J-Wicket's UI works in a browser |
+
+### Set up Ubuntu 24.04 in WSL2
+
+This route has not been verified on a device. In an administrator PowerShell, run
+`wsl --install -d Ubuntu-24.04`. Restart Windows if prompted, open Ubuntu 24.04 and finish its
+first-run account setup. See [Canonical's WSL instructions](https://ubuntu.com/wsl/docs/stable/howto/install-ubuntu-wsl2/)
+if you need to enable WSL or check which distribution is installed.
+
+Inside Ubuntu, run:
+
+```sh
+sudo apt update
+sudo apt install python3-venv curl
+python3 --version
+```
+
+Expect [Python 3.12](https://documentation.ubuntu.com/release-notes/24.04/), within the quickstart's
+3.9.2–3.13 range. Use the Ubuntu shell for SSH and the installer, not PowerShell. After checking the
+device checklist below, verify that SSH from Ubuntu reaches the management address and that the
+device's host key matches your trusted reference. If SSH does not reach the device, fix the WSL
+or VPN route before running the installer.
 
 ### The device checklist
 
@@ -283,7 +304,7 @@ Every method needs the same box:
   SRX4100**); the module probe (check C3) records it for any other release.
 - **A host name** (`set system host-name <name>`): the lab gate asks you to type it. A device without
   one is refused (R-NOHOST).
-- **For M1 to M3, a Linux or macOS workstation.** On Windows, use WSL2 (Ubuntu) and run the
+- **For M1 to M3, a Linux or macOS workstation.** For M1 on Windows, follow the [Ubuntu 24.04 WSL2 setup](#set-up-ubuntu-2404-in-wsl2) and run the
   workstation commands there. Native Windows cannot run `jwicket-install`: its record and host-key
   files are checked for owner and mode with a POSIX call (`os.geteuid`) that Windows
   Python lacks, so it refuses to start there. `gh`, where used, needs a GitHub account and 2.93.0
