@@ -1,4 +1,6 @@
 {
   "*:get-chassis-cluster-status": "unsupported",
-  "auditor:get-configuration": "denied"
+  "auditor:get-configuration": "denied",
+  "sessions-denied:get-flow-session-information": "denied",
+  "sessions-failed:get-flow-session-information": "failed"
 }

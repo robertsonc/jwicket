@@ -11,9 +11,19 @@ may import sibling modules is unverified, so the bundle carries the whole packag
   generated module, ``jwicket._embedded``, which also carries the payload digest (``PAYLOAD_SHA256``)
   so the daemon can name its build (Spec 006 bundle change D3).
 
+The build refuses a module that is not valid Python 3.7, that imports a development-only module, or
+that imports or calls what no shipped module may use (``FORBIDDEN_IMPORTS`` and the rules beside it:
+no subprocess, pty, multiprocessing, asyncio or concurrent, no pickle, marshal or shelve, no runpy,
+code, codeop, imp, zipimport or builtins, no os exec, spawn, fork, system or popen, no eval, exec,
+compile, __import__ or __builtins__).
+
 The header lists the bundle changes of Spec 006 section 10 this bundle implements (``features:``),
 so the installers can tell a bundle that writes result files (D2) and names its build (D3) from an
 older one. D1, the setup mode, is deferred and not built.
+
+The file starts with the shebang, then two comment lines that carry the project's license for anyone
+who copies the bundle on its own (``LICENSE_HEADER``: the SPDX identifier and the copyright line of
+``NOTICE``). They sit outside the payload, so the payload digest still depends on the source alone.
 
 The output is deterministic: entries are sorted, nothing depends on the time, the build machine or
 the Python version that runs this tool (literals are written with ``ascii()``), so two builds of the
@@ -66,6 +76,10 @@ BUNDLE_FILENAME_PREFIX = "jwicket-bundle/"
 # on one line, which installer check C4 (plan.start_line) matches as a prefix up to routing_instance and an
 # exact remainder; tests/test_api_build.py runs the daemon and holds the two together.
 FEATURES: Tuple[str, ...] = ("result-files", "build-line")
+# The comment lines right after the shebang (pyproject.toml's license, NOTICE's copyright line). Not part
+# of the payload digest. tools/jwicket_install/build_op.py writes the same two lines into the op script,
+# and tests/test_license.py holds both to LICENSE, NOTICE and pyproject.toml.
+LICENSE_HEADER = "# SPDX-License-Identifier: Apache-2.0\n# Copyright 2026 the J-Wicket authors\n"
 # Where D2 writes, and under which names: the daemon's state directory (jwicket.settings
 # DEFAULT_CONFIG_PATH's directory), which an operator can read with "file show" and no shell.
 RESULT_DIR = "/var/db/jwicket"
@@ -80,6 +94,39 @@ B64_LINE = 76
 # Both end up in the generated docstring, so only plain characters are accepted.
 _SOURCE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/+@-]{0,127}$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+!_-]{0,63}$")
+
+# What no shipped module may use (SECURITY.md, threat summary, the environment-manipulation class):
+# _check_module refuses a module that imports one of FORBIDDEN_IMPORTS (or a submodule of one), that
+# names an os or posix function matching FORBIDDEN_OS_FUNCTIONS (os.system, os.popen and the exec,
+# spawn, fork and posix_spawn families), or that names one of FORBIDDEN_BUILTINS or __builtins__. A
+# module named in RESTRICTED_IMPORTS may import that module; no other may. FORBIDDEN_IMPORTS holds the
+# modules that start a process (subprocess and the C module under it, pty, multiprocessing, asyncio's
+# subprocess functions, concurrent.futures's process pool), that turn bytes into objects or code
+# (pickle and its C module, marshal, shelve), that run code by name or from text (runpy, code, codeop,
+# imp, zipimport), and builtins, whose eval, exec and __import__ are the banned built-ins under another
+# name; _ctypes is ctypes without the restriction. The daemon uses threading directly, so a thread
+# pool from concurrent.futures would need this rule changed. pressure.py reads kern.cp_time with
+# ctypes.CDLL(None) and sysctlbyname, inside this process; app.py's probe imports the fixed names in
+# PROBE_MODULES with importlib.import_module. This reads the source, so it catches the plain spellings
+# (an import statement, os.<name>, a bare built-in name), not every way Python can reach a function:
+# getattr(os, "sys" + "tem") is not caught. The on-box PyEZ, ncclient and paramiko are not J-Wicket
+# modules and are not checked; ncclient and paramiko import subprocess themselves, and with the
+# lab-token backend ncclient starts the netconf command for each read (SECURITY.md, threat summary).
+# tests/test_shipped_code_bans.py walks the same modules again.
+FORBIDDEN_IMPORTS: Tuple[str, ...] = (
+    "subprocess", "_posixsubprocess", "pty", "multiprocessing", "asyncio", "concurrent",
+    "pickle", "_pickle", "marshal", "shelve",
+    "runpy", "code", "codeop", "imp", "zipimport", "builtins", "_ctypes",
+)
+FORBIDDEN_OS_FUNCTIONS = re.compile(r"^(system|popen|exec\w*|spawn\w*|fork\w*|posix_spawn\w*)\Z")
+FORBIDDEN_BUILTINS: Tuple[str, ...] = ("eval", "exec", "compile", "__import__")
+# The module's own view of builtins: __builtins__.eval and __builtins__["eval"] are eval.
+FORBIDDEN_NAMES: Tuple[str, ...] = ("__builtins__",)
+RESTRICTED_IMPORTS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    ("ctypes", ("jwicket.pressure",)),
+    ("importlib", ("jwicket.app",)),
+)
+_OS_MODULES: Tuple[str, ...] = ("os", "posix")
 
 
 class BuildError(Exception):
@@ -169,23 +216,86 @@ def _is_excluded(name: str) -> bool:
     return any(name == ex or name.startswith(ex + ".") for ex in EXCLUDED_MODULES)
 
 
+def _import_targets(package: str, node: ast.AST) -> List[str]:
+    """The module names one import statement could load, a relative import resolved in ``package``."""
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    if not isinstance(node, ast.ImportFrom):
+        return []
+    if node.level:
+        base_parts = package.split(".")
+        base_parts = base_parts[: len(base_parts) - (node.level - 1)]
+        base = ".".join(p for p in [*base_parts, node.module or ""] if p)
+    else:
+        base = node.module or ""
+    return [base, *(f"{base}.{alias.name}" for alias in node.names if alias.name != "*")]
+
+
+def _package_of(module: Module) -> str:
+    return module.name if module.is_package else module.name.rpartition(".")[0]
+
+
 def _imported_names(module: Module, tree: ast.AST) -> List[str]:
     """Every module name an import statement in ``tree`` could load, relative imports resolved."""
-    package = module.name if module.is_package else module.name.rpartition(".")[0]
+    package = _package_of(module)
     out: List[str] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            out.extend(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                base_parts = package.split(".")
-                base_parts = base_parts[: len(base_parts) - (node.level - 1)]
-                base = ".".join(p for p in [*base_parts, node.module or ""] if p)
-            else:
-                base = node.module or ""
-            out.append(base)
-            out.extend(f"{base}.{alias.name}" for alias in node.names if alias.name != "*")
+        out.extend(_import_targets(package, node))
     return out
+
+
+def _under(name: str, top: str) -> bool:
+    return name == top or name.startswith(top + ".")
+
+
+def _os_names(tree: ast.AST) -> List[str]:
+    """The names a module binds to the os or posix module ("import os", "import os as o", "import os.path")."""
+    names: List[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname is not None:
+                    if alias.name in _OS_MODULES:
+                        names.append(alias.asname)
+                elif alias.name.split(".")[0] in _OS_MODULES:
+                    names.append(alias.name.split(".")[0])
+    return names
+
+
+def forbidden_uses(module: Module, tree: ast.AST) -> List[Tuple[int, str]]:
+    """What ``module`` uses that no shipped module may (FORBIDDEN_IMPORTS and the rest, above), as
+    ``(line, what)`` pairs in line order; empty when it uses none of it."""
+    package = _package_of(module)
+    os_names = set(_os_names(tree))
+    found: List[Tuple[int, str]] = []
+    for node in ast.walk(tree):
+        line = int(getattr(node, "lineno", 0))
+        # "from x import y" is judged by x: every name in FORBIDDEN_IMPORTS and RESTRICTED_IMPORTS is a
+        # top-level module, so "from multiprocessing import pool" is refused as multiprocessing.
+        names = _import_targets(package, node)
+        for name in names[:1] if isinstance(node, ast.ImportFrom) else names:
+            if any(_under(name, top) for top in FORBIDDEN_IMPORTS):
+                found.append((line, f"imports {name}, which no shipped module may use"))
+                continue
+            for top, allowed in RESTRICTED_IMPORTS:
+                if _under(name, top) and module.name not in allowed:
+                    found.append((line, f"imports {name}, which only {', '.join(allowed)} may use"))
+        if isinstance(node, ast.ImportFrom) and not node.level and node.module in _OS_MODULES:
+            for alias in node.names:
+                if alias.name == "*" or FORBIDDEN_OS_FUNCTIONS.match(alias.name):
+                    found.append((line, f"imports {alias.name} from {node.module}, which no shipped module may use"))
+        elif (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in os_names
+            and FORBIDDEN_OS_FUNCTIONS.match(node.attr)
+        ):
+            found.append((line, f"uses {node.value.id}.{node.attr}, which no shipped module may call"))
+        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_BUILTINS:
+            found.append((line, f"uses the built-in {node.id}, which no shipped module may call"))
+        elif isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
+            found.append((line, f"uses {node.id}, which no shipped module may use"))
+    return sorted(set(found))
 
 
 def _parse(source: str, filename: str) -> ast.AST:
@@ -215,6 +325,11 @@ def _check_module(module: Module) -> None:
             raise BuildError(
                 f"src/{module.relpath} imports {name}, which is development-only and is not shipped to devices"
             )
+    found = forbidden_uses(module, tree)
+    if found:
+        line, what = found[0]
+        more = f" and {len(found) - 1} more" if len(found) > 1 else ""
+        raise BuildError(f"src/{module.relpath} line {line}: {what}{more} (SECURITY.md, threat summary)")
 
 
 def collect_modules(package_dir: Path) -> List[Module]:
@@ -297,7 +412,7 @@ def _literal_tuple(items: Sequence[str], indent: int) -> str:
 def _header(version: str, source_ref: Optional[str], digest: str, modules: int, resources: int) -> str:
     results = dict(RESULT_FILES)
     return f'''#!/usr/bin/env python3
-"""J-Wicket single-file bundle. GENERATED by tools/bundle.py: DO NOT EDIT; rebuild instead.
+{LICENSE_HEADER}"""J-Wicket single-file bundle. GENERATED by tools/bundle.py: DO NOT EDIT; rebuild instead.
 
 jwicket version: {version}
 source ref:      {source_ref or "not recorded"}

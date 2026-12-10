@@ -1,0 +1,19 @@
+### show configuration system services | display set | no-more
+### 4 lines withheld from the public record: lab settings J-Wicket does not use (an SSH login option, a
+### legacy remote-login service and DHCP server groups). The outbound-SSH device-id and secret are
+### placeholders (README, Redaction). Nothing else is changed.
+set system services netconf ssh rate-limit 32
+set system services netconf rfc-compliant
+set system services ssh rate-limit 32
+set system services dns
+set system services web-management https system-generated-certificate
+set system services web-management https interface fxp0.0
+set system services web-management session session-limit 255
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net device-id DEVICE_ID
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net secret "SECRET_REDACTED"
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net keep-alive retry 12
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net keep-alive timeout 5
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net services netconf
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net srx.sdcloud.juniperclouds.net port 7804
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net srx.sdcloud.juniperclouds.net retry 1000
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net srx.sdcloud.juniperclouds.net timeout 60

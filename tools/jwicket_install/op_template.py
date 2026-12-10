@@ -30,14 +30,20 @@ One run, in the order of spec 6.5 and 9.2:
    causes the open() method to establish a connection with the local device."), facts, the select-only
    configuration (with ``system management-instance``), the commit state and history, the file listings
    (``/var/db`` and ``/var/db/jwicket`` among them), checksums, the advisory device receipt, and veriexec:
-   ``/sbin/sysctl security.mac.veriexec.state`` with an argument list and a 5 s timeout (the path and
-   whether an op script may run it are inferred and unknown, Q-INST-05; ``python3`` from the shell was
-   refused under veriexec on the SRX4100, verified), else a typed attestation the operator reads in
-   another session ("read by hand" in the receipt). The SRX4100 reported 'loaded active enforce'
-   (verified).
+   ``sysctlbyname("security.mac.veriexec.state")`` through ``ctypes``, in this script's own process
+   (``read_veriexec_sysctl``: a fixed name, a fixed 256-byte buffer, printable ASCII only; no process is
+   started), else a typed attestation the operator reads in another session ("read by hand" in the
+   receipt). Whether an op script may import ``ctypes`` and make that call under veriexec is unknown
+   (Q-INST-05), as it was for running ``/sbin/sysctl``. On the SRX4100 ``python3`` from the shell was
+   refused under veriexec and the shell's ``sysctl`` reported 'loaded active enforce' (both verified), and
+   a process started by extension-service read ``kern.cp_time`` through ``ctypes`` and ``sysctlbyname``
+   (owner-verified, Q-LOAD-04 phase 0, docs/evidence/2026-12-06-srx4100-re-load-phase0). That probe
+   loaded the C library with ``find_library("c")``; the ``CDLL(None)`` form used here has not run on a
+   device and is inferred to work.
 3. Its own unconfirmed bootstrap is recognised (``plan.recognise_bootstrap``: the newest pending entry,
    by this account, with the comment ``jwicket-bootstrap op`` or ``jwicket-bootstrap op-url``, whose
-   committed delta adds exactly the bootstrap's statements); anything else pending is R-PENDING. Cut C5:
+   committed delta adds exactly the bootstrap's statements and agrees with the committed configuration,
+   the direction guard of spec 7.9); anything else pending is R-PENDING. Cut C5:
    confirming the operator's own bootstrap after the gate is an owner decision open for veto. The
    bootstrap pattern itself is unverified.
 4. The bundle source: ``<home>/jwicket.py`` when the operator copied it there (opened with
@@ -106,10 +112,10 @@ mode="exclusive")``, ``load``, ``commit``, ``close``) plus ``dev.rpc.<name>``, `
 defines them (verified); which PyEZ version Junos ships on the box is unknown (Q-RT-01), so each call is
 unverified there. ``Device()`` is built with no arguments, as in the example; its connection-open timeout
 is PyEZ's default of 30 s (research PYEZ-03, verified for 2.8.3). Unknown on the box and settled by lab
-test Q-INST-05: whether an op script may run ``/sbin/sysctl``, write under ``/var/db/scripts/jet`` and
-``/var/db/jwicket`` itself, and open a TCP connection (C8); ``jcs.get_input`` under ``op url``. Unknown,
-Q-INST-03: whether removing ``language python3`` or this script's own stanza stops a running op script
-(the revert removes both in its commit; the uninstall removes the stanza).
+test Q-INST-05: whether an op script may call ``sysctlbyname`` through ``ctypes``, write under
+``/var/db/scripts/jet`` and ``/var/db/jwicket`` itself, and open a TCP connection (C8); ``jcs.get_input``
+under ``op url``. Unknown, Q-INST-03: whether removing ``language python3`` or this script's own stanza
+stops a running op script (the revert removes both in its commit; the uninstall removes the stanza).
 
 Rules kept by control flow and tested with recording fakes, as in the workstation executor (no run-time
 chokepoint checks the gate): nothing written before the gate (INV-01); never
@@ -117,9 +123,12 @@ chokepoint checks the gate): nothing written before the gate (INV-01); never
 session right before every commit and every confirm (INV-03); a confirm only while every check passed at
 least 60 s before the deadline (INV-04); no configured path written in place or deleted outside the
 plan's steps (INV-06); every RPC through ``transport.check_rpc`` (the names and arguments of
-``INSTALL_RPCS``); reads retried, writes never; no shell; no ``subprocess`` but the one fixed veriexec
-argument list; the TLS key is never read, written, printed or logged. Every device step is unverified
-until lab test Q-INST-06.
+``INSTALL_RPCS``); reads retried, writes never; no shell; no code of this script starts a process (the
+veriexec read is a ``sysctlbyname`` call in this process, and no embedded module imports ``subprocess``;
+PyEZ's no-argument local ``Device()`` has ncclient start the fixed command ``netconf`` when it opens,
+verified in the source of junos-eznc 2.8.3 and ncclient 0.7.1 and inferred for the copies on the box);
+the TLS key is never read, written, printed or logged. Every device step is unverified until lab test
+Q-INST-06.
 """
 
 from __future__ import annotations
@@ -133,7 +142,6 @@ import logging
 import os
 import re
 import stat
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -151,9 +159,12 @@ LOG = logging.getLogger("jwicket_install.op")
 # it again (tests call main directly).
 MIN_PYTHON = (3, 7)
 HOME_BUNDLE = "jwicket.py"  # the name the operator copies into the home directory (spec 6.5 step 4)
-# The spike's exact command (plan.SHELL_VERIEXEC) run without a shell; /sbin is FreeBSD's place for
-# sysctl (inferred for Junos), and whether an op script may run it is unknown (Q-INST-05).
-SYSCTL_ARGV: Tuple[str, ...] = ("/sbin/sysctl", *plan.SHELL_VERIEXEC.split(" ")[1:])
+# The veriexec read: sysctlbyname(3) through ctypes in this process, as pressure.py reads kern.cp_time, so
+# no process is started. The name is the one in plan.SHELL_VERIEXEC, the command the attestation prompt
+# names, and the buffer a fixed size; whether an op script may make the call under veriexec is unknown
+# (Q-INST-05).
+VERIEXEC_SYSCTL = b"security.mac.veriexec.state"
+VERIEXEC_BUFFER = 256
 POLL_S = 5
 ROLLBACK_POLL_S = 10
 RESULT_POLL_S = 2
@@ -716,23 +727,68 @@ def pinned_https(address: str, port: int, path: str, host_header: str, pin_sha25
     return transport.https_get(address, port, path, host_header, pin_sha256)
 
 
-def read_veriexec_sysctl() -> Tuple[Optional[str], str]:
-    """The spike's command without a shell: (output or None, why not). A fixed argument list, a 5 s
-    timeout, an empty environment; nothing from the device or the operator reaches the argument list."""
+SysctlByName = Callable[..., int]
+
+
+def libc_sysctlbyname() -> Tuple[Optional[SysctlByName], str]:
+    """``sysctlbyname`` from the C library already in this process (``ctypes.CDLL(None)``: no library is
+    loaded by path), with explicit argument and result types, as pressure.py's ``ctypes_cp_time``; or
+    (None, why not). ``ctypes`` is imported here, not at module level, so a box without it still runs the
+    script and falls back to the typed attestation."""
     try:
-        done = subprocess.run(  # noqa: S603 - a fixed argument list of constants, no shell
-            list(SYSCTL_ARGV),
-            capture_output=True,
-            timeout=plan.TIMEOUTS["veriexec-read"],
-            check=False,
-            env={},
-            stdin=subprocess.DEVNULL,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        return None, _message(exc)
-    if done.returncode != 0:
-        return None, f"{SYSCTL_ARGV[0]} exited {done.returncode}"
-    return done.stdout.decode("utf-8", "replace")[:4096], ""
+        import ctypes
+    except ImportError as exc:
+        return None, f"ctypes does not import: {_message(exc)}"
+    try:
+        function = ctypes.CDLL(None, use_errno=True).sysctlbyname
+    except (OSError, AttributeError) as exc:
+        return None, f"the C library's sysctlbyname is not available: {_message(exc)}"
+    function.argtypes = [
+        ctypes.c_char_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_size_t),
+        ctypes.c_void_p,
+        ctypes.c_size_t,
+    ]
+    function.restype = ctypes.c_int
+    return function, ""
+
+
+def read_veriexec_with(sysctlbyname: SysctlByName) -> Tuple[Optional[str], str]:
+    """One ``sysctlbyname`` read of the fixed name ``VERIEXEC_SYSCTL`` into a fixed buffer of
+    ``VERIEXEC_BUFFER`` bytes, with no new value: (the value or None, why not). Refused: a call that fails
+    or returns anything but 0, a reported size beyond the buffer, and a value that is empty or not
+    printable ASCII up to its first NUL. The NUL and anything after it are dropped."""
+    import ctypes
+
+    name = VERIEXEC_SYSCTL.decode("ascii")
+    buf = ctypes.create_string_buffer(VERIEXEC_BUFFER)
+    size = ctypes.c_size_t(VERIEXEC_BUFFER)
+    try:
+        status = sysctlbyname(VERIEXEC_SYSCTL, buf, ctypes.byref(size), None, 0)
+    except (ctypes.ArgumentError, OSError, TypeError, ValueError) as exc:
+        return None, f"sysctlbyname({name}) could not be called: {_message(exc)}"
+    if status != 0:
+        code = ctypes.get_errno()
+        return None, f"sysctlbyname({name}) failed: " + (os.strerror(code) if code else f"it returned {status}")
+    if size.value > VERIEXEC_BUFFER:
+        return None, f"sysctlbyname({name}) reported {size.value} bytes, more than its {VERIEXEC_BUFFER}-byte buffer"
+    value = buf.raw[: size.value].split(b"\0", 1)[0]
+    if not value:
+        return None, f"sysctlbyname({name}) returned an empty value"
+    if any(byte < 0x20 or byte > 0x7E for byte in value):
+        return None, f"sysctlbyname({name}) returned bytes that are not printable ASCII"
+    return value.decode("ascii"), ""
+
+
+def read_veriexec_sysctl() -> Tuple[Optional[str], str]:
+    """The veriexec state, read by ``sysctlbyname`` in this process with no process started: (the value,
+    such as 'loaded active enforce', or None, why not). Nothing from the device or the operator reaches
+    the name or the buffer's size. A kernel read, so no timeout (inferred to return at once)."""
+    function, why = libc_sysctlbyname()
+    if function is None:
+        return None, why
+    return read_veriexec_with(function)
 
 
 def _safe_lines(text: Optional[str], limit: int = 200) -> List[str]:
@@ -879,9 +935,9 @@ class OpExecutor:
     def _delta(self, sequence: int) -> Optional[str]:
         if sequence + 1 > transport.MAX_ROLLBACK:
             return None
-        # The older configuration (n+1) is the base and the newer (n) is compared with it, so '+' means added
-        # by commit n ([netconf-pdf] "Compare Two Previous (Rollback) Configurations Using NETCONF", verified).
-        reply = self._read("get-rollback-information", rollback=str(sequence + 1), compare=str(sequence))
+        # Junos vSRX 24.4R2.21 returns the patch from <compare> to <rollback>: n+1 is the
+        # older comparison and n is the newer target. '+' must be what commit n added.
+        reply = self._read("get-rollback-information", rollback=str(sequence), compare=str(sequence + 1))
         return transport.output_text(reply, ("configuration-output", "output", "rollback-information"))
 
     def _veriexec(self) -> Tuple[Optional[str], str]:
@@ -889,8 +945,8 @@ class OpExecutor:
         if text is not None and state.parse_veriexec(text) is not None:
             return text, "op script read"
         self.say(
-            f"This script could not read the veriexec state itself ({why or 'the output was not recognised'}; "
-            "whether an op script may run sysctl is unknown, Q-INST-05)."
+            f"This script could not read the veriexec state itself ({why or 'the value was not recognised'}; "
+            "whether an op script may call sysctlbyname under veriexec is unknown, Q-INST-05)."
         )
         typed = self.console.ask(
             f"In another SSH or console session on this device run '{plan.SHELL_START}', then "
@@ -946,7 +1002,7 @@ class OpExecutor:
         deltas: Dict[int, str] = {}
         newest = prior.newest
         if prior.pending is plan.Pending.OTHER and newest is not None and newest.sequence == 0:
-            kinds = [m for text, m in BOOTSTRAP_TEXTS.items() if text in newest.texts]
+            kinds = [m for text, m in BOOTSTRAP_TEXTS.items() if text in newest.texts and newest.user == self.user]
             delta = self._delta(0) if kinds else None
             if delta is not None:
                 deltas[0] = delta
@@ -955,12 +1011,16 @@ class OpExecutor:
                     if found is not None:
                         prior = plan.mark_own_bootstrap(prior, found)
                         break
+        # Only this account's entries with an installer comment are read (INV-08); the direction guard
+        # (spec 7.9) fails closed when a newer entry is not one of them.
         for entry in prior.history:
-            if entry.sequence not in deltas and any(plan.is_installer_comment(t) for t in entry.texts):
+            if entry.sequence not in deltas and plan.is_own_entry(entry, self.user):
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        evidence = plan.ownership_from_history(prior.history, deltas, user=self.user)
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
+        if evidence.mismatch is not None:
+            self.say(plan.sanitize_display(plan.history_mismatch_line(evidence.mismatch), limit=600))
         self._note_confirmed_by_others(prior)
         return Preflight(facts, prior, evidence, self._method(prior))
 
@@ -2450,11 +2510,12 @@ class OpExecutor:
         facts = state.facts_from_replies(software, cluster, inventory, raw)
         deltas: Dict[int, str] = {}
         for entry in prior.history:
-            if any(plan.is_installer_comment(t) for t in entry.texts):
+            if plan.is_own_entry(entry, self.user):
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        evidence = plan.ownership_from_history(prior.history, deltas, user=self.user)
+        # The direction guard applies here too. Nothing is printed: this read only renders uninstall-cli.txt.
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
         return Preflight(facts, prior, evidence, self._method(prior))
 
     def _summary(self, built: InstallPlan) -> None:

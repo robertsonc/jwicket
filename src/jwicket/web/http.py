@@ -1,8 +1,9 @@
 """Request and response types, security headers, cookies and same-origin checks.
 
 Defaults are strict and not configurable: a strict Content-Security-Policy with no inline script or
-style (the spike needed 'unsafe-inline'; the product does not), no framing, no referrer, no caching
-of API responses, and same-origin enforcement on every state-changing request.
+style (the spike needed 'unsafe-inline'; the product does not), Trusted Types required with no policy
+allowed (the UI never hands a string to an HTML or script sink, so it needs none), no framing, no
+referrer, no caching of API responses, and same-origin enforcement on every state-changing request.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from urllib.parse import parse_qs
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; "
     "font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; "
-    "require-trusted-types-for 'script'"
+    "require-trusted-types-for 'script'; trusted-types 'none'"
 )
 
 BASE_HEADERS: Tuple[Tuple[str, str], ...] = (
@@ -68,7 +69,14 @@ class Request:
         ctype = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
         if ctype != "application/json":
             raise ValueError("Content-Type must be application/json")
-        data = json.loads(self.body.decode("utf-8"))
+        try:
+            data = json.loads(self.body.decode("utf-8"))
+        except RecursionError as exc:
+            # Nesting deeper than the parser's recursion limit: on Python 3.7 to 3.11, 8,000 '['
+            # within the default 8 KiB body cap are enough (3.12 and later parse deeper, but still
+            # have a limit). Malformed input like any other: a 400, not a 500 with a traceback
+            # logged at ERROR before anyone has signed in.
+            raise ValueError("JSON body is nested too deeply") from exc
         if not isinstance(data, dict):
             raise ValueError("JSON body must be an object")  # noqa: TRY004 - callers map ValueError to 400
         return data

@@ -99,9 +99,11 @@ class ReadSnapshotTests(unittest.TestCase):
                     "get-chassis-cluster-status": RpcUnsupported("not enabled"),
                 })
                 self.assertEqual(payload["ha"], {
-                    "status": "ok", "mode": "mnha",
-                    "message": ("Multinode High Availability is configured. This page shows only this firewall, "
-                                "an independent node in the MNHA setup. Peer health was not checked."),
+                    "status": "ok", "mode": "mnha", "basis": "configuration", "peer_health": "not-checked",
+                    "message": ("Multinode High Availability is configured. J-Wicket shows only this independent node. "
+                                "In a two-node deployment, this is one of two independent devices. "
+                                "Peer health and failover were not checked."),
+                    "checks": {"cluster": "unsupported", "mnha": "configured"},
                 })
                 self.assertEqual([c[0] for c in dev.calls],
                                  ["get-software-information", "get-configuration", "get-chassis-cluster-status"])
@@ -156,7 +158,7 @@ class ReadSnapshotTests(unittest.TestCase):
         with self.assertLogs("jwicket.junos", level="WARNING"):
             status, payload = api.read_snapshot(self.app, self.session(dev), "root")
         self.assertEqual(status, 200)
-        self.assertEqual(payload["config"], {"status": "ok", "filter": "minimal"})
+        self.assertEqual(payload["config"], {"status": "ok", "filter": "minimal", "fallback": "unsupported"})
         self.assertEqual([c[1] for c in dev.calls if c[0] == "get-configuration"],
                          [INVENTORY_FILTER, INVENTORY_FILTER_MINIMAL, MNHA_FILTER])
         self.assertTrue(any("rejected" in w for w in payload["warnings"]))
@@ -170,7 +172,8 @@ class ReadSnapshotTests(unittest.TestCase):
         self.assertNotIn("managed", payload["management"])
         self.assertEqual(payload["ha"]["mode"], "unknown")
         self.assertEqual(payload["ha"]["message"],
-                         "No active Multinode HA peer was visible. The configuration may be absent or restricted.")
+                         "Chassis cluster is not enabled. No active Multinode HA peer is visible in the configuration "
+                         "J-Wicket read: it may not be configured, or your login class may not view it.")
         self.assertEqual(payload["clock"]["status"], "unsupported")
         self.assertEqual(payload["clock"]["message"],
                          "The time zone was not read: the device rejected the configuration filter that includes it.")
@@ -182,8 +185,7 @@ class ReadSnapshotTests(unittest.TestCase):
                                                   "get-chassis-cluster-status": cluster, "mnha": MNHA_CFG})
                 _, payload = api.read_snapshot(self.app, self.session(dev), "root")
                 self.assertEqual(payload["ha"]["mode"], "mnha")
-                self.assertIn("an independent node in the MNHA setup", payload["ha"]["message"])
-                self.assertIn("Peer health was not checked", payload["ha"]["message"])
+                self.assertIn("Peer health and failover were not checked", payload["ha"]["message"])
                 self.assertNotIn("192.0.2.2", json.dumps(payload))
                 self.assertEqual(dev.calls[-1], ("get-configuration", MNHA_FILTER))
                 self.assertEqual(sum(call == dev.calls[-1] for call in dev.calls), 1)
@@ -201,7 +203,11 @@ class ReadSnapshotTests(unittest.TestCase):
                   '</high-availability></chassis></configuration>')
         _, payload, _ = self.snapshot({"get-software-information": SW, "get-configuration": off,
                                        "get-chassis-cluster-status": CLUSTER_OFF})
-        self.assertEqual(payload["ha"], {"status": "ok", "mode": "standalone"})
+        self.assertEqual(payload["ha"], {
+            "status": "ok", "mode": "standalone",
+            "message": "Chassis cluster is not enabled. Multinode HA is deactivated in the configuration.",
+            "checks": {"cluster": "not-enabled", "mnha": "deactivated"},
+        })
 
     def test_minimal_mnha_denied_timeout_or_malformed_does_not_look_standalone(self) -> None:
         for reply, expected in ((RpcDenied("hidden"), "denied"), (RpcTimeout("late"), "failed"),
@@ -472,7 +478,8 @@ class RequestTests(unittest.TestCase):
 
     def test_csp_is_strict(self) -> None:
         for directive in ("default-src 'none'", "script-src 'self'", "style-src 'self'", "object-src 'none'",
-                          "frame-ancestors 'none'", "base-uri 'none'", "require-trusted-types-for 'script'"):
+                          "frame-ancestors 'none'", "base-uri 'none'", "require-trusted-types-for 'script'",
+                          "trusted-types 'none'"):
             self.assertIn(directive, H.CSP)
         self.assertNotIn("unsafe", H.CSP)
         names = [n for n, _v in H.BASE_HEADERS]

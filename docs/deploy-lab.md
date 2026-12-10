@@ -17,20 +17,23 @@
 > **Installers.** [docs/install.md](install.md) describes the lab-gated installers of
 > [Spec 006](specs/006-installation.md), which automate these steps on a lab device: a dry run by
 > default, the plan's diff and the posture warning, the lab device's host name typed by the
-> operator, and a `commit confirmed` per stage that they confirm only after a health check. None
-> has run on a device, so every device step of theirs is unverified until Q-INST-06, except where
-> the SRX4100 run below verified the same statement by hand. This procedure stays the reference:
-> its verified steps are the only ones that have run on a device, and it is the fallback when an
-> installer step is refused. Revised from that run: they never create `/var/db/jwicket` (step 3's
-> root step stays yours, and they refuse until it is done), and by default (`--access tls`) they set
-> up the [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) instead of step 7's
-> tunnel.
+> operator, and a `commit confirmed` per stage that they confirm only after a health check. Only
+> the workstation installer (M1) and its container (M3) have run on a device: both on one lab
+> SRX4100, owner-verified, not certified
+> ([M1](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md),
+> [M3](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md)), and M1 on a standalone lab vSRX, as the
+> owner's [alpha decision](evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports. Every
+> device step of theirs stays uncertified until Q-INST-06. This procedure stays the reference, and
+> it is the fallback when an installer step is refused. Revised from the SRX4100 run below: they
+> never create `/var/db/jwicket` (step 3's root step stays yours, and they refuse until it is done),
+> and with `--access tls`, the only mode since governance D27, they set up the
+> [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) instead of step 7's tunnel.
 
 > **No SSH tunnel (owner decision, 2026-12-08, [governance D27](governance.md#25-decisions-pending)).**
 > Step 7's tunnel is not an access path: SSH forwarding can be locked down, and the lab SRX4100
 > refused it. Use the [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused) in
-> its place, with its settings instead of step 3's loopback ones. The tunnel text below stays only
-> until the installers' `--access tunnel` is removed, when this procedure is rewritten for TLS.
+> its place, with its settings instead of step 3's loopback ones. The installers no longer take
+> `--access tunnel`; the tunnel text below stays only until this procedure is rewritten for TLS.
 
 **Where this has run.** Written for a disposable vSRX. Run once end to end, on 24 November 2026, on
 the project owner's lab SRX4100 (hardware, Junos 25.2R1-S1.4), at the owner's direction
@@ -65,7 +68,7 @@ What it never does: bind anything but `127.0.0.1` (except the
 [TLS-on-fxp0 variant](#variant-tls-on-fxp0-when-the-tunnel-is-refused), which binds the fxp0
 address with TLS, on the lab owner's approval), load `junos/zone-access.set`, touch J-Web
 (`system services web-management`), or open TCP 8443 in a cloud security group. The UI is reached
-through an SSH tunnel (step 7), or, in that variant, over TLS on fxp0.
+only over TLS on fxp0, in that variant; step 7's SSH tunnel is not used (D27).
 
 ## How to read the verification marks
 
@@ -308,10 +311,12 @@ lab_token_file =
 # DEBUG, INFO, WARNING or ERROR. Default INFO.
 level = INFO
 # Diagnostic log file, absolute path. Default: unset (stderr only). Lab: a file, because where a
-# daemonized app's stderr goes is not known.
+# daemonized app's stderr goes is not known. Needs audit_file: any client can make the daemon
+# write to this file, and so rotate it.
 file = /var/db/jwicket/jwicket.log
 # Audit trail, one JSON object per line: who did what, from where, when. Default: unset (written
-# to the diagnostic log, which by default is stderr only). Lab: its own file, which is
+# to the diagnostic log, which by default is stderr only). Required when file is set: a different
+# file, and not one of file's rotated copies (jwicket.log.1 and so on). Lab: its own file, which is
 # qualification evidence. A failed sign-in is recorded with a keyed hash of the user name
 # (user_hash), never the name; refusals of clients without a session are counted per minute.
 audit_file = /var/db/jwicket/audit.jsonl
@@ -559,10 +564,11 @@ and are Q-NET-01's.
    certificate after checking its fingerprint, and sign in as in step 7. TLS 1.2 and 1.3 were
    offered (verified on SRX4100); plain HTTP to the port gets no answer.
 
-The installers' default, `--access tls`, sets up this variant: these settings, with
-`routing_instance` from step 0's `system management-instance`, and the certificate (M1 to M3 make it
-in memory on the workstation and send it by SCP; M4 and M6 use step 1 above). Unverified on a device
-(Q-INST-06); see the [install guide](install.md#the-access-mode).
+The installers' only mode since governance D27, `--access tls`, sets up this variant: these
+settings, with `routing_instance` from step 0's `system management-instance`, and the certificate
+(M1 to M3 make it in memory on the workstation and send it by SCP; M4 and M6 use step 1 above).
+M1 and M3 have set it up on the lab SRX4100, owner-verified, not certified; it stays uncertified
+until Q-INST-06. See the [install guide](install.md#the-access-mode).
 
 ## Debugging a start failure (verified procedure)
 

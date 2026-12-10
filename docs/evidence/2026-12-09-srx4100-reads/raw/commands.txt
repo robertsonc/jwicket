@@ -1,0 +1,29 @@
+show version | no-more
+show chassis hardware | no-more
+show system uptime | no-more
+show chassis cluster status | no-more
+show configuration system scripts | display set | no-more
+show configuration system extensions | display set | no-more
+show configuration system services | display set | no-more
+show configuration system management-instance | display set | no-more
+show configuration system login | display set | match class | no-more
+show extension-service status jwicket.py | no-more
+show extension-service status all | no-more
+file list /var/db/jwicket detail
+file list /var/db/scripts/jet detail
+file list /var/db/scripts/op detail
+file list /etc/ssh/
+file show /etc/ssh/ssh_host_ed25519_key.pub
+file show /etc/ssh/ssh_host_ecdsa_key.pub
+file show /etc/ssh/ssh_host_rsa_key.pub
+show chassis high-availability information | no-more
+show chassis high-availability information | display xml rpc
+show chassis high-availability information | display xml
+show cli authorization | no-more
+show cli authorization | display xml rpc
+show cli authorization | display xml
+show security pki local-certificate detail | no-more
+show security pki ca-certificate brief | no-more
+show configuration security pki | display set | no-more
+show configuration system services web-management | display set | no-more
+show system rollback 0 compare 3 | no-more
