@@ -419,9 +419,15 @@ change ([op-checksum-local], **verified**), and no `allow-url-for-python` is nee
   plan recognises only a bootstrap that adds statements, so the re-pin is R-PENDING: uninstall, then
   install. **Uninstall:** the same `op` (type `uninstall`), or `uninstall-cli.txt`; shared statements
   stay (no workstation receipt, 7.9).
-- **Veriexec:** `/sbin/sysctl security.mac.veriexec.state` by argument list, 5 s timeout (that an op
-  script may, and the path, **inferred**; Q-INST-05); otherwise typed by the operator, recorded as
-  "veriexec read by hand".
+- **Veriexec:** `sysctlbyname("security.mac.veriexec.state")` through `ctypes`, in the op script's own
+  process: a fixed name into a fixed 256-byte buffer, refused when the call fails, the reported size
+  exceeds the buffer or the value is not printable ASCII up to its first NUL. No process is started.
+  That an op script may import `ctypes` and make the call under veriexec is **unknown** (Q-INST-05), as
+  running `/sbin/sysctl` was. On SRX4100 25.2R1-S1.4 a process started by extension-service read
+  `kern.cp_time` through `ctypes` and `sysctlbyname` (owner-verified, Q-LOAD-04 phase 0,
+  [record](../evidence/2026-12-06-srx4100-re-load-phase0/README.md)). That probe loaded the C library
+  with `find_library("c")`; the `CDLL(None)` form used here has not run on a device and is **inferred**
+  to work. Otherwise typed by the operator, recorded as "veriexec read by hand".
 - **Labels:** op scripts run "with the access privileges of the user who invokes the command"
   ([op-cmd], **verified**). **Unknown:** whether `file copy https://` checks the certificate on
   Junos OS and follows GitHub's redirect (Q-INST-05; the SHA-256 check is the control either way).
@@ -1603,7 +1609,7 @@ DNS-rebinding gap of [SECURITY.md](../../SECURITY.md) known gap 8, and logs woul
 error, known gap 9, so a deleted or tampered file would start a weaker daemon silently; the
 installers always write the file; open question 27); **the daemon creating its directory at start**
 (it would still lack a settings file, and its account cannot, **verified on SRX4100**); **moving
-the settings path** out of `/var/db` (a code change; the owner kept the path, open question 28); **the probe reading veriexec** (process execution in the daemon; the op script does it, 6.5);
+the settings path** out of `/var/db` (a code change; the owner kept the path, open question 28); **the probe reading veriexec** (process execution in the daemon; the op script reads it, 6.5);
 **the installer in the bundle** (configuration-writing code in the read-only daemon, P10).
 
 ## 11. Release workflow
@@ -1906,7 +1912,7 @@ Every claim is labelled where it is made; these are the ones a lab run must sett
 | Removing `netconf ssh` closes the installer's session | **Unknown** | Q-INST-05 |
 | `get-commit-information` values (`commit-confirmed` text; `comment` or `log`) | **Unknown** | Q-INST-01 |
 | A standalone SRX's cluster reply is an `<error>` meaning "not a cluster"; the vSRX `product-model` is `vsrx` | **Inferred** (PyEZ source; fixtures) | Q-INST-01 |
-| Veriexec readable only through the shell / an op script may run `sysctl` | **Inferred** / **unknown** | Q-INST-05 |
+| Veriexec readable from a workstation only through the shell / an op script may call `sysctlbyname` through `ctypes` | **Inferred** / **unknown** | Q-INST-05 |
 
 ## 15. Output requirements
 
@@ -2010,7 +2016,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | AC-006-29 | Every `INSTALL_RPCS` argument is an input leaf of the YANG fixture; with `JWICKET_REQUIRE_PYEZ=1` and hash-pinned `junos-eznc==2.8.3`, fakes of `Device`, `Config`, `FS`, `paramiko.SSHClient` and `scp.SCPClient` come from `create_autospec`, so a wrong keyword fails; otherwise these tests skip | `test_install_autospec.py`; CI `install-autospec` |
 | AC-006-30 | Exit codes of 9.7; `--json` prints one document; `DEVICE_STATUS` opens every human-readable run | `test_install_cli.py`: `SurfaceTests`; `test_install_cli_exits.py`: `MainExitTests`, `FetchTests` |
 | AC-006-31 | Every playbook passes `--syntax-check`; each asserts `jwicket_gate_typed` and `jwicket_device_hostname` undefined before its `pause`; the `--apply` input comes from the `pause`; the plan only by `from_json` of a registered result, never `-e @`, `include_vars` or `vars_files`; no `juniper.device` or `ansible.netcommon` module; `serial: 1`; no `ansible_password`, `ansible_ssh_pass`, `ANSIBLE_NET_PASSWORD` or `:latest`; without PyYAML the CI test fails, not skips (`JWICKET_REQUIRE_YAML=1`) | `test_ansible_contract.py`; CI `ansible` |
-| AC-006-32 | `build_op.py` is reproducible and embeds the bundle's SHA-256; the op script checks Python and the PyEZ import first; with fake `jcs` and device it dry-runs by default, recognises only its own bootstrap, refuses R-STATEDIR before its prompt, gates, runs the stages, reverts in `finally`, removes bootstrap statements only by history, reads a home-directory file with `O_NOFOLLOW` and `fstat` checks, never uses `/var/tmp`, writes `uninstall-cli.txt` 0600, falls back to the typed veriexec attestation | `test_install_op.py` |
+| AC-006-32 | `build_op.py` is reproducible and embeds the bundle's SHA-256; the op script checks Python and the PyEZ import first; with fake `jcs` and device it dry-runs by default, recognises only its own bootstrap, refuses R-STATEDIR before its prompt, gates, runs the stages, reverts in `finally`, removes bootstrap statements only by history, reads a home-directory file with `O_NOFOLLOW` and `fstat` checks, never uses `/var/tmp`, writes `uninstall-cli.txt` 0600, reads veriexec with `sysctlbyname` and starts no process, falls back to the typed veriexec attestation | `test_install_op.py`, `test_install_op_veriexec.py` |
 | AC-006-33 | **Withdrawn** (cut C3): ZTP is documented only | — |
 | AC-006-34 | The Dockerfile pins its base by digest, uses `--require-hashes` and a non-root user; `.dockerignore` allowlists the Dockerfile, the entry point and `build/`; the entry point refuses `--apply` without a `/state` mount (fake `mountinfo`) | `test_container_contract.py`; CI image build |
 | AC-006-35 | One `juniper_vsrx` node, the image tag a variable, no J-Wicket statement pre-loaded | `test_lab_contract.py` |
@@ -2053,7 +2059,7 @@ that disagrees with the history; a half-finished install; commit comments with `
 | Q-INST-02 JET checksum enforcement on SRX | `checksum sha-256` at start and respawn; the `jet_checksum` default and R-UPGRADE-NOCHECKSUM |
 | Q-INST-03 Confirmed-commit lifecycle of a JET app | Rollback, stanza deletion and `extension-service stop` against a running daemon; an absent file; a CLI or NETCONF session that ends with a confirmed commit pending; a commit by another user or session confirming a pending one; the deadline rollback while the issuing session holds the exclusive lock (9.4, 9.5, 13.4) |
 | Q-INST-04 Group layout | Whether `--layout group` behaves as direct statements; `apply-groups` appending and deleting |
-| Q-INST-05 Transports and outputs | `extension-service-start`'s `output`; NETCONF on port 22; `op url`, `file copy https://` and refresh-from against GitHub URLs; `jcs.get_input` and `sysctl` in op scripts; removing `netconf ssh` under a session; the CLI host-key fingerprint; M17's prompts; M23 |
+| Q-INST-05 Transports and outputs | `extension-service-start`'s `output`; NETCONF on port 22; `op url`, `file copy https://` and refresh-from against GitHub URLs; `jcs.get_input` and `ctypes` `sysctlbyname` in op scripts; removing `netconf ssh` under a session; the CLI host-key fingerprint; M17's prompts; M23 |
 | Q-INST-06 End-to-end per method | AC-006-42 for M1, M2, M3, M4, M4U, the M5 options and M6 (the paste units with `--host` and offline), with R-STATEDIR and root's step, the `tls` access mode (`tunnel` withdrawn, D27) and attested lab hardware; then `DEVICE_STATUS` changes |
 
 Once Q-INST-06 passes and the lab owner approves, G1's own tests could run through these
