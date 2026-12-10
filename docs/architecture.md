@@ -120,10 +120,10 @@ the device: a separate file with its own SHA-256 that the operator runs from the
 | Component | Code | Job | State |
 | --- | --- | --- | --- |
 | Shared plan | [`plan.py`](../tools/jwicket_install/plan.py), [`state.py`](../tools/jwicket_install/state.py), [`render.py`](../tools/jwicket_install/render.py) | Every statement, file, mode, check and warning of an install, upgrade or uninstall, computed from the device's facts and prior state; standard library, no I/O | Built and tested on synthetic fixtures |
-| Workstation installer (M1; the executor of M2 and M3) | [`tools/jwicket_install/`](../tools/jwicket_install/) (`cli.py`, `workstation.py`, `transport.py`, `hostkeys.py`, `health.py`, `provenance.py`, `receipt.py`, `tunnel.py`) | PyEZ over NETCONF on the SSH port, its own SSH client for copies and the veriexec read; host keys checked on every connection; provenance before any write. By default (`--access tls`) it makes the daemon's self-signed certificate in memory and checks the new build with an HTTPS read pinned to it; no check opens an SSH forwarding channel | Built against fakes; never run on a device (Q-INST-06) |
+| Workstation installer (M1; the executor of M2 and M3) | [`tools/jwicket_install/`](../tools/jwicket_install/) (`cli.py`, `workstation.py`, `transport.py`, `hostkeys.py`, `health.py`, `provenance.py`, `receipt.py`, `reach.py`) | PyEZ over NETCONF on the SSH port, its own SSH client for copies and the veriexec read; host keys checked on every connection; provenance before any write. With `--access tls`, the only access mode since governance D27 (2026-12-08), it makes the daemon's self-signed certificate in memory and checks the new build with an HTTPS read pinned to it; no check opens an SSH forwarding channel | Built against fakes. Run on one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified ([M1 runs](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md), [dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)), and on a standalone lab vSRX, as the owner's [alpha decision](evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports; device steps uncertified until Q-INST-06 |
 | On-box op script (M4, M4U) | [`op_template.py`](../tools/jwicket_install/op_template.py), [`build_op.py`](../tools/jwicket_install/build_op.py) | One generated op script that embeds the shared plan and the bundle's hash and runs the same stages through on-box PyEZ, on the box's Python 3.7 | Built against fakes; never run on a device |
-| Deployment wrappers | [`deploy/`](../deploy/) | Ansible playbooks and a container image that run the workstation installer; a containerlab topology for a disposable vSRX | Checked in CI; never run against a device |
-| Release tooling | [`release.yml`](../.github/workflows/release.yml), [`release_check.py`](../tools/release_check.py), [`release_record.py`](../tools/release_record.py), [`build_wheel.py`](../tools/build_wheel.py) | Lab pre-releases from a tag: reproducible assets, `SHA256SUMS`, attestations, and a release record on `main` | Never run; no tag exists |
+| Deployment wrappers | [`deploy/`](../deploy/) | Ansible playbooks and a container image that run the workstation installer; a containerlab topology for a disposable vSRX | Checked in CI. The container image (M3) installed and upgraded J-Wicket on one lab SRX4100, owner-verified, not certified ([M3 install](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md), [M3 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)); no run of the playbooks or the topology is recorded |
+| Release tooling | [`release.yml`](../.github/workflows/release.yml), [`release_check.py`](../tools/release_check.py), [`release_record.py`](../tools/release_record.py), [`build_wheel.py`](../tools/build_wheel.py) | Lab pre-releases from a tag: reproducible assets, `SHA256SUMS`, attestations, and a release record on `main` | Built; `v0.1.0.dev2` to `v0.1.0.dev6` are published lab pre-releases (`v0.1.0.dev1` stayed a draft), with [release records](releases/README.md) for dev3 to dev6 |
 
 ## 2. Trust boundaries
 
@@ -915,9 +915,15 @@ Juniper documents a packaged form with extra module files (`srcs`), which J-Wick
 - **Build line** (Spec 006 change D3). The header carries `features: result-files,build-line`; the
   daemon's start line ends ` version=<v> payload=<first 16 hex of payload_sha256>` (`payload=none`
   from `src/`), the audit `start` record carries `payload_sha256`, and `GET /api/session` returns
-  `build` (`null` from `src/`). The installers' health checks use these to prove the new build is
-  the one listening. Neither change relaxes a rule of `settings.py`. Neither D2 nor D3 was in the
-  build that ran on the lab SRX4100, so neither has run on a device.
+  `build` (`null` from `src/`); the sign-in reply repeats the same `version` and `build`, so the
+  browser's About panel shows the pair of the process that accepted the sign-in, even when the page
+  was loaded from an earlier process. The installers' health checks use these to prove the new build is
+  the one listening. Neither change relaxes a rule of `settings.py`. Both ran on the lab SRX4100
+  from dev5 on, owner-verified, not certified: the diagnostics wrote the two result files there
+  ([dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)), and the start line and
+  `GET /api/session` named the build (`335c6ab81117a315` for dev5, `de3e45d37e359dd3` for dev6,
+  [dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). The sign-in reply's
+  `build` came after dev6 (its `version` was already there) and has not run on a device.
 
 **Supervision** (**verified** by the spike for the spike daemon, and by [jet-file]):
 `daemonize` starts the app at commit; `respawn-on-normal-exit` restarts it after a clean exit as

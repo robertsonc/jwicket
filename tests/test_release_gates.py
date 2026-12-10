@@ -29,7 +29,7 @@ GATES = ("lint", "js", "install-test", "install-autospec")
 # also runs 3.11), build (the bundle built twice and compared) and rebuild (reproduce's comparison).
 MATCHED = {"test": "test", "bundle": "build", "reproduce": "rebuild"}
 # ci.yml's jobs that release.yml does not run; Spec 006 section 11.3 gives the reason for each.
-CI_ONLY = ("ansible", "actionlint", "container")
+CI_ONLY = ("ansible", "actionlint", "container", "coverage")
 
 MAKEFILE = REPO / "Makefile"
 SPEC = REPO / "docs" / "specs" / "006-installation.md"

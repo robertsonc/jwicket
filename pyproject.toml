@@ -2,10 +2,17 @@
 # on-box runtime is unsigned Python under Junos. This file configures development tooling only;
 # J-Wicket has no install-time or runtime dependencies beyond the Python standard library and the
 # PyEZ that Junos ships on the device.
+#
+# license and license-files use the PEP 639 form (an SPDX expression and a list of paths). No build
+# backend reads this table: there is no [build-system], and the release's three assets are built by
+# tools/bundle.py, tools/jwicket_install/build_op.py and tools/build_wheel.py, standard library only,
+# which write the same license into each asset themselves (tests/test_license.py holds them together).
 [project]
 name = "jwicket"
 version = "0.1.0.dev6"
 description = "On-box, read-first web UI for Juniper SRX firewalls (foundation stage, not for production)"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.7"
 dependencies = []
 
@@ -35,11 +42,41 @@ python_version = "3.8"
 mypy_path = "src"
 strict = true
 warn_unreachable = true
-# deploy/container/entrypoint.py is the M3 image's entry point (Spec 006 section 6.4).
-files = ["src/jwicket", "tools", "deploy/container/entrypoint.py"]
+# deploy/container/entrypoint.py is the M3 image's entry point (Spec 006 section 6.4). The test fakes
+# (tests/fakes_*.py) and the shared test support (install_support.py, helpers.py) are checked as strictly
+# as the rest: Harness (tests/fakes_junos.py) passes FakeClock, and FakeConnector with its FakeNetconf and
+# FakeSsh, where transport.Clock, Connector, Netconf and Ssh are expected, and the op script's Harness
+# (tests/fakes_onbox.py) types its FakeClock as a transport.Clock before passing it on, so mypy checks each
+# fake against the interface it stands in for. The test modules themselves are not type-checked.
+files = [
+  "src/jwicket", "tools", "deploy/container/entrypoint.py",
+  "tests/fakes_junos.py", "tests/fakes_onbox.py", "tests/install_support.py", "tests/helpers.py",
+]
 
 [[tool.mypy.overrides]]
 # Libraries without type information, imported lazily: PyEZ and lxml (on the device and in the
 # installer), the Junos on-box jcs module, and the installer's own SSH and SCP clients (tools/jwicket_install).
 module = ["jnpr.*", "lxml.*", "jcs", "paramiko.*", "scp.*", "ncclient.*"]
 ignore_missing_imports = true
+
+[tool.coverage.run]
+# Unit-test coverage, measured by `make coverage`: the daemon and the tools, with branches. These settings
+# need coverage 7.2 or later (exclude_also below) and, below Python 3.11, coverage[toml].
+branch = true
+source = ["src/jwicket", "tools"]
+
+[tool.coverage.report]
+# The floor is the total measured on 2026-12-09 (86.1%), rounded down: CPython 3.9.6 on macOS with
+# requirements-install.txt's packages, so the PyEZ adapter's tests ran, and coverage 7.2.7. CI does not
+# measure Python coverage yet (CONTRIBUTING.md, "Set up and run"); when it does, set the floor from its
+# first run on CI's interpreter. Raise it on purpose; never lower it to let a change through.
+fail_under = 86
+precision = 1
+# Device-only code, excluded here by pattern rather than by pragmas in the source. Each entry says why
+# no test machine can run it.
+exclude_also = [
+  # pressure.ctypes_cp_time reads FreeBSD's kern.cp_time through the process's own C library. Off the
+  # device it reads nothing: Linux's C library has no sysctlbyname, and macOS has no kern.cp_time (its
+  # reader returns None). The tests hand choose_source and the sampler their own readers instead.
+  "def ctypes_cp_time\\(",
+]

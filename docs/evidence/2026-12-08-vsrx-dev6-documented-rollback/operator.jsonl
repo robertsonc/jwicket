@@ -1,0 +1,2 @@
+{"phase":"before-restart","utc":"2026-12-08T03:50:25.884Z","login":200,"identity":"lab restricted operator","version":"0.1.0.dev6","allowed_route_engine":"ok","denied_configuration":"denied","denial_visible":true,"logout":200,"post_logout_inventory":401,"secure_cookie":true}
+{"phase":"after-restart","utc":"2026-12-08T03:50:35.947Z","login":200,"identity":"lab restricted operator","version":"0.1.0.dev6","allowed_route_engine":"ok","denied_configuration":"denied","denial_visible":true,"logout":200,"post_logout_inventory":401,"secure_cookie":true}

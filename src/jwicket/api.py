@@ -4,7 +4,8 @@ Endpoints (all JSON unless noted):
 
 * ``GET  /api/session``    who is signed in, which credential the sign-in form needs, the CSRF token,
   the version and the build (the bundle's payload digest)
-* ``POST /api/login``      same-origin only, throttled; opens the operator's own Junos session
+* ``POST /api/login``      same-origin only, throttled; opens the operator's own Junos session; the
+  reply repeats the version and the build (``release_facts``)
 * ``POST /api/logout``     same-origin and CSRF token; closes the device session
 * ``GET  /api/inventory``  ``?scope=root|lsys:<name>|tenant:<name>``; the Spec 001 snapshot
 * ``GET  /api/export``     ``?scope=...&format=json|csv``; the same snapshot as a download
@@ -441,15 +442,23 @@ def session_facts(app: App, sess: WebSession) -> Json:
     }
 
 
+def release_facts() -> Json:
+    """The version and build of this process, as ``GET /api/session`` and the sign-in reply both give
+    them. ``build`` is the first 16 hex characters of the bundle's payload digest (it lets an installer
+    tell which build is listening), or None from src/. The sign-in reply carries them too, so a tab that
+    signs in again after an upgrade shows this process's version and build, never one process's
+    version with another's build."""
+    payload = bundle_payload_sha256()
+    return {"version": __version__, "build": payload[:16] if payload else None}
+
+
 def get_session(app: App, req: Request) -> Response:
     sess = _session(app, req)
-    payload = bundle_payload_sha256()
     base: Json = {
         "credential": app.backend.credential,
         "backend": app.backend.name,
         "fixture": app.fixture,
-        "version": __version__,
-        "build": payload[:16] if payload else None,  # lets an installer tell which build is listening
+        **release_facts(),
     }
     if sess is None:
         out: Json = {"authenticated": False, **base}
@@ -581,7 +590,7 @@ def login(app: App, req: Request) -> Response:
             "idle_timeout_s": app.session_idle_s,
             **session_facts(app, sess),
             "fixture": app.fixture,
-            "version": __version__,
+            **release_facts(),
         },
         [("Set-Cookie", session_cookie(req.cookie_name, token, tls=req.tls))],
     )

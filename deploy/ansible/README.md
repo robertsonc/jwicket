@@ -36,7 +36,7 @@ no Ansible collection is installed (section 6.14 says why each was not used).
 | The device's host key in `~/.ssh/known_hosts`, for the address and port the inventory names | `jwicket-install` refuses unknown host keys; M2 cannot run its interactive `--accept-new-host-key`, so log in once with `ssh <user>@<device>` and compare the fingerprint first |
 | A super-user-class device account that is not `root` | It becomes J-Wicket's account (spec 7.5) |
 | `/var/db/jwicket` on each device, made once by root | That account cannot create it (**verified** on a lab SRX4100, below); until it exists the dry run reports R-STATEDIR and the host stops |
-| With `--access tls` (the default): a path from this controller to the device's listen address and port (9443 unless `jwicket_daemon_port`) | The health check C8 is an HTTPS read from here to J-Wicket, pinned to the certificate the run made |
+| With `--access tls` (the only mode): a path from this controller to the device's listen address and port (9443 unless `jwicket_daemon_port`) | The health check C8 is an HTTPS read from here to J-Wicket, pinned to the certificate the run made |
 
 ## Set-up, once per controller
 
@@ -123,7 +123,7 @@ ever a variable: the first task refuses `jwicket_gate_typed` and `jwicket_lab_ty
 `jwicket-install` decides how J-Wicket is reached (Spec 006 section 7.5); the plays only pass the
 choice on.
 
-- **`tls` (the default).** J-Wicket listens with TLS on the listen address and port, in the
+- **`tls` (the only mode).** J-Wicket listens with TLS on the listen address and port, in the
   `mgmt_junos` routing instance when the device has `system management-instance`. The installer makes
   a self-signed certificate for that address in memory, copies the key and certificate to
   `/var/db/jwicket`, and prints and records only the certificate's SHA-256 fingerprint: compare it in
@@ -268,7 +268,7 @@ transfers (M5); `--rollback-now`; `--keep-partial`; the CLI paste units (M6); cr
 | The typed answers reach the executor's standard input one per line, the host name first | **Verified** with a fake executor (behaviour test); that the real executor reads the second line only for lab hardware is **unverified** against it |
 | The executor's flags and its `--json` documents behave as these plays expect | Flags: checked against the real argument parser (contract test). Documents: the install plan against `render.plan_to_json`, the uninstall document against the real CLI on the fake device. Otherwise **unverified**: the behaviour tests use a fake that records arguments |
 | `/var/db/jwicket` cannot be made by the account; root's step works; the `tls` listener settings; `commit confirmed` rolls back by itself | **Verified** on a lab SRX4100 by hand ([lab evidence][srx4100]), not through these plays |
-| Every device step | **Unverified**: they are M1's, and none has run on a device (Q-INST-06) |
+| Every device step | **Uncertified** until Q-INST-06: they are M1's. M1 has run on a lab SRX4100, owner-verified, not certified ([M1 runs][q-inst-06]), though some of its steps no run has reached ([Spec 006, section 14](../../docs/specs/006-installation.md#14-what-is-verified-inferred-and-unknown-in-one-place)); no run of these plays is recorded |
 
 ## Checks
 
@@ -298,3 +298,4 @@ together. The file was resolved for that one environment: `cryptography` 49 and 
 Intel macOS wheel (`requirements-install.txt`'s header), so an Intel Mac controller is not covered.
 
 [srx4100]: ../../docs/evidence/2026-11-24-srx4100-lab/README.md
+[q-inst-06]: ../../docs/evidence/2026-12-07-srx4100-installer-q-inst-06/README.md
