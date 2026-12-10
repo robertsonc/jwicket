@@ -118,8 +118,27 @@ def configuration_root(reply: Element) -> Element:
     raise MalformedReply(f"the {local(reply.tag) or 'reply'} reply holds no <configuration> element")
 
 
+def root_confirmed(config: Element) -> bool:
+    """Whether the reply shows that its top is the root system, not a logical or tenant system.
+
+    True when it holds a global part J-Wicket asked for (any ``system`` or ``chassis`` statement) or
+    any ``logical-systems`` or ``tenants`` entry. Basis: inferred, pending a restricted-class device
+    trial (DW-3). Junos confines a user whose login class is bound to a logical or tenant system to
+    that system's configuration (verified, docs/architecture.md section 4); that such a reply then has
+    neither global settings nor other systems in it is J-Wicket's reading, and no such reply is
+    recorded. False proves nothing either way: a root read with no time zone, no outbound-ssh client,
+    no MNHA peer and no logical or tenant system has none of these parts either.
+    """
+    if any(statement_tags(kid(config, tag)) for tag in ("system", "chassis")):
+        return True
+    return any(text(node, "name") for tag in ("logical-systems", "tenants") for node in kids(config, tag))
+
+
 def list_scopes(config: Element) -> List[Tuple[str, str, Element, bool]]:
-    """(scope id, label, scope element, inactive) for root, each logical system and each tenant."""
+    """(scope id, label, scope element, inactive) for root, each logical system and each tenant.
+
+    The top of the reply is always labelled "Root system"; ``root_confirmed`` says whether the reply
+    shows that it is."""
     scopes: List[Tuple[str, str, Element, bool]] = [("root", "Root system", config, False)]
     for kind, tag, label in (("lsys", "logical-systems", "Logical system"), ("tenant", "tenants", "Tenant system")):
         for node in kids(config, tag):

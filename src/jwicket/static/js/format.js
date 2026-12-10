@@ -1,6 +1,7 @@
 // format.js: numbers, sizes, rates, durations and times for display; control and format characters in
-// device text (controlParts, plain, cliUnsafe); the device's configured time zone (deviceZone,
-// naiveToUtc). Pure; safe in node tests.
+// device text (controlParts, plain, cliUnsafe); CSV cells and file names for the browser's exports
+// (csvCell, safeName); the device's configured time zone (deviceZone, naiveToUtc). Pure; safe in node
+// tests.
 //
 // Sizes are decimal (1 kB = 1000 B), as network counters are. Times are shown in UTC, the way the
 // API reports them, and labelled as such where they appear.
@@ -212,6 +213,39 @@ export function countControls(s) {
 /** True when `s` must never be put into a pasted CLI command (line breaks, C0/C1 controls, U+2028/9). */
 export function cliUnsafe(s) {
   return CLI_UNSAFE.test(String(s ?? ''));
+}
+
+// ---- the browser's exports (Logs, Sessions): CSV cells and file names --------------------------------
+
+// A CSV cell that starts with one of these may be read as a formula by a spreadsheet: "=", "+", "-",
+// "@", tab and carriage return. Such a cell is written with "'" in front, so it opens as text. This is
+// the set the server's CSV export neutralises (api._csv_cell); tests/test_csv_parity.py checks that the
+// two are the same. Never narrow either.
+export const CSV_FORMULA_LEAD = Object.freeze(['=', '+', '-', '@', '\t', '\r']);
+
+/**
+ * One CSV cell. Null and undefined give "", an array its items joined by spaces (as the server does);
+ * a cell starting with a CSV_FORMULA_LEAD character gets "'" in front; a cell holding a double quote,
+ * comma, carriage return or line feed is quoted, each double quote doubled.
+ */
+export function csvCell(value) {
+  let text = value === null || value === undefined ? '' : Array.isArray(value) ? value.join(' ') : String(value);
+  if (CSV_FORMULA_LEAD.includes(text.charAt(0))) text = `'${text}`;
+  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+/**
+ * A device or source name as part of a download's file name: each run of characters other than ASCII
+ * letters, digits, ".", "_" and "-" becomes "-", and the result is cut to `max` characters; `fallback`
+ * when nothing is left. The defaults are Logs' (lower case, "-" trimmed from both ends, 48, "x");
+ * Sessions keeps case and dashes (60, "device").
+ */
+export function safeName(s, { lower = true, trim = true, max = 48, fallback = 'x' } = {}) {
+  let text = String(s || '');
+  if (lower) text = text.toLowerCase();
+  text = text.replace(/[^A-Za-z0-9._-]+/g, '-');
+  if (trim) text = text.replace(/^-+|-+$/g, '');
+  return text.slice(0, max) || fallback;
 }
 
 // ---- the device's configured time zone (snapshot `clock`) -----------------------------------------

@@ -266,16 +266,16 @@ class BootstrapTests(Base):
         self.assertNotIn(("gate",), self.device.calls)
         self.assertIn(plan.directory_fallback(f.USER), console.text())
 
-    def test_the_delta_is_read_with_the_older_entry_as_the_base(self) -> None:
-        """JF-01: <rollback> is the base ([netconf-pdf]); base 1 compared with 0 is what entry 0 added."""
+    def test_the_delta_is_read_in_the_observed_netconf_direction(self) -> None:
+        """vSRX 24.4R2.21 regression: rollback 0 / compare 1 shows what entry 0 added."""
         nonce = self.paste()
         mark = len(self.device.calls)
         self.install(apply=False, bootstrap_nonce=nonce)
         reads = [c[2] for c in self.device.calls[mark:] if c[0] == "rpc" and c[1] == "get-rollback-information"]
-        self.assertIn({"rollback": "1", "compare": "0"}, reads)
-        self.assertTrue(all(int(str(r["rollback"])) == int(str(r["compare"])) + 1 for r in reads))
+        self.assertIn({"rollback": "0", "compare": "1"}, reads)
+        self.assertTrue(all(int(str(r["compare"])) == int(str(r["rollback"])) + 1 for r in reads))
         # Read the other way round, the bootstrap's own delta shows a removal and is never recognised.
-        backwards = f.rollback_delta(self.device.history, 0, 1)
+        backwards = f.rollback_delta(self.device.history, 1, 0)
         self.assertIn("-    ssh;", backwards)
         self.assertIsNone(plan.parse_patch(backwards).added or None)
 
@@ -1284,7 +1284,10 @@ class BackendAndLayoutTests(Base):
 class PartialRunTests(Base):
     """Spec 7.10: a run that stops half-way leaves a record that lets uninstall remove it cleanly."""
 
-    def test_keep_partial_then_uninstall_removes_the_language_statement(self) -> None:
+    def test_keep_partial_then_uninstall_removes_all_but_the_language_statement(self) -> None:
+        """Junos's own rollback of the failed stage is the newest commit and not the installer's, so its delta is
+        not read and the direction guard keeps the shared statements (spec 7.9); everything else goes."""
+        self.assertNotIn(LANG, self.original_config.pairs)
         self.device.inject.refuse_start = True
         code, _ = self.install(opts=f.options(keep_partial=True))
         self.assertEqual(code, plan.EXIT_CHECK_FAILED)
@@ -1294,7 +1297,7 @@ class PartialRunTests(Base):
         console = self.console()
         executor = self.harness.executor(console, apply=True)
         self.assertEqual(executor.uninstall(), plan.EXIT_OK, console.text())
-        self.assertEqual(self.device.committed, self.original_config)
+        self.assertEqual(self.device.committed, plan.StatementSet.of({*self.original_config.pairs, LANG}))
         self.assertEqual(set(self.device.files) - set(self.original_files), set())
 
     def test_a_clean_revert_leaves_no_receipt(self) -> None:

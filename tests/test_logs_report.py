@@ -153,8 +153,8 @@ class HostileReplyTests(unittest.TestCase):
 
     def test_field_lines_never_start_like_a_formula(self) -> None:
         # Keys are XML names (a letter or "_" first), so a field line cannot open a spreadsheet formula.
-        # A text line is the device's own text and can; the browser's CSV export (logs.js csvCell)
-        # prefixes such cells with "'", as for every log line.
+        # A text line is the device's own text and can; the browser's CSV export (csvCell in format.js,
+        # tests/js/csv.test.mjs) prefixes such cells with "'", as for every log line.
         self.assertRegex(self.lines()[0], r"^[A-Za-z_]")
         self.assertTrue(self.lines()[1].startswith("="))
 

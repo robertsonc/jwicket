@@ -1,0 +1,17 @@
+### file list /var/db/scripts/op detail
+
+/var/db/scripts/op:
+total blocks: 56
+-r-xr-xr-x  1 root  wheel      12211 Sep 24  2025 GEOIPUpdate.py*
+drwxrws--x  5 root  wheel        512 Oct 29  2025 component/
+lrwxr-xr-x  1 root  wheel         79 Oct 29  2025 consistency_checker_l2.py@ -> /packages/mnt/junos-routing-scripts/var/db/scripts/op/consistency_checker_l2.py
+lrwxr-xr-x  1 root  wheel         79 Oct 29  2025 consistency_checker_l3.py@ -> /packages/mnt/junos-routing-scripts/var/db/scripts/op/consistency_checker_l3.py
+lrwxr-xr-x  1 root  wheel         59 Oct 29  2025 l2.py@ -> /packages/mnt/junos-routing-scripts/var/db/scripts/op/l2.py
+lrwxr-xr-x  1 root  wheel         60 Oct 29  2025 l2_evpn_bot.py@ -> /packages/mnt/junos-runtime/var/db/scripts/op/l2_evpn_bot.py
+lrwxr-xr-x  1 root  wheel         62 Oct 29  2025 l2ckt.py@ -> /packages/mnt/junos-routing-scripts/var/db/scripts/op/l2ckt.py
+lrwxr-xr-x  1 root  wheel         59 Oct 29  2025 l3.py@ -> /packages/mnt/junos-routing-scripts/var/db/scripts/op/l3.py
+lrwxr-xr-x  1 root  wheel         62 Oct 29  2025 l3vpn.py@ -> /packages/mnt/junos-routing-scripts/var/db/scripts/op/l3vpn.py
+lrwxr-xr-x  1 root  wheel         67 Oct 29  2025 mpls_debug.py@ -> /packages/mnt/junos-routing-scripts/var/db/scripts/op/mpls_debug.py
+lrwxr-xr-x  1 root  wheel         72 Oct 29  2025 services_evpn_op_script.py@ -> /packages/mnt/junos-runtime/var/db/scripts/op/services_evpn_op_script.py
+drwxrws--x  4 root  wheel        512 Oct 29  2025 services_op/
+total files: 10

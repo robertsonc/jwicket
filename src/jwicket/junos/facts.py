@@ -4,7 +4,8 @@ These answer "what exactly am I looking at?" before anyone reads a policy: which
 release, whether it is one node of a cluster, and whether something else (Security Director,
 Security Director Cloud, Mist or another manager) also writes this configuration.
 
-Field names for ``get-chassis-cluster-status`` are not yet confirmed against a recorded reply
+The standalone reply to ``get-chassis-cluster-status`` is recorded (SRX4100 25.2R1-S1.4, for a
+super-user-class and a ``read-only``-class account). The cluster layout is not yet recorded
 (qualification Q-REL-01), so that parser is tolerant: it accepts node fields either grouped per
 node or as a flat repeated sequence, and reports ``unknown`` rather than guessing.
 """
@@ -14,6 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
+from jwicket.junos.errors import classify_text
 from jwicket.junos.xmlutil import Element, active_path, is_inactive, kid, kids, local, text, text_of
 
 Json = Dict[str, Any]
@@ -55,20 +57,24 @@ def software(reply: Element) -> Json:
 
 
 def cluster(reply: Element) -> Json:
-    """Chassis cluster status. Tolerant of grouped or flat device-stats layouts."""
+    """Chassis cluster status. Tolerant of grouped or flat device-stats layouts.
+
+    Any other error in the reply body is raised as the ``JunosError`` it classifies as, as if PyEZ had
+    raised it, so that "error: permission denied" stays ``denied``.
+    """
     status = reply if local(reply.tag) == "chassis-cluster-status" else next(
         (e for e in reply.iter() if local(e.tag) == "chassis-cluster-status"), None
     )
     if status is None:
         # A standalone device answers with an error in the reply body, which PyEZ returns rather than
-        # raises (recorded on SRX4100 25.2R1-S1.4: <xnm:error> from jsrpd, "error: Chassis cluster is
-        # not enabled").
+        # raises (recorded on SRX4100 25.2R1-S1.4 for a super-user and a read-only class: <xnm:error>
+        # from jsrpd, "error: Chassis cluster is not enabled").
         message = next((text_of(e) for e in reply.iter() if local(e.tag) == "message"), None)
         is_error = local(reply.tag) == "error" or any(local(e.tag) == "error" for e in reply.iter())
         if is_error and message and "not enabled" in message.lower():
             return standalone()
         if is_error:
-            return {"status": "ok", "mode": "unknown", "message": "The cluster status read returned an error."}
+            raise classify_text(f"chassis cluster status reply holds an error: {message or 'no message'}")
         return {"status": "ok", "mode": "unknown", "message": "Unrecognised cluster status reply."}
     groups: List[Json] = []
     for rg in kids(status, "redundancy-group"):

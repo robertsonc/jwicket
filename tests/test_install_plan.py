@@ -335,7 +335,7 @@ class InverseTests(unittest.TestCase):
                 self.assertIsNotNone(found)
                 assert found is not None
                 prior = plan.mark_own_bootstrap(pending, found)
-        evidence = plan.ownership_from_history(prior.history, deltas, user=s.USER)
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=s.USER)
         install = plan.build_install_plan(
             s.bundle(),
             s.provenance(),
@@ -350,7 +350,9 @@ class InverseTests(unittest.TestCase):
             self.assertTrue(meta_refusals(name) - {"R-FOREIGN", "R-MANAGED", "R-COMMIT-SCRIPTS"}, name)
             return
         run = s.simulate_install(install, prior, deltas)
-        after_evidence = plan.ownership_from_history(run.prior.history, run.deltas, user=s.USER)
+        after_evidence = plan.ownership_from_history(
+            run.prior.history, run.deltas, committed=run.prior.direct, user=s.USER
+        )
         uplan = plan.build_uninstall_plan(
             after_evidence, facts, run.prior, method=plan.Method.WORKSTATION, remove_shared=True, overrides=overrides
         )
@@ -375,7 +377,7 @@ class InverseTests(unittest.TestCase):
         )
         run = s.simulate_install(install, prior, {})
         uplan = plan.build_uninstall_plan(
-            plan.ownership_from_history(run.prior.history, run.deltas, user=s.USER),
+            plan.ownership_from_history(run.prior.history, run.deltas, committed=run.prior.direct, user=s.USER),
             facts,
             run.prior,
             method=plan.Method.WORKSTATION,
@@ -613,7 +615,7 @@ class OwnershipTests(unittest.TestCase):
         )
         run = s.simulate_install(install, prior, {})
         uplan = plan.build_uninstall_plan(
-            plan.ownership_from_history(run.prior.history, run.deltas, user=s.USER),
+            plan.ownership_from_history(run.prior.history, run.deltas, committed=run.prior.direct, user=s.USER),
             facts,
             run.prior,
             method=plan.Method.WORKSTATION,
@@ -629,7 +631,7 @@ class OwnershipTests(unittest.TestCase):
         )
         forged = dataclasses.replace(prior, history=(entry,))
         evidence = plan.ownership_from_history(
-            forged.history, {0: "[edit system scripts]\n+    language python3;\n"}, user=s.USER
+            forged.history, {0: "[edit system scripts]\n+    language python3;\n"}, committed=forged.direct, user=s.USER
         )
         self.assertIn("S1", evidence.keys)
         uplan = plan.build_uninstall_plan(evidence, facts, forged, method=plan.Method.WORKSTATION)

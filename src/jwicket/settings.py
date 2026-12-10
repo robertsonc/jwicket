@@ -24,6 +24,8 @@ MIN_LAB_TOKEN_LEN = 32
 _HOST_RE = re.compile(r"^(?=.{1,253}\Z)[A-Za-z0-9.\-\[\]:]+\Z")
 # Junos routing-instance names: letters, digits, '-', '_' and '.', up to 128 characters.
 _INSTANCE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,127}\Z")
+# The suffix of a rotated log copy: logging.handlers.RotatingFileHandler names them <name>.1, <name>.2...
+_ROTATED_SUFFIX = re.compile(r"\.[0-9]+\Z")
 
 
 KNOWN_KEYS = {
@@ -247,6 +249,37 @@ def check_log_paths(settings: LogSettings) -> None:
         except OSError as exc:
             raise ConfigError(f"{label} {path} cannot be read: {exc}") from exc
         check_output_stat(st, path, label=label)
+    if settings.file is not None and settings.audit_file is not None:
+        _check_separate_log_files(settings.file, settings.audit_file)
+
+
+def _rotation_overlap(name: str, other: str) -> bool:
+    """Two file names in one directory are one file, or one is a rotated copy of the other."""
+    return any(
+        b == a or (b.startswith(a) and _ROTATED_SUFFIX.match(b[len(a):]) is not None)
+        for a, b in ((name, other), (other, name))
+    )
+
+
+def _shared_log_files(diagnostic: Path, audit: Path) -> ConfigError:
+    return ConfigError(
+        f"[log] file = {diagnostic} and [log] audit_file = {audit} must be separate files, and neither "
+        "may be a rotated copy of the other (<name>.1, <name>.2 and so on): any client that can send "
+        "requests could rotate a shared file, and the audit trail with it"
+    )
+
+
+def _check_separate_log_files(diagnostic: Path, audit: Path) -> None:
+    """The rule in :func:`validate`, with the directories as the kernel resolves them (a link owned
+    by root may lead two names to one directory), and the files themselves when both exist."""
+    try:
+        shared = diagnostic.parent.samefile(audit.parent) and _rotation_overlap(diagnostic.name, audit.name)
+        if not shared and diagnostic.exists() and audit.exists():
+            shared = diagnostic.samefile(audit)
+    except OSError as exc:
+        raise ConfigError(f"[log] file {diagnostic} and audit_file {audit} cannot be compared: {exc}") from exc
+    if shared:
+        raise _shared_log_files(diagnostic, audit)
 
 
 def read_trusted_text(path: Path, *, label: str, secret: bool) -> str:
@@ -439,6 +472,20 @@ def validate(settings: Settings) -> None:
             )
         if auth.lab_token_file is None:
             raise ConfigError("[auth] backend = lab-token needs lab_token_file")
+    log = settings.log
+    if log.file is not None and log.audit_file is None:
+        raise ConfigError(
+            "[log] file is set but [log] audit_file is not, so the audit trail would be written into the "
+            "diagnostic log file, which any client that can send requests could rotate away: set "
+            "audit_file to a separate file, or unset file"
+        )
+    if (
+        log.file is not None
+        and log.audit_file is not None
+        and log.file.parent == log.audit_file.parent
+        and _rotation_overlap(log.file.name, log.audit_file.name)
+    ):
+        raise _shared_log_files(log.file, log.audit_file)
 
 
 def load_settings(path: Path = DEFAULT_CONFIG_PATH) -> Settings:

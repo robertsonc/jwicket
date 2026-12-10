@@ -1225,10 +1225,6 @@ class VeriexecTests(unittest.TestCase):
         self.assertIn("--veriexec-not-enforcing-ok", receipt.overrides)
         self.assertTrue(receipt.not_evidence)
 
-    def test_the_sysctl_reader_uses_a_fixed_argument_list(self) -> None:
-        self.assertEqual(op_template.SYSCTL_ARGV, ("/sbin/sysctl", "security.mac.veriexec.state"))
-        self.assertEqual(" ".join(("sysctl", *op_template.SYSCTL_ARGV[1:])), plan.SHELL_VERIEXEC)
-
 
 class UninstallTests(unittest.TestCase):
     def test_uninstall_after_install(self) -> None:
@@ -1397,7 +1393,7 @@ class StaticTests(unittest.TestCase):
             # jcs.set_routing_instance is process-wide: it stopped the process's own NETCONF on SRX4100.
             if isinstance(node, ast.Attribute):
                 self.assertNotEqual(node.attr, "set_routing_instance")
-        self.assertEqual(code.count("subprocess.run("), 1, "the one fixed veriexec read")
+        self.assertNotIn("subprocess", code, "no process: the veriexec read is sysctlbyname (test_install_op_veriexec)")
         self.assertNotIn("/tmp", OP_SOURCE.read_text(encoding="utf-8"), "never a shared temporary directory")
 
     def test_every_rpc_is_in_install_rpcs(self) -> None:

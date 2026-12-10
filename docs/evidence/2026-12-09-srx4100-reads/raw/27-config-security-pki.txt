@@ -1,0 +1,11 @@
+### show configuration security pki | display set | no-more
+set security pki ca-profile sd_cloud_ca ca-identity sd_cloud_ca
+set security pki ca-profile sd_cloud_ca revocation-check disable
+set security pki ca-profile aamw-ca ca-identity deviceCA
+set security pki ca-profile aamw-ca enrollment url http://ca.junipersecurity.net:8080/ejbca/publicweb/apply/scep/SRX/pkiclient.exe
+set security pki ca-profile aamw-ca revocation-check disable
+set security pki ca-profile aamw-ca revocation-check crl url http://va.junipersecurity.net/ca/deviceCA.crl
+set security pki ca-profile aamw-secintel-ca ca-identity JUNIPER
+set security pki ca-profile aamw-secintel-ca revocation-check crl url http://va.junipersecurity.net/ca/current.crl
+set security pki ca-profile aamw-cloud-ca ca-identity JUNIPER_CLOUD
+set security pki ca-profile aamw-cloud-ca revocation-check crl url http://va.junipersecurity.net/ca/cloudCA.crl

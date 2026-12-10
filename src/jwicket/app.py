@@ -21,7 +21,14 @@ from pathlib import Path
 from typing import Any, Iterator, List, Optional
 
 from jwicket import __version__
-from jwicket.api import App, build_router, bundle_payload_sha256, prune_reuse, record_session_end
+from jwicket.api import (
+    App,
+    build_router,
+    bundle_payload_sha256,
+    prune_reuse,
+    record_session_end,
+    record_session_refused,
+)
 from jwicket.auth.backends import AuthBackend, LabTokenBackend, NetconfBackend
 from jwicket.auth.sessions import SessionStore
 from jwicket.auth.throttle import LoginThrottle
@@ -96,6 +103,8 @@ def build_app(
     )
     # Idle, absolute and shutdown ends get a session_ended audit event; the others have their own.
     app.sessions.on_end = lambda sess, reason: record_session_end(app, sess, reason)
+    # A session's cookie presented from another peer than it signed in from (gap 8), aggregated.
+    app.sessions.on_other_address = lambda client: record_session_refused(app, client)
     return app
 
 
