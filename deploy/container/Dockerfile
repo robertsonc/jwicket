@@ -49,8 +49,13 @@ RUN set -eu; \
 
 FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
 
+# licenses names J-Wicket's own license. The image holds a copy of LICENSE and NOTICE only in the
+# installed wheel's .dist-info, and only a wheel built from this change on carries them: LOCAL=1, or
+# a release after v0.1.0.dev6. An image built from v0.1.0.dev6 or an earlier tag has the label but
+# no copy of either file. The base image and the hash-pinned dependencies keep their own licenses.
 LABEL org.opencontainers.image.title="jwicket-install" \
-      org.opencontainers.image.description="J-Wicket's lab-gated installer for lab SRX devices. LAB ONLY; every device step unverified (Q-INST-06)."
+      org.opencontainers.image.description="J-Wicket's lab-gated installer for lab SRX devices. LAB ONLY; every device step unverified (Q-INST-06)." \
+      org.opencontainers.image.licenses="Apache-2.0"
 
 # The installer's account (uid and gid 10001, no login shell). README.md runs the container with
 # --user "$(id -u):$(id -g)" instead, so that the state directory, the mounted known_hosts file and

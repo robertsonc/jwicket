@@ -566,4 +566,4 @@ Report vulnerabilities privately, as [SECURITY.md](SECURITY.md#report-a-vulnerab
 
 ## License
 
-No license has been chosen yet; choosing one is the project owner's decision. This README does not name or imply one.
+J-Wicket is licensed under the [Apache License, Version 2.0](LICENSE). Copyright 2026 the J-Wicket authors; see [NOTICE](NOTICE). Contributions are accepted under the same license ([CONTRIBUTING.md](CONTRIBUTING.md#commits-and-pull-requests)).
