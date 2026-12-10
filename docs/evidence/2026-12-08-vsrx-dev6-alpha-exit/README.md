@@ -49,8 +49,8 @@ Raw observations: [restricted operator](operator.jsonl) and [session boundary](s
 
 This records one distributed, read-only candidate on one platform, release, and access profile for [Alpha Exit](../../governance.md#alpha-exit). It does not prove SSH forwarding, HA, remote AAA, a Junos upgrade, sustained-load budgets, production readiness, live configuration writes, or G1. The owner decision and named-tester approval remain separate. The four-node QA baseline and physical SRX4100 were not changed by this run.
 
-The separate [documented rollback PR](https://github.com/robertsonc/jwicket/pull/74) records the
-exact baseline comparison and limits that procedure to a disposable lab. For Alpha Exit, review
-that procedure and this candidate record together. Still pending: the owner's verification and
-named-tester decision, and a link to the accepted evidence and limitations in the release notes.
+The [documented rollback](../2026-12-08-vsrx-dev6-documented-rollback/README.md) records the
+exact baseline comparison and limits that procedure to a disposable lab. The separate
+[owner decision](../2026-12-09-dev6-standalone-alpha-decision.md) approves Corey as the sole tester.
+The release notes still need to link the accepted evidence and limitations.
 Do not infer an automatic uninstall pass from manual baseline restoration.

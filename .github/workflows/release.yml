@@ -12,6 +12,11 @@
 # SRX4100), 3.9 and 3.13; build runs on 3.12, and every rebuild must give its bytes. ci.yml's reproduce
 # job runs the same comparison on every pull request.
 #
+# build waits for test and for lint, js, install-test and install-autospec, which run the commands of
+# ci.yml's jobs of the same names on the tagged commit. ci.yml's bundle and reproduce checks are build's
+# and rebuild's here; its ansible, actionlint and container jobs run only in ci.yml, for the reasons in
+# Spec 006 section 11.3.
+#
 # Rules kept here, checked by tests/test_workflows.py: no ${{ }} inside any run: script (values reach
 # scripts through env: and are quoted); workflow permissions {} and per-job grants; every action
 # pinned by full commit SHA; persist-credentials: false on every checkout; no cache of any kind; a
@@ -111,9 +116,116 @@ jobs:
           cd "$RUNNER_TEMP"
           python -I jwicket.py --bundle-self-test
 
+  # The four jobs below run ci.yml's lint, js, install-test and install-autospec commands again on the
+  # tagged commit (tests/test_release_gates.py keeps them equal). None of them passes anything to build.
+  lint:
+    name: lint (ruff, mypy)
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      # ruff and mypy are pinned by version, not yet by hash, and their own dependencies not at all: the
+      # one install in this file without hashes. It ends before build starts, on its own runner, with
+      # contents: read; attest and publish check every file build uploads against build's outputs.
+      - name: Install the pinned development tools
+        run: python -m pip install -r requirements-dev.txt
+      - name: ruff
+        run: ruff check src tests tools deploy
+      - name: mypy (strict, Python 3.8 target, the oldest mypy 1.11 accepts; see pyproject.toml)
+        run: mypy
+
+  js:
+    name: js (node --test, then regexvm and query with modifier groups)
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          # v7 caches by itself when a package.json names a package manager. There is none here, and
+          # this workflow keeps no cache of any kind.
+          package-manager-cache: false
+      - name: Query language and log parser tests (no packages)
+        run: node --test tests/js/*.test.mjs
+      - name: regexvm and query tests again with modifier groups on (Node 22 reads them only with the flag)
+        env:
+          JWICKET_REQUIRE_REGEXP_MODIFIERS: "1"
+        run: node --js-regexp-modifiers --test tests/js/regexvm.test.mjs tests/js/query.test.mjs
+
+  install-test:
+    name: install-test (unit tests, PyYAML required)
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # The workflow, Ansible and other YAML contract tests fail instead of skipping without PyYAML.
+      JWICKET_REQUIRE_YAML: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install PyYAML, pinned by version and wheel hash (CPython 3.12, manylinux x86_64)
+        run: |
+          req="$RUNNER_TEMP/requirements-yaml.txt"
+          echo "PyYAML==6.0.3 --hash=sha256:ba1cc08a7ccde2d2ec775841541641e4548226580ab850948cbfda66a1befcdc" > "$req"
+          python -m pip install --require-hashes --only-binary :all: --no-deps -r "$req"
+      - name: Unit tests
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+
+  install-autospec:
+    name: install-autospec (PyEZ, paramiko and scp signatures)
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      # Tests that build fakes with unittest.mock.create_autospec fail instead of skipping without PyEZ.
+      JWICKET_REQUIRE_PYEZ: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the installer's hash-pinned dependencies
+        run: python -m pip install --require-hashes -r requirements-install.txt
+      - name: Unit tests against the real libraries' signatures
+        env:
+          PYTHONPATH: src
+        run: python -m unittest discover -s tests -v
+
   build:
     name: build (assets, SHA256SUMS, notes)
-    needs: [verify, test]
+    # Every gate above must pass: a job whose needed job failed or was skipped is skipped, and so then
+    # are rebuild, attest and publish.
+    needs: [verify, test, lint, js, install-test, install-autospec]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -122,6 +234,7 @@ jobs:
       sums_sha256: ${{ steps.sums.outputs.sums_sha256 }}
       bundle_sha256: ${{ steps.sums.outputs.bundle_sha256 }}
       op_sha256: ${{ steps.sums.outputs.op_sha256 }}
+      notes_sha256: ${{ steps.notes.outputs.notes_sha256 }}
     env:
       RELEASE_TAG: ${{ needs.verify.outputs.tag }}
       SOURCE_REF: ${{ github.sha }}
@@ -183,6 +296,14 @@ jobs:
           --commit "$SOURCE_REF"
           --repo "$GITHUB_REPOSITORY"
           --out dist/RELEASE-NOTES.md
+      # SHA256SUMS does not cover the notes, and publish posts them as the release text. attest and
+      # publish check them against this output, as they check SHA256SUMS against sums_sha256.
+      - name: SHA-256 of the release notes
+        id: notes
+        run: |
+          notes_sha256=$(sha256sum dist/RELEASE-NOTES.md | cut -d ' ' -f 1)
+          echo "RELEASE-NOTES.md: $notes_sha256"
+          echo "notes_sha256=$notes_sha256" >> "$GITHUB_OUTPUT"
       - name: Summary
         run: |
           {
@@ -273,6 +394,7 @@ jobs:
       attestations: write
     env:
       EXPECTED_SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+      EXPECTED_NOTES_SHA256: ${{ needs.build.outputs.notes_sha256 }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -285,6 +407,11 @@ jobs:
           actual=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)
           if [ "$actual" != "$EXPECTED_SUMS_SHA256" ]; then
             echo "::error::SHA256SUMS changed between build and attest: $actual, expected $EXPECTED_SUMS_SHA256"
+            exit 1
+          fi
+          notes=$(sha256sum RELEASE-NOTES.md | cut -d ' ' -f 1)
+          if [ "$notes" != "$EXPECTED_NOTES_SHA256" ]; then
+            echo "::error::RELEASE-NOTES.md changed between build and attest: $notes, expected $EXPECTED_NOTES_SHA256"
             exit 1
           fi
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -307,6 +434,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ needs.verify.outputs.tag }}
       EXPECTED_SUMS_SHA256: ${{ needs.build.outputs.sums_sha256 }}
+      EXPECTED_NOTES_SHA256: ${{ needs.build.outputs.notes_sha256 }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -323,6 +451,11 @@ jobs:
           actual=$(sha256sum SHA256SUMS | cut -d ' ' -f 1)
           if [ "$actual" != "$EXPECTED_SUMS_SHA256" ]; then
             echo "::error::SHA256SUMS changed between build and publish: $actual, expected $EXPECTED_SUMS_SHA256"
+            exit 1
+          fi
+          notes=$(sha256sum RELEASE-NOTES.md | cut -d ' ' -f 1)
+          if [ "$notes" != "$EXPECTED_NOTES_SHA256" ]; then
+            echo "::error::RELEASE-NOTES.md changed between build and publish: $notes, expected $EXPECTED_NOTES_SHA256"
             exit 1
           fi
           count=$(find . -type f | wc -l)

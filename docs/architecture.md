@@ -95,12 +95,12 @@ operator's reads; with `lab-token` it applies to all of them.
 | Listener | [`web/server.py`](../src/jwicket/web/server.py), [`web/http.py`](../src/jwicket/web/http.py) | Bounded threaded HTTP(S) server: connection cap, socket timeouts, TLS handshake in the worker thread, body caps, Host allowlist, strict response headers on every response | Implemented |
 | Routes and handlers | [`api.py`](../src/jwicket/api.py), [`live.py`](../src/jwicket/live.py) | Session status, sign-in, sign-out, policy inventory, export, flow sessions, log sources and lines, system health. Read-only. | Implemented |
 | Sign-in backends | [`auth/backends.py`](../src/jwicket/auth/backends.py) | `netconf`: hand the operator's user name and password to Junos. `lab-token`: one shared token, reads as the daemon account, loopback only. | `netconf` run on the lab SRX4100 with `read-only`, `operator` and `super-user` accounts; the daemon-account SSH-key case not run (Q-AUTH-01) |
-| Web sessions | [`auth/sessions.py`](../src/jwicket/auth/sessions.py) | Random cookie token (only its SHA-256 is kept) under a cookie name with a random per-start suffix, CSRF token, idle and absolute timeouts (idle counted from the last foreground request), a cap on concurrent sessions, two sessions per Junos user by default (`max_sessions_per_user`; a third sign-in by the same user closes that user's oldest); each web session owns one device session. A bounded list of tombstones, each holding only why and when a session ended, so a later request with that cookie can be told why ([section 3.4](#34-session-end)) | Implemented |
+| Web sessions | [`auth/sessions.py`](../src/jwicket/auth/sessions.py) | Random cookie token (only its SHA-256 is kept) under a cookie name with a random per-start suffix, CSRF token, idle and absolute timeouts (idle counted from the last foreground request that carries the session's CSRF token), a cap on concurrent sessions, two sessions per Junos user by default (`max_sessions_per_user`; a third sign-in by the same user closes that user's oldest); each web session owns one device session. A bounded list of tombstones, each holding only why and when a session ended, so a later request with that cookie can be told why ([section 3.4](#34-session-end)) | Implemented |
 | Sign-in limits | [`auth/throttle.py`](../src/jwicket/auth/throttle.py) | Failed sign-ins per minute per (source address, user name) and per source address; sign-ins checked by the backend at once. Only sign-ins that reached Junos and failed count. | Implemented |
 | Device sessions | [`junos/session.py`](../src/jwicket/junos/session.py) | The only code that talks to Junos. RPC allowlist, fixed configuration filters, committed database, one RPC at a time per operator (a request waits at most 5 s for it, then gets 429) | Implemented |
 | Read adapters | [`junos/inventory.py`](../src/jwicket/junos/inventory.py), [`junos/facts.py`](../src/jwicket/junos/facts.py), [`junos/sessions.py`](../src/jwicket/junos/sessions.py), [`junos/logs.py`](../src/jwicket/junos/logs.py) | Turn replies into JSON-ready data. Match XML by local name. Never return raw XML. | Parsers written against documentation and synthetic fixtures, then run on nine replies recorded on the lab SRX4100, which found and fixed three mismatches (Q-REL-01, partial) |
 | Error kinds | [`junos/errors.py`](../src/jwicket/junos/errors.py) | A closed set of failure kinds (`denied`, `unsupported`, `failed`, `rejected`, `unavailable`, `session-lost`) with operator-safe messages | Implemented; error texts unverified (Q-REL-01) |
-| Audit trail and diagnostic log | [`logs.py`](../src/jwicket/logs.py) | Audit trail: one JSON object per line, who, from where, what, when; credential fields dropped; refusals of clients without a session aggregated; failed sign-ins recorded under a keyed hash of the name. Diagnostic log: control characters escaped in every message. | Implemented |
+| Audit trail and diagnostic log | [`logs.py`](../src/jwicket/logs.py) | Audit trail: one JSON object per line, who, from where, what, when; credential fields dropped; refusals of clients without a session aggregated; failed sign-ins recorded under a keyed hash of the name. Diagnostic log: control characters escaped in every message; request data in a line cut to 256 bytes once escaped and written as UTF-8; `[log] file` refused without a separate `audit_file`. | Implemented |
 | Settings | [`settings.py`](../src/jwicket/settings.py), [`app.py`](../src/jwicket/app.py) | One INI file at a fixed path, validated completely before anything listens; unsafe values refuse the start | Implemented |
 | Static assets | [`resources.py`](../src/jwicket/resources.py), [`static/`](../src/jwicket/static/) | Served from an in-memory manifest keyed by strict names; no filesystem path built from a request | Implemented |
 | Bundle | [`tools/bundle.py`](../tools/bundle.py) | Generates `dist/jwicket.py`: every shipped module and asset in one deterministic file, which removes its own directory from `sys.path` before any other import | Built and self-tested in CI; started by Junos on one lab SRX4100 (Q-RT-02 met except idle memory) |
@@ -120,10 +120,10 @@ the device: a separate file with its own SHA-256 that the operator runs from the
 | Component | Code | Job | State |
 | --- | --- | --- | --- |
 | Shared plan | [`plan.py`](../tools/jwicket_install/plan.py), [`state.py`](../tools/jwicket_install/state.py), [`render.py`](../tools/jwicket_install/render.py) | Every statement, file, mode, check and warning of an install, upgrade or uninstall, computed from the device's facts and prior state; standard library, no I/O | Built and tested on synthetic fixtures |
-| Workstation installer (M1; the executor of M2 and M3) | [`tools/jwicket_install/`](../tools/jwicket_install/) (`cli.py`, `workstation.py`, `transport.py`, `hostkeys.py`, `health.py`, `provenance.py`, `receipt.py`, `tunnel.py`) | PyEZ over NETCONF on the SSH port, its own SSH client for copies and the veriexec read; host keys checked on every connection; provenance before any write. By default (`--access tls`) it makes the daemon's self-signed certificate in memory and checks the new build with an HTTPS read pinned to it; no check opens an SSH forwarding channel | Built against fakes; never run on a device (Q-INST-06) |
+| Workstation installer (M1; the executor of M2 and M3) | [`tools/jwicket_install/`](../tools/jwicket_install/) (`cli.py`, `workstation.py`, `transport.py`, `hostkeys.py`, `health.py`, `provenance.py`, `receipt.py`, `reach.py`) | PyEZ over NETCONF on the SSH port, its own SSH client for copies and the veriexec read; host keys checked on every connection; provenance before any write. With `--access tls`, the only access mode since governance D27 (2026-12-08), it makes the daemon's self-signed certificate in memory and checks the new build with an HTTPS read pinned to it; no check opens an SSH forwarding channel | Built against fakes. Run on one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified ([M1 runs](evidence/2026-12-07-srx4100-installer-q-inst-06/README.md), [dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)), and on a standalone lab vSRX, as the owner's [alpha decision](evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports; device steps uncertified until Q-INST-06 |
 | On-box op script (M4, M4U) | [`op_template.py`](../tools/jwicket_install/op_template.py), [`build_op.py`](../tools/jwicket_install/build_op.py) | One generated op script that embeds the shared plan and the bundle's hash and runs the same stages through on-box PyEZ, on the box's Python 3.7 | Built against fakes; never run on a device |
-| Deployment wrappers | [`deploy/`](../deploy/) | Ansible playbooks and a container image that run the workstation installer; a containerlab topology for a disposable vSRX | Checked in CI; never run against a device |
-| Release tooling | [`release.yml`](../.github/workflows/release.yml), [`release_check.py`](../tools/release_check.py), [`release_record.py`](../tools/release_record.py), [`build_wheel.py`](../tools/build_wheel.py) | Lab pre-releases from a tag: reproducible assets, `SHA256SUMS`, attestations, and a release record on `main` | Never run; no tag exists |
+| Deployment wrappers | [`deploy/`](../deploy/) | Ansible playbooks and a container image that run the workstation installer; a containerlab topology for a disposable vSRX | Checked in CI. The container image (M3) installed and upgraded J-Wicket on one lab SRX4100, owner-verified, not certified ([M3 install](evidence/2026-12-07-srx4100-qa-sweep-m3/README.md), [M3 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)); no run of the playbooks or the topology is recorded |
+| Release tooling | [`release.yml`](../.github/workflows/release.yml), [`release_check.py`](../tools/release_check.py), [`release_record.py`](../tools/release_record.py), [`build_wheel.py`](../tools/build_wheel.py) | Lab pre-releases from a tag: reproducible assets, `SHA256SUMS`, attestations, and a release record on `main` | Built; `v0.1.0.dev2` to `v0.1.0.dev6` are published lab pre-releases (`v0.1.0.dev1` stayed a draft), with [release records](releases/README.md) for dev3 to dev6 |
 
 ## 2. Trust boundaries
 
@@ -170,7 +170,7 @@ flowchart TB
 | Boundary | What crosses it | Enforced by the device (Junos) | Enforced by J-Wicket | Proven? |
 | --- | --- | --- | --- | --- |
 | **B1** Workstation to listener | HTTP requests and responses: the password once at sign-in, the session cookie, the CSRF token, device data | TLS on the management address is the only access path (governance D27, 2026-12-08). A bind on a revenue interface would also need the zone's host-inbound services (spike: `webapi-ssl` admitted TCP 8443) or fxp0 reachability, and firewall filters. | Default bind `127.0.0.1`. Any other bind address needs a certificate and key; there is no plaintext switch ([ADR 0003](adr/0003-tls-off-loopback.md)). TLS 1.2 minimum, compression off, HSTS when TLS is on. Optional Host allowlist (HTTP 421 otherwise). | Tunnel: not used (D27); it was refused on the lab SRX4100 (Q-NET-03). TLS on the device: served on that SRX4100's fxp0, TLS 1.0 and 1.1 refused (Q-TLS-01, met except a provisioning path). Host-inbound by port: one observation on one release (spike T4). |
-| **B2** Other origins in the same browser | Nothing should: cross-site requests, framing, injected script | Nothing | Content-Security-Policy `default-src 'none'`, scripts and styles from `'self'` only, Trusted Types required, `frame-ancestors 'none'`. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` under TLS, named with a random suffix chosen at each start; cookies are not isolated by port, so other services on the same host can receive it ([gap 8](#15-known-gaps-in-the-current-code)). `Origin` must equal the page origin on both POST routes; sign-out also needs the `X-CSRF-Token` header. No CORS headers. `nosniff`, `no-referrer`, `Cache-Control: no-store`. | Implemented |
+| **B2** Other origins in the same browser | Nothing should: cross-site requests, framing, injected script | Nothing | Content-Security-Policy `default-src 'none'`, scripts and styles from `'self'` only, Trusted Types required with no policy allowed (`trusted-types 'none'`), `frame-ancestors 'none'`. Cookie `HttpOnly`, `SameSite=Strict`, `Secure` under TLS, named with a random suffix chosen at each start; cookies are not isolated by port, so other services on the same host can receive it ([gap 8](#15-known-gaps-in-the-current-code)). Every `/api/` route refuses a request whose `Sec-Fetch-Site` is present and not `same-origin` or `none`. `Origin` must equal the page origin on both POST routes; every signed-in route, GETs included, and sign-out also need the `X-CSRF-Token` header. No CORS headers. `nosniff`, `no-referrer`, `Cache-Control: no-store`. | Implemented |
 | **B3** Unauthenticated to signed-in | Request line and headers (at most 16 KiB together), query (at most 20 fields), body (at most 8 KiB, `Content-Length` required) | Nothing | Without a session a client can fetch only `/`, `/static/*`, `/healthz` and `GET /api/session`, and can call `POST /api/login` and `POST /api/logout`. Every other route refuses to read without a session (401, with a `reason` that says why when J-Wicket knows; [section 3.4](#34-session-end)). One checks a parameter first: `GET /api/export?format=xml` without a session is 400, not 401, with no device read either way. Connection cap (8); the TLS handshake and the whole request must arrive within the socket timeout (10 s); one request per connection; route and method allowlist; scope pattern, filter and log-parameter validation; read-rate floors; sign-in limits. | Implemented |
 | **B4** J-Wicket to mgd, as the operator | User name and password once per sign-in. Allowlisted RPCs with validated parameters. Replies: the configuration subtrees J-Wicket parses (for the inventory, `[edit security]` `policies`, `zones` and `address-book`, plus `applications`, per scope; never all of `[edit security]`, which holds IKE pre-shared keys) and operational data. | Authentication (local password, RADIUS, TACACS+, in the configured authentication order). The operator's login class on every RPC and configuration hierarchy, including logical-system and tenant confinement. NETCONF `connection-limit` and `rate-limit`. Login retry options. Each RPC logged as `UI_NETCONF_CMD`. | NETCONF host must be a loopback address and the port below 1024 (settings refuse anything else). Password only: PyEZ is told not to offer the daemon account's SSH keys and not to read its `~/.ssh/config`. RPC allowlist; RPC names are constants, or come from a fixed list (`REPORT_TYPES`) selected by a checked parameter, and every name is checked against the allowlist; configuration filters are constants. Committed database only. One RPC in flight per operator. At most 4 signed-in operators (`max_sessions`), two sessions per Junos user by default. RPC timeout 30 s. No password stored by J-Wicket. | Q-AUTH-01 met except the SSH-key case on one lab SRX4100; Q-AUTH-02 not run; Q-AUTH-03 partial ([dev3 evidence](evidence/2026-11-26-srx4100-dev3/README.md)) |
 | **B5** J-Wicket to mgd, as the daemon account (`lab-token` only) | Allowlisted RPCs and replies | Only the extension-service `username` account's login class. There is no per-operator identity. | Allowed only with a loopback bind. Token of at least 32 ASCII characters, from a mode-0600 file, compared in constant time. Every screen names the backend and the account. In the audit trail the `start` and `login` records name the backend; every record of a signed-in action names the account (`user`). | The PyEZ local path is verified by the spike (T5, as `jcluser`, class `j-super-user`). J-Wicket's use of it has not run on a device. |
@@ -218,7 +218,14 @@ directory controls J-Wicket.
    diagnostic log.
 6. **Respond.** HTTP/1.0, one request per connection, then close. Every response carries the
    headers in [`BASE_HEADERS`](../src/jwicket/web/http.py), plus HSTS when TLS is on. No version in
-   the `Server` header.
+   the `Server` header. Each response writes one INFO line to the diagnostic log, with the request
+   line cut to what takes 256 bytes once escaped and written as UTF-8, and `[+N bytes]` for the
+   rest ([`logs.clip_request_text`](../src/jwicket/logs.py)); the path in an error line is cut the
+   same way. Bytes 0xa0 to 0xff are not escaped, but count as the two bytes UTF-8 writes for each.
+   Measured offline: before the cut, a 16 KiB request line of control bytes, each escaped to four
+   characters, wrote a 64 KB line, so about 63 such requests rotated a default 4 MB log file away;
+   now a line is at most 335 bytes from an IPv4 client, whatever bytes the request line holds, and
+   it takes about 12,000.
 
 ### 3.2 Sign-in
 
@@ -230,8 +237,8 @@ sequenceDiagram
   participant J as sshd and mgd on loopback
   participant A as RADIUS or TACACS+
   B->>W: POST /api/login with user name and password (JSON)
-  W->>W: Origin must equal the page origin, else 403
-  W->>W: JSON body check, else 400
+  W->>W: Sec-Fetch-Site, if sent, must be same-origin or none, and Origin must equal the page origin, else 403
+  W->>W: JSON object check (also a body nested too deeply to parse), else 400
   W->>W: user name and secret format checks, else 401 (no throttle cost)
   W->>W: failed sign-ins for this name from this source (5 a minute) and from this source (20), else 429
   W->>W: a free backend slot (2 at once), else 429
@@ -306,6 +313,7 @@ signing each other out; the owner may set 1 where accounts are strictly personal
 | `logout` with `reason: new-sign-in` | Junos accepted a sign-in from a browser that still held a session, and that session was ended just before the new one was created | `user`: the ended session's user; `source`: the new sign-in's |
 | `session_ended` | A session reached its idle or absolute limit (noticed by its next request or by the 30 s reaper), or the daemon shut down | `user`, the session's own `source`, `reason`: `idle`, `absolute` or `shutdown` |
 | `session_lost` | The operator's device session was lost | `user`; `source` of the request that found it |
+| `session_refused` | A session's cookie came from another address than the one it signed in from, the session live or ended ([gap 8](#15-known-gaps-in-the-current-code)); aggregated | `user` null, `reason: other-address`; `source` is the presenting address |
 
 Aggregated refusals come from clients with no session. They are counted per (event, source,
 fields) in 60 s windows: the first is written at once; repeats are written as one line with
@@ -321,7 +329,9 @@ sequenceDiagram
   participant W as J-Wicket
   participant M as mgd on the operator's own session
   B->>W: GET /api/inventory for one scope
-  W->>W: find the session by the cookie digest, check the scope pattern
+  W->>W: Sec-Fetch-Site, if sent, must be same-origin or none, else 403
+  W->>W: find the session by the cookie digest, from the address it signed in from, else 401; X-CSRF-Token must be its token, else 403
+  W->>W: check the scope pattern
   W->>W: this session read the same scope under 2 s ago, so answer with that read (meta.reused), no RPC and no audit line
   W->>W: that same read is still running, so wait for it (one request at most, 5 s at most), else 429 busy
   W->>W: at most one read per 2 s per operator for this endpoint, else 429 rate
@@ -368,12 +378,12 @@ promises a fresh one, and `/api/health` keeps none: a second tab within its 5 s 
 stateDiagram-v2
   [*] --> SignedOut
   SignedOut --> Active: Junos accepts the sign-in
-  Active --> Active: a foreground request resets the idle timer, X-JWicket-Background requests do not
+  Active --> Active: a foreground request with the CSRF token resets the idle timer, X-JWicket-Background requests do not
   Active --> Closed: sign-out with Origin and CSRF token
   Active --> Closed: idle 15 min or absolute 8 h
   Active --> Closed: the NETCONF session is lost
   Active --> Closed: the same Junos user signs in again (max_sessions_per_user)
-  Active --> Closed: Junos accepts a new sign-in from the same browser
+  Active --> Closed: Junos accepts a new sign-in from the same browser, from its address or by the same Junos user
   Active --> Closed: the daemon shuts down
   Closed --> SignedOut: device session closed, why it ended kept in a tombstone
 ```
@@ -385,12 +395,17 @@ audited as `session_ended`; the others have their own events ([section 3.2](#32-
 
 **Idle time counts the operator's activity, not polls.** A GET that carries
 `X-JWicket-Background: 1` is answered as usual but leaves the session's idle clock where it was.
-Every other request does reset it: a GET without the header or with any other value, and every
-POST, whatever its headers ([`api.is_background`](../src/jwicket/api.py)). The browser sends the
+Every other request that carries the session's CSRF token does reset it: a GET without the header
+or with any other value, and every POST, whatever its headers
+([`api.is_background`](../src/jwicket/api.py)). A request without the token never does; only
+`GET /api/session` and a sign-out refused for the token get that far without it
+([gap 8](#15-known-gaps-in-the-current-code)). The browser sends the
 header on every GET unless the operator used the keyboard, pointer, wheel or touch screen, or
 brought the tab back into view, since its last foreground request. When such input has waited 60 s
 without a foreground request to report it, the browser sends a keep-alive (`GET /api/session`), at
-most once a minute ([`static/js/api.js`](../src/jwicket/static/js/api.js)). So a console left
+most once a minute ([`static/js/api.js`](../src/jwicket/static/js/api.js)); when the answer names
+another token than the one it carried (another tab signed in since), it takes that token and sends
+the keep-alive once more. So a console left
 polling ends 15 minutes after its operator's last input. The header can only shorten a session:
 it skips one update of the idle clock and never moves a deadline later; an expired session is
 refused whatever the header says; and a forged header affects only the sender's own session. The
@@ -400,7 +415,9 @@ to the absolute limit.
 
 **Why a session ended.** When a session ends, the store keeps a tombstone under the digest of its
 cookie token: the reason and the time, nothing else (no user name, source, CSRF token, token or
-device data). A tombstone never authenticates anything. The store keeps at most
+device data). Beside it the store keeps a keyed digest of the peer that signed in, under a random
+key made at each start, not the address, so that only that peer is told (below). A tombstone never
+authenticates anything. The store keeps at most
 `max(64, 4 * max_sessions)` of them, drops the oldest when full, and drops any older than the
 absolute limit. None is kept after a shutdown (the memory is gone) or after a new sign-in from the
 same browser (its cookie is replaced). A request without a live session gets 401
@@ -414,7 +431,7 @@ there only when a tombstone gave the reason. The texts below are those at the de
 | `absolute` | The absolute limit passed | Your session reached its 8 h limit. |
 | `signed-out` | Sign-out, in this tab or another | You signed out in another tab or window. |
 | `session-lost` | The device session was lost. The 401 of the request that found it also carries `signed_out: true` | Your device session ended. Sign in again. |
-| `unknown` | A session cookie this process holds no tombstone for: dropped from the bounded list, older than the absolute limit, or a value it never issued | Your J-Wicket session has ended. |
+| `unknown` | A session cookie this process holds no tombstone for: dropped from the bounded list, older than the absolute limit, or a value it never issued. Also any session cookie, live or ended, presented from another address than its session signed in from | Your J-Wicket session has ended. |
 | `none` | No session cookie. After a restart this is what every browser gets, because the cookie name changes at each start | sign-in required |
 
 These 401s leave the cookie as it is, so every tab of the browser gets the same reason; the next
@@ -424,6 +441,29 @@ decision OD-09, whose default is no (the audit trail's `session_replaced` alread
 and which the owner may veto. A sign-in from a browser that still holds a session ends that
 session only once Junos has accepted the new password, so a failed sign-in leaves it alive; the new
 session always gets a new token, so a planted cookie still cannot fix a session.
+
+**A session answers only to the address it signed in from** (owner decision, 2026-12-09;
+[`auth/sessions.py`](../src/jwicket/auth/sessions.py)). The address is the TCP peer's IPv4
+address, or its IPv6 /64, as [`peer.peer_key`](../src/jwicket/peer.py) canonicalises it for the
+sign-in limits and the connection slots; an IPv4-mapped IPv6 address counts as the IPv4 address,
+and no header such as `X-Forwarded-For` is read. From any other address the cookie is answered as
+a token J-Wicket never issued: 401 `unknown`, and `GET /api/session` unauthenticated without
+`ended`, so that address is not told why or when the session ended either. The session is not
+refreshed and not ended, even when it has expired (the reaper ends it), so a sign-out, or a sign-in
+with another account, from that address does not sign the operator out. Each such request is
+audited as `session_refused` (aggregated). No setting turns this off. The cost: an operator whose
+address changes mid-session (a VPN reconnect, a move to another network, a new address lease) gets
+401 `unknown` and signs in again. Until then the browser's requests from the new address are audited
+as `session_refused`, as a replay would be. That sign-in, in the same browser and as the same Junos
+user, ends the earlier session, so it does not linger and push the account's other session out at
+the per-person limit. Ending it that way takes the account's password, which already gives
+everything the session gives. While a session slot is free, two sign-ins by that account would end
+it anyway at the default per-person limit. When every slot is taken and the account holds fewer
+sessions than that limit, both are refused with 503 and the session survives; only this path, with
+the cookie and the password, ends it and gives its slot to the new sign-in. Otherwise (another
+account, another browser, or the lab token, whose sessions are not per person) the earlier session
+keeps its slot and its device session until its idle limit, or until the per-person limit replaces
+it.
 
 ### 3.5 How failures reach the screen
 
@@ -476,12 +516,14 @@ never merges them.
 - Each scope has its own zones, address books, applications, policies and default policy. Address
   names resolve only inside the scope's own books (`test_lsys_resolves_in_its_own_books`). A
   deactivated LSYS or TSYS is marked and warned (`test_inactive_tenant_is_marked_and_warned`).
-- If the device rejects the full filter (for example a release without `tenants`), J-Wicket retries
-  with the root's security policies, zones and address books and its applications only, and the
-  snapshot says that logical systems, tenant systems, central-management connections
-  and the configured time zone are not shown. If there is no confirmed chassis cluster, one separate
-  committed configuration read asks only for the MNHA peer fields. A missing peer is not evidence
-  of standalone mode.
+- If the device rejects the full filter (for example a release without `tenants`), or Junos refuses
+  it to the login class (for example a class that may not view `chassis`), J-Wicket retries once
+  with only the security policies, zones, address books and applications at the top of the
+  configuration, and the snapshot says that logical systems, tenant systems, central-management
+  connections and the configured time zone are not shown; `config.fallback` says which
+  (`unsupported` or `denied`). A refused retry leaves the configuration panel `denied`. If the
+  retry succeeds and there is no confirmed chassis cluster, one separate committed configuration
+  read asks only for the MNHA peer fields. A missing peer is not evidence of standalone mode.
 - Flow sessions are root only: `/api/sessions` with any other scope is refused with 400. Whether an
   unscoped session list on a device with logical systems returns only the root logical system or
   all of them is **unknown** (Q-REL-01).
@@ -490,10 +532,16 @@ never merges them.
 
 **A user bound to one scope.** Junos confines them (verified). J-Wicket shows whatever Junos
 returns to that user, under their name in `read_as`. If the inference above holds, that reply looks
-like a root configuration, and J-Wicket would label it "Root system", which is wrong. This is
-[gap 6](#15-known-gaps-in-the-current-code). The fixture user `lsys-a-admin` in
-`tests/fixtures/cluster-lsys/` does not model confinement: the fixture returns the full
-configuration to every user. Q-AUTH-03 runs with an LSYS-bound and a TSYS-bound class and records
+like a root configuration, and J-Wicket labels it "Root system", which is wrong. Since 2026-12-09
+`meta.root_confirmed` is false unless the reply holds a global part J-Wicket asked for (any
+`system` or `chassis` statement) or a logical or tenant system
+([`inventory.root_confirmed`](../src/jwicket/junos/inventory.py)); after a filter fallback it is
+always false. When a configuration was read and it is false, a snapshot warning names the user;
+when no configuration was read, it is false with no warning and no scope. That a confined user's
+reply has none of these parts is **inferred**, pending a restricted-class device trial. This is
+[gap 6](#15-known-gaps-in-the-current-code), narrowed. The fixture user
+`lsys-a-admin` in `tests/fixtures/cluster-lsys/` does not model confinement: the fixture returns
+the full configuration to every user. Q-AUTH-03 runs with an LSYS-bound and a TSYS-bound class and records
 the root element of each reply.
 
 ## 5. Configuration groups
@@ -596,9 +644,13 @@ the RG0-secondary node can read the configuration over NETCONF is **unknown** (Q
   because the reply layout is unverified ([`facts.cluster`](../src/jwicket/junos/facts.py)).
 - `local_node` is always `null`: the reply does not say which node is serving the page (Q-HA-02).
 - `get-software-information` replies per node are shown as a node list.
-- A "not supported" error from the cluster RPC reads as standalone; any other error except denied
-  and timeout reads as standalone *with the reason shown*, because the standalone error wording is
-  undocumented.
+- The standalone reply, "error: Chassis cluster is not enabled" in the reply body or raised, is
+  `checks.cluster: not-enabled`, recorded on SRX4100 25.2R1-S1.4 for a super-user and a
+  `read-only` class ([recorded replies](../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md)). Any other
+  error, in the body or raised, is classified with the narrow patterns of
+  [`errors.classify`](../src/jwicket/junos/errors.py) (`denied`, `unsupported`, otherwise
+  `failed`) and leaves the mode `unknown`. Standalone also needs MNHA explicitly deactivated; each
+  `unknown` carries a reason J-Wicket writes from the checks.
 - Session lists keep each node's copy apart (`id` is `node:session-id`), but the server does not
   de-duplicate `Active` and `Backup` copies and does not pass the `node` option, so a cluster most
   likely sends both copies (**inferred**). On a reply with more than one node, `limit` counts
@@ -624,12 +676,14 @@ the RG0-secondary node can read the configuration over NETCONF is **unknown** (Q
 | `get-chassis-high-availability-information` (`show chassis high-availability information`) exists in the 24.4R2 RPC model | Verified (YANG) | [yang] |
 | Each node commits on its own | Inferred | [mnha] |
 
-**What J-Wicket does today:** if the cluster RPC says standalone and the configuration has an active
-(not deactivated) `chassis high-availability`, the HA panel says "Multinode High Availability is
-configured"
-([`api.read_snapshot`](../src/jwicket/api.py)). The MNHA status RPC is not on the allowlist, so
-node role, peer state and SRG states are not shown. A change preview (Spec 002) must say which
-node or nodes it will be committed on. Q-HA-03 settles detection and behaviour.
+**What J-Wicket does today:** if there is no recognised cluster reply and the configuration has an
+active (not deactivated) `chassis high-availability` peer, the HA panel says that Multinode High
+Availability is configured, that this device is one of two independent devices, that J-Wicket
+shows this device only, and that peer health and failover were not checked (`basis:
+configuration`, `peer_health: not-checked`; [`api._read_ha`](../src/jwicket/api.py)). The MNHA
+status RPC is not on the allowlist, so node role, peer state and SRG states are not shown. A
+change preview (Spec 002) must say which node or nodes it will be committed on. Q-HA-03 settles
+detection and behaviour.
 
 ## 7. Junos AAA
 
@@ -643,7 +697,7 @@ reset, trace, view; `read-only` = view; `unauthorized` = none. Permission flags 
 | Any sign-in | NETCONF over SSH | `system services netconf ssh` must be configured; "If you do not include the netconf statement, NETCONF connections are not permitted." A class restricted with allow/deny-commands must also allow `xml-mode`, `netconf` and `need-trailer`. | Verified ([netconf-stmt], [access-priv]) |
 | Device facts | `get-software-information` | Not researched | Unknown (inferred `view`) |
 | Overview health | `get-route-engine-information`, `get-performance-summary-information` | Not researched | Unknown (inferred `view`); replies recorded on SRX4100 25.2R1-S1.4 |
-| HA status | `get-chassis-cluster-status` | Not researched | Unknown |
+| HA status | `get-chassis-cluster-status` | Not researched | Unknown from the documentation. On SRX4100 25.2R1-S1.4 a `read-only` class (`view` only) got the same standalone reply as a super-user ([recorded replies](../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md)) |
 | Policy inventory | `get-configuration` of `security`, `applications`, `logical-systems`, `tenants`, `system time-zone`, `system services outbound-ssh`, `chassis high-availability` | Viewing `[edit security policies]` needs `security` ([policies-stmt]). `view-configuration` "can view all of the configuration excluding secrets, system scripts, and event options" ([access-priv]). Which bit shows `system time-zone`, `system services outbound-ssh` and `chassis high-availability` is not documented in the pages read; that `time-zone` needs the same bit as `outbound-ssh` is inferred. Reading the `time-zone` leaf is owner decision OD-05: the default ships it (no new RPC), and the owner may veto it. | Verified for `security`; the minimum set is unknown (Q-AUTH-03) |
 | Flow sessions | `get-flow-session-information` | `view` ("Required Privilege Level: view") | Verified ([sfs]) |
 | Syslog files | `get-log` (`show log`) | `trace` | `trace` needed: verified ([show-log], [perm-trace]). Predefined `read-only` therefore denied: inferred (Q-AUTH-03). `operator` includes `trace`: verified ([login-classes]) |
@@ -695,14 +749,21 @@ unconfigured one.
 
 - **Verified:** for hierarchies in `deny-configuration-regexps`, "it is not visible to the users in
   that class" ([access-priv]). So Junos omits, at least for deny rules.
-- **Unknown:** what `<get-configuration>` does when a class simply lacks a permission bit (for
-  example `security`), and the exact error for a denied operational RPC.
+- **Recorded** on SRX4100 25.2R1-S1.4: a `read-only` class's configuration reads are refused with
+  one `rpc-error` ("permission denied") per element J-Wicket asked for, not answered with those
+  parts left out ([recorded replies](../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md)). In the
+  [dev3 trial](evidence/2026-11-26-srx4100-dev3/README.md), the configuration read was `denied` and
+  the Junos audit named `chassis` as the hierarchy refused to a class without `interface`; that
+  record keeps no raw replies.
+- **Inferred:** on this release a missing permission bit is refused rather than omitted (two
+  classes observed; Q-AUTH-03).
+- **Unknown:** what other releases do, and the exact error for a denied operational RPC on them.
 
 What J-Wicket does with each case today:
 
 | Case | What J-Wicket shows | Test |
 | --- | --- | --- |
-| Refused with an error that reads as permission denied | The configuration panel is `denied`; no policy rows | `test_auditor_is_denied_the_configuration`, `test_denied_configuration` |
+| Refused with an error that reads as permission denied | One retry with the minimal filter (security and applications only), with a warning that the class may not view `[edit system]` or `[edit chassis]`; if that is refused too, the configuration panel is `denied`, with no policy rows | `test_auditor_is_denied_the_configuration`, `test_denied_configuration`, `RefusedFilterFallbackTests` |
 | The whole `<security>` subtree is missing | A warning naming the user: either nothing is configured, or their class cannot view it | `test_missing_security_section_is_not_presented_as_empty` |
 | Part of a subtree is missing (one zone pair, one logical system) | Nothing distinguishes it from "not configured" | None: this is [gap 7](#15-known-gaps-in-the-current-code) |
 
@@ -728,8 +789,9 @@ name, targets (address and port), services and whether the client is deactivated
 (`test_secret_never_returned_even_when_shaped_like_a_target`). The top bar shows "managed from"
 with the names of the clients in effect (a deactivated client is not named), and "managed from:
 not known" when the configuration could not be read, or when the device rejected the full
-configuration filter and J-Wicket fell back to the minimal one, which does not read central
-management. The Overview lists deactivated clients as deactivated. It does not yet
+configuration filter, or Junos refused it to the login class (`config.fallback: denied`), and
+J-Wicket fell back to the minimal one, which does not read central management. The Overview lists
+deactivated clients as deactivated. It does not yet
 tell Security Director Cloud from Mist from anything else; the host and port patterns above are
 candidates for that, to be confirmed by Q-MGMT-01. When no client in effect is found the chip is
 hidden; nothing on screen claims the device is unmanaged.
@@ -853,9 +915,15 @@ Juniper documents a packaged form with extra module files (`srcs`), which J-Wick
 - **Build line** (Spec 006 change D3). The header carries `features: result-files,build-line`; the
   daemon's start line ends ` version=<v> payload=<first 16 hex of payload_sha256>` (`payload=none`
   from `src/`), the audit `start` record carries `payload_sha256`, and `GET /api/session` returns
-  `build` (`null` from `src/`). The installers' health checks use these to prove the new build is
-  the one listening. Neither change relaxes a rule of `settings.py`. Neither D2 nor D3 was in the
-  build that ran on the lab SRX4100, so neither has run on a device.
+  `build` (`null` from `src/`); the sign-in reply repeats the same `version` and `build`, so the
+  browser's About panel shows the pair of the process that accepted the sign-in, even when the page
+  was loaded from an earlier process. The installers' health checks use these to prove the new build is
+  the one listening. Neither change relaxes a rule of `settings.py`. Both ran on the lab SRX4100
+  from dev5 on, owner-verified, not certified: the diagnostics wrote the two result files there
+  ([dev5 upgrade](evidence/2026-12-07-srx4100-dev5-upgrade/README.md)), and the start line and
+  `GET /api/session` named the build (`335c6ab81117a315` for dev5, `de3e45d37e359dd3` for dev6,
+  [dev6 upgrade](evidence/2026-12-07-srx4100-dev6-upgrade-m3/README.md)). The sign-in reply's
+  `build` came after dev6 (its `version` was already there) and has not run on a device.
 
 **Supervision** (**verified** by the spike for the spike daemon, and by [jet-file]):
 `daemonize` starts the app at commit; `respawn-on-normal-exit` restarts it after a clean exit as
@@ -879,7 +947,7 @@ Q-LOAD-01).
 | `/var/db/scripts/jet/jwicket.py` | a super-user-class account, `0644` | The bundle |
 | `/var/db/jwicket/` | the daemon account, `0700` | Settings and logs. Made once by root and given to that account: a super-user-class account cannot create it (verified on the lab SRX4100), and no installer creates or removes it |
 | `/var/db/jwicket/jwicket.ini` | the daemon account or root, not group- or world-writable (`0600` in the lab procedure) | Settings (fixed path, `DEFAULT_CONFIG_PATH`) |
-| `/var/db/jwicket/jwicket.log`, `audit.jsonl` | the daemon account, created `0600` | Diagnostic log and audit trail, only when `[log] file` and `[log] audit_file` name them (the lab procedure does); rotated at 1 MB with 3 backups by default. With `audit_file` unset the audit trail goes to the diagnostic log, and with `file` unset that goes only to standard error. |
+| `/var/db/jwicket/jwicket.log`, `audit.jsonl` | the daemon account, created `0600` | Diagnostic log and audit trail, only when `[log] file` and `[log] audit_file` name them (the lab procedure and the installers do); rotated at 1 MB with 3 backups by default. `file` is refused without `audit_file`, and the two must be separate files, neither a rotated copy of the other, because any client can rotate the diagnostic log. With both unset the audit trail goes to the diagnostic log, which goes only to standard error. |
 | `/var/db/jwicket/startup-refused.txt` | the daemon account, `0600` | Why the last start was refused |
 | `/var/db/jwicket/selftest-result.json`, `probe-result.json` | the daemon account, `0600` | The last self-test and probe output, when the directory is trusted (D2 above) |
 | `/var/db/jwicket/install-receipt.json` | the daemon account (the installing account), `0600` | The installers' advisory device receipt; the daemon's account can write it, so it never decides ownership ([Spec 006](specs/006-installation.md), INV-11) |
@@ -919,7 +987,7 @@ RPC for these views. Every read costs the device something, and Junos logs every
 
 | View | Server floor per operator | RPCs per request | Device-side cost |
 | --- | --- | --- | --- |
-| Inventory (`/api/inventory`) | 1 per 2 s | 3: `get-software-information`, `get-configuration` (filtered), `get-chassis-cluster-status` | Read on load, scope change and refresh; not polled |
+| Inventory (`/api/inventory`) | 1 per 2 s | 3: `get-software-information`, `get-configuration` (filtered), `get-chassis-cluster-status`. When the full filter is rejected or refused, 1 more `get-configuration` (the minimal filter) and, if that read succeeds and the cluster reply is not recognised, 1 for the MNHA peer fields | Read on load, scope change and refresh; not polled |
 | Export (`/api/export`) | 1 per 2 s, its own bucket | 3, the same read | On demand |
 | Flow sessions (`/api/sessions`, the list) | 1 per 1.5 s | 2: a (filtered) summary, then the rows. With a filter, plus one unfiltered summary at most every 30 s. When the match count is not known to be at most 500 the rows are skipped and the poll costs 1 RPC, plus the gauge when due (B6). | A list makes the SPUs send every matching session to the routing engine. A 2015 community-forum reply quoting the title of Juniper KB28956 says a large pull can drive routing-engine CPU to zero idle ([kb28956-thread]; the KB itself was not read). |
 | Session gauge (`/api/sessions?rows=none`, the Overview) | 1 per 1.5 s, its own bucket, so it never makes a Sessions poll answer 429 or the reverse | 1 unfiltered summary, or 0 when the gauge was read in the last 5 s; it takes no filters | A summary only; no session list |
@@ -982,11 +1050,11 @@ hand-written web server in the same position on the routing engine, without a PS
 | J-Web class | J-Web advisories | J-Wicket's control | Code | Tests |
 | --- | --- | --- | --- | --- |
 | Unauthenticated file upload or read | CVE-2023-28962, -28963, -36846, -36847, -36851 | No upload route. The only POST routes are sign-in and sign-out, with JSON bodies of at most 8 KiB and a required `Content-Length`. Static files come from an in-memory manifest keyed by a strict name pattern; no filesystem path is built from a request; nothing is written to disk from a request. | [`api.build_router`](../src/jwicket/api.py), [`resources.py`](../src/jwicket/resources.py), [`web/server.py`](../src/jwicket/web/server.py) | `test_put_delete_options_patch_head_are_405`, `test_unknown_and_non_allowlisted_paths_are_404`, `test_body_over_the_limit_is_413`, `test_chunked_body_is_411`, `test_wrong_content_type_or_body_is_400` ([`test_http_server.py`](../tests/test_http_server.py)); `ResourceTests.test_anything_else_is_refused` ([`test_api_units.py`](../tests/test_api_units.py)) |
-| Environment manipulation leading to code execution (PHP `PHPRC`) | CVE-2023-36844, -36845 | No CGI, no PHP, no subprocess, nothing from a request reaches the environment, an import or `exec`. Under Junos the daemon takes no arguments; settings come from one trusted file and unknown keys refuse the start. The bundle importer serves only embedded modules, and the bundle removes its own directory from `sys.path` before any other import, so files beside it cannot stand in for standard-library or PyEZ modules. | [`settings.py`](../src/jwicket/settings.py), [`app.py`](../src/jwicket/app.py), [`tools/bundle.py`](../tools/bundle.py) | `test_unknown_keys_refused`, `test_unknown_sections_refused`, `test_symlink_refused`, `test_wrong_owner_refused`, `test_read_trusted_text_reads_the_file_it_checked`, `test_owner_and_mode_come_from_the_opened_file`, `test_directory_owned_by_another_account_refused` ([`test_settings.py`](../tests/test_settings.py)); `BundleIsolationTests` ([`test_bundle.py`](../tests/test_bundle.py)); bundle self-test in CI (excluded modules not importable, payload digest, no module from the bundle's directory) |
-| Cross-site scripting | CVE-2024-21620 | CSP with no inline script or style and Trusted Types required. The UI builds DOM with `createElement` and `textContent`; a test bans `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `DOMParser` and inline handlers. API responses are ASCII JSON with `nosniff`; errors are JSON too. | [`web/http.py`](../src/jwicket/web/http.py), [`static/`](../src/jwicket/static/) | `test_csp_is_strict`, `test_response_json_is_ascii` ([`test_api_units.py`](../tests/test_api_units.py)); `test_headers_on_every_response_including_errors` ([`test_http_server.py`](../tests/test_http_server.py)); `test_no_html_or_code_injection_apis`, `test_scripts_are_external_with_no_inline_body`, `test_no_inline_style_or_event_handlers` ([`test_static.py`](../tests/test_static.py)) |
+| Environment manipulation leading to code execution (PHP `PHPRC`) | CVE-2023-36844, -36845 | No CGI, no PHP, and nothing from a request reaches the environment, an import or `exec`. No module of the daemon bundle (`src/jwicket` as `tools/bundle.py` embeds it, without `EXCLUDED_MODULES`) imports subprocess, `_posixsubprocess`, pty, multiprocessing, asyncio, concurrent, pickle, `_pickle`, marshal, shelve, runpy, code, codeop, imp, zipimport, builtins or `_ctypes`, or names `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, `os.fork*`, `eval`, `exec`, `compile`, `__import__` or `__builtins__`: `tools/bundle.py` refuses to build a bundle with such a module, and a test walks the same modules. Both read the source, so they catch the plain spellings (import statements, `os.<name>`, bare built-in names), not a name built at run time such as `getattr(os, "sys" + "tem")`. Among the embedded modules, `ctypes` is allowed in `pressure.py` only (it reads `kern.cp_time` from the C library already loaded), and `importlib.import_module` in `app.py` only, over the fixed `PROBE_MODULES`; the bundle file's own loader also calls it, over its embedded module names. The bundle importer `exec()`s only its own embedded module sources, which `PAYLOAD_SHA256` covers (the self-test recomputes it). The other J-Wicket code shipped to the device, the installer's op script, is outside this rule and starts no process itself either: it reads the veriexec state with `sysctlbyname` through `ctypes`, a fixed name into a fixed buffer, instead of running `sysctl` ([SECURITY.md, installer properties](../SECURITY.md#installer-properties-and-their-tests)); PyEZ's no-argument local `Device()`, which it opens, makes ncclient start `netconf`, as with the `lab-token` backend below. The on-box PyEZ, ncclient and paramiko are not J-Wicket modules and are not checked; paramiko and ncclient import subprocess themselves. With the `lab-token` backend, PyEZ's no-argument local `Device()` (`PyEzLocalSession`) makes ncclient run the fixed command `netconf` twice for each read, once through `/bin/sh` (`shell=True`) and once directly, as child processes that inherit the daemon's environment (`connect_ioproc` in ncclient's `manager.py`, `IOProc.connect` in `transport/third_party/junos/ioproc.py`). The `netconf` backend passes a loopback address, never the name `localhost` that selects that path, and `ssh_config` set to `/dev/null`, so it connects over SSH with no `ProxyCommand` and starts no process. All of this is **verified** in the source of junos-eznc 2.8.3, ncclient 0.7.1 and paramiko 5.1.0, the versions requirements-install.txt pins, and **inferred** for the copies on a device. The command is a constant, and nothing from a request reaches it or the environment it inherits. Under Junos the daemon takes no arguments; settings come from one trusted file and unknown keys refuse the start. The bundle importer serves only embedded modules, and the bundle removes its own directory from `sys.path` before any other import, so files beside it cannot stand in for standard-library or PyEZ modules. | [`settings.py`](../src/jwicket/settings.py), [`app.py`](../src/jwicket/app.py), [`tools/bundle.py`](../tools/bundle.py), [`junos/session.py`](../src/jwicket/junos/session.py) | `test_unknown_keys_refused`, `test_unknown_sections_refused`, `test_symlink_refused`, `test_read_trusted_text_reads_the_file_it_checked`, `test_owner_and_mode_come_from_the_opened_file`, `test_directory_owned_by_another_account_refused` ([`test_settings.py`](../tests/test_settings.py)); `SyntheticOwnerTests`, `SyntheticWalkTests` ([`test_file_trust_synthetic.py`](../tests/test_file_trust_synthetic.py): another account's file, root-owned and other links, link loops, without root); `ShippedModuleTests`, `BuildRefusalTests`, `BundleRuntimeTests` ([`test_shipped_code_bans.py`](../tests/test_shipped_code_bans.py)); `BundleIsolationTests` ([`test_bundle.py`](../tests/test_bundle.py)); bundle self-test in CI (excluded modules not importable, payload digest, no module from the bundle's directory) |
+| Cross-site scripting | CVE-2024-21620 | CSP with no inline script or style and Trusted Types required, with no policy allowed (`trusted-types 'none'`). The UI builds DOM with `createElement` and `textContent`; a test bans `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `DOMParser` and inline handlers. API responses are ASCII JSON with `nosniff`; errors are JSON too. | [`web/http.py`](../src/jwicket/web/http.py), [`static/`](../src/jwicket/static/) | `test_csp_is_strict`, `test_response_json_is_ascii` ([`test_api_units.py`](../tests/test_api_units.py)); `test_headers_on_every_response_including_errors` ([`test_http_server.py`](../tests/test_http_server.py)); `Http09Tests`, `HandlerErrorTests` ([`test_http_error_paths.py`](../tests/test_http_error_paths.py)); `test_no_html_or_code_injection_apis`, `test_scripts_are_external_with_no_inline_body`, `test_no_inline_style_or_event_handlers` ([`test_static.py`](../tests/test_static.py)); `TrustedTypesPolicyTests` ([`test_preauth_bounds.py`](../tests/test_preauth_bounds.py)) |
 | Missing authentication for a critical function; configuration left in temporary files | CVE-2023-36846, -36847, -36851; CVE-2024-21619 | Every API route except session status, sign-in and sign-out needs a session. Only modelled fields leave the read adapters; raw XML never does; outbound-SSH `secret` and `device-id` are never copied. No device data on disk: exports are built in memory; `Cache-Control: no-store` on every response. | [`api.py`](../src/jwicket/api.py), [`live.py`](../src/jwicket/live.py), [`junos/inventory.py`](../src/jwicket/junos/inventory.py) | `test_api_requires_a_session_cookie`, `test_planted_cookie_is_never_adopted`, `test_no_secret_in_any_response`, `test_audit_trail_never_holds_credentials` ([`test_http_server.py`](../tests/test_http_server.py)); `test_requires_sign_in` ([`test_live.py`](../tests/test_live.py)); `test_no_secret_or_device_id_in_serialised_inventory` ([`test_inventory.py`](../tests/test_inventory.py)); `test_inventory_filter_is_narrow` ([`test_session.py`](../tests/test_session.py)) |
-| XPath or command injection, with an administrator's session reused after logout | CVE-2024-39565 | RPC names are constants, except the report reads, whose `<type>` suffix comes from a fixed list (`REPORT_TYPES`) after the request's value is checked against it; every name is checked against an allowlist of read-only calls. Configuration filters are constants, sent by a separate method. Session filters are validated (prefix, port, protocol, application and interface patterns). Log files must be configured syslog files. A report expression is limited in characters and length and sent as an RPC parameter value, never CLI text. Every operator has their own device session; sign-out, timeout and session loss close it on the server. | [`junos/session.py`](../src/jwicket/junos/session.py), [`junos/sessions.py`](../src/jwicket/junos/sessions.py), [`junos/logs.py`](../src/jwicket/junos/logs.py), [`auth/sessions.py`](../src/jwicket/auth/sessions.py) | `test_allowlist_is_read_only`, `test_disallowed_rpc_never_reaches_the_device`, `test_disallowed_rpc_refused_before_pyez_is_touched` ([`test_session.py`](../tests/test_session.py)); `test_bad_values_are_refused`, `test_log_file_allowlist_and_validation`, `test_expression_validation` ([`test_live.py`](../tests/test_live.py)); `test_malformed_scope_is_400`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_remove_drop_close_all_close_devices`, `test_idle_expiry_closes_device` ([`test_auth.py`](../tests/test_auth.py)) |
-| Cross-site request forgery | None found: no 2023-2025 J-Web CVE is classed as CSRF in NVD ([nvd-jweb]) | Cookie `SameSite=Strict` and `HttpOnly`. `Origin` must equal the page origin on sign-in (which also stops login CSRF) and sign-out; sign-out also needs the CSRF token header. Every GET is read-only. | [`web/http.py`](../src/jwicket/web/http.py), [`api.py`](../src/jwicket/api.py) | `test_login_requires_same_origin`, `test_login_sets_a_strict_session_cookie`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_same_origin` ([`test_api_units.py`](../tests/test_api_units.py)) |
+| XPath or command injection, with an administrator's session reused after logout | CVE-2024-39565 | RPC names are constants, except the report reads, whose `<type>` suffix comes from a fixed list (`REPORT_TYPES`) after the request's value is checked against it; every name is checked against an allowlist of read-only calls. Configuration filters are constants, sent by a separate method. Session filters are validated (prefix, port, protocol, application and interface patterns). Log files must be configured syslog files. A report expression is limited in characters and length and sent as an RPC parameter value, never CLI text. Every operator has their own device session; sign-out, timeout and session loss close it on the server. A web session answers only to the address it signed in from, so its cookie replayed from another address, before or after sign-out, is an unknown token and cannot end the session without that account's password ([gap 8](#15-known-gaps-in-the-current-code)). | [`junos/session.py`](../src/jwicket/junos/session.py), [`junos/sessions.py`](../src/jwicket/junos/sessions.py), [`junos/logs.py`](../src/jwicket/junos/logs.py), [`auth/sessions.py`](../src/jwicket/auth/sessions.py) | `test_allowlist_is_read_only`, `test_disallowed_rpc_never_reaches_the_device`, `test_disallowed_rpc_refused_before_pyez_is_touched` ([`test_session.py`](../tests/test_session.py)); `test_bad_values_are_refused`, `test_log_file_allowlist_and_validation`, `test_expression_validation` ([`test_live.py`](../tests/test_live.py)); `test_malformed_scope_is_400`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_remove_drop_close_all_close_devices`, `test_idle_expiry_closes_device` ([`test_auth.py`](../tests/test_auth.py)); `StoreBindingTests`, `TombstoneBindingTests`, `SignOutBindingTests` ([`test_session_binding.py`](../tests/test_session_binding.py)) |
+| Cross-site request forgery | None found: no 2023-2025 J-Web CVE is classed as CSRF in NVD ([nvd-jweb]) | Cookie `SameSite=Strict` and `HttpOnly`. Every `/api/` request whose `Sec-Fetch-Site` is present and not `same-origin` or `none` gets 403 before its session is looked up, which also refuses a page on another port of the same host, which `SameSite` counts as the same site ([gap 8](#15-known-gaps-in-the-current-code)). Every signed-in route needs the CSRF token header, GETs included, and only a request with it refreshes the idle clock. `Origin` must equal the page origin on sign-in (which also stops login CSRF) and sign-out; sign-out also needs the token. Every GET is read-only. | [`web/http.py`](../src/jwicket/web/http.py), [`api.py`](../src/jwicket/api.py), [`static/js/api.js`](../src/jwicket/static/js/api.js) | `FetchSiteTests`, `CsrfTokenTests`, `SessionEndpointTests`, `OverHttpTests` ([`test_fetch_site.py`](../tests/test_fetch_site.py)); [`csrf.test.mjs`](../tests/js/csrf.test.mjs); `test_login_requires_same_origin`, `test_login_sets_a_strict_session_cookie`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_same_origin` ([`test_api_units.py`](../tests/test_api_units.py)) |
 
 ### Other classes in the same record
 
@@ -997,10 +1065,10 @@ hand-written web server in the same position on the routing engine, without a PS
 | Privilege-model error in Junos itself | CVE-2023-44182 (CLI, NETCONF and J-Web) | None beyond delegating to Junos: J-Wicket inherits it. Keep Junos current. | Q-AUTH-03 |
 | Password guessing | (not a J-Web CVE class) | Failed sign-ins limited per user name and source and per source; at most 2 sign-ins checked at once; requests that never reach Junos cost nothing, so they cannot lock anyone out; session cap and two sessions per user by default; Junos retry options behind it | `ThrottleTests` ([`test_auth.py`](../tests/test_auth.py)), `test_login_is_throttled_with_retry_after`, `test_requests_that_never_reach_junos_do_not_lock_anyone_out`, `test_spraying_user_names_hits_the_per_source_cap`, `test_too_many_concurrent_sign_ins_is_429`, `test_one_account_cannot_hold_every_slot`, `test_session_cap_is_503_and_closes_the_new_device_session` |
 | Session fixation | (not a J-Web CVE class) | A sign-in always issues a fresh token; a cookie the server did not issue is never adopted | `test_new_login_replaces_the_old_session`, `test_planted_cookie_is_never_adopted` |
-| Audit-trail flushing by unauthenticated clients | (not a J-Web CVE class) | Refusals of clients without a session are aggregated per (event, source, reason) in 60 s windows, at most 64 sources apart; session polls are recorded only when their filters or outcome change | `RefusalAggregationTests` ([`test_audit.py`](../tests/test_audit.py)), `test_unauthenticated_refusals_cannot_flush_the_audit_trail`, `test_repeated_polls_are_audited_once` |
+| Audit-trail flushing by unauthenticated clients | (not a J-Web CVE class) | Refusals of clients without a session are aggregated per (event, source, reason) in 60 s windows, at most 64 sources apart; session polls are recorded only when their filters or outcome change. The audit trail never shares the diagnostic log's file, which any client can rotate (`[log] file` is refused without a separate `audit_file`), and request data in a diagnostic line is cut to 256 bytes once escaped and written as UTF-8 | `RefusalAggregationTests` ([`test_audit.py`](../tests/test_audit.py)), `test_unauthenticated_refusals_cannot_flush_the_audit_trail`, `test_repeated_polls_are_audited_once`; `SeparateLogFilesTests`, `AccessLogBoundTests`, `DiagnosticLogFileBytesTests` ([`test_preauth_bounds.py`](../tests/test_preauth_bounds.py)) |
 | Slow or oversized requests holding connection slots | (not a J-Web CVE class) | One deadline for the TLS handshake and the whole request; request line and headers capped at 16 KiB; a read waits at most 5 s for the operator's previous read; at most one request per web session and endpoint waits for an identical read in flight, and any other gets 429 at once | `SlowClientTests`, `TlsDeadlineTests`, `HeadSizeTests`, `test_only_one_request_waits_for_the_read_in_flight` ([`test_http_server.py`](../tests/test_http_server.py)), `test_busy_device_session_is_429_not_a_queue` ([`test_live.py`](../tests/test_live.py)) |
-| Unattended sessions kept alive by polling | (not a J-Web CVE class) | A GET marked `X-JWicket-Background: 1` does not reset the idle clock; the header can only shorten a session, never extend it, and only the sender's own. Why a session ended is kept as a bounded tombstone holding only a reason and a time, which never authenticates ([section 3.4](#34-session-end)) | `BackgroundTouchTests`, `TombstoneTests` ([`test_auth.py`](../tests/test_auth.py)); `BackgroundRequestTests` ([`test_http_server.py`](../tests/test_http_server.py)) |
-| Spreadsheet formula injection through exports | (not a J-Web CVE class) | CSV cells starting `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'`; file names sanitised | `CsvInjectionTests` ([`test_http_server.py`](../tests/test_http_server.py)), `test_formula_prefixes_are_neutralised` ([`test_api_units.py`](../tests/test_api_units.py)) |
+| Unattended sessions kept alive by polling | (not a J-Web CVE class) | A GET marked `X-JWicket-Background: 1` does not reset the idle clock; the header can only shorten a session, never extend it, and only the sender's own. Why a session ended is kept as a bounded tombstone holding only a reason and a time, told only to the address the session signed in from, which never authenticates ([section 3.4](#34-session-end)) | `BackgroundTouchTests`, `TombstoneTests` ([`test_auth.py`](../tests/test_auth.py)); `BackgroundRequestTests` ([`test_http_server.py`](../tests/test_http_server.py)) |
+| Spreadsheet formula injection through exports | (not a J-Web CVE class) | CSV cells starting `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'`, by the server and by the browser's Logs and Sessions exports (one shared `csvCell` in `format.js`, its set checked against the server's); file names sanitised | `CsvInjectionTests` ([`test_http_server.py`](../tests/test_http_server.py)), `test_formula_prefixes_are_neutralised` ([`test_api_units.py`](../tests/test_api_units.py)); [`csv.test.mjs`](../tests/js/csv.test.mjs); `BrowserCsvParityTests` ([`test_csv_parity.py`](../tests/test_csv_parity.py)) |
 | A filter pattern that freezes the operator's own tab (regular-expression denial of service), typed or arriving in a crafted link | (not a J-Web CVE class) | User patterns run in J-Wicket's linear-time matcher, never in the browser's backtracking engine, over at most 2,048 characters of each text and at most 768 NFA states; lookaround and back-references are refused; Logs keeps a refilter time budget. Browser only: no pattern reaches the device or the daemon ([ADR 0013](adr/0013-user-regexes-run-in-a-linear-time-matcher.md)) | [`regexvm.test.mjs`](../tests/js/regexvm.test.mjs), [`query.test.mjs`](../tests/js/query.test.mjs) |
 
 The October 2026 advisories (JSA112187, JSA112188: pre-authentication CGI execution, root command
@@ -1025,7 +1093,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 - `GET /api/session` tells an unauthenticated client the J-Wicket version and sign-in backend,
   and, from a bundle, `build`, the first 16 hex characters of its payload digest (Spec 006 change
   D3; the digest names public code), and, to a client presenting the cookie of a session that
-  ended, why and when it ended (the 401s say the same). Nothing else about that session.
+  ended from the address that session signed in from, why and when it ended (the 401s say the
+  same). Nothing else about that session.
 - An operator whom Junos accepted but the session cap refused learns how many sessions are open and
   when one must end, without names or sources (owner decision OD-13's default).
 - A web session's last read per endpoint (the inventory snapshot, a sessions reply, a log file's
@@ -1033,12 +1102,18 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
   most 2 s and dropped at the session's next request or the reaper's next pass, within about 30 s
   more (owner decision OD-07's default). It is never handed to another web session.
 - The audit trail is local. By default (`[log] audit_file` unset) it is written to the diagnostic
-  log, which by default goes only to standard error; where a daemonized JET app's standard error
-  goes is unknown (Q-RT-02). With `audit_file` set it is a rotated file of `max_bytes` times
-  (`backups` + 1), about 4 MB at the defaults. It is not tamper-evident and not forwarded off the
-  device, and its retention is unmeasured ([SECURITY.md, known gap 9](../SECURITY.md#known-gaps)).
-  Junos's own `UI_NETCONF_CMD` records are the device-side trail.
-- The session cookie is not isolated by port ([gap 8](#15-known-gaps-in-the-current-code)).
+  log, which then goes only to standard error (`[log] file` is refused without `audit_file`);
+  where a daemonized JET app's standard error goes is unknown (Q-RT-02). With `audit_file` set it
+  is a rotated file of `max_bytes` times (`backups` + 1), about 4 MB at the defaults. It is not
+  tamper-evident and not forwarded off the device, and its retention is unmeasured
+  ([SECURITY.md, known gap 9](../SECURITY.md#known-gaps)). Junos's own `UI_NETCONF_CMD` records
+  are the device-side trail.
+- The session cookie is not isolated by port, so a service on another port of the same host
+  receives it. It can read the CSRF token from `GET /api/session` and read through the operator's
+  session only from the operator's own address: from behind the same NAT, from the same IPv6 /64,
+  or, on the development server, from the same machine. On a device still running an earlier
+  `--access tunnel` install every client is `127.0.0.1`, so the binding separates no one who can
+  open a tunnel to it ([gap 8](#15-known-gaps-in-the-current-code)).
 - A named account can be locked out on purpose by failing its sign-in, and 20 failed sign-ins a
   minute from one source address delay every operator's sign-in from it ([section 7](#7-junos-aaa)).
 - `language python3` lets unsigned Python run on the routing engine, which is a posture change in
@@ -1049,7 +1124,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 Each is an observation from reading the code on 2026-11-24, for the owners of those files and the
 Q-SEC-01 review, checked again against the code on 2026-11-25 after the UI follow-up. Gaps 1 and 2
 were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were closed on
-2026-12-08. They keep their numbers, with what changed, so that links to them still lead here.
+2026-12-08, and gaps 6 and 8 were narrowed on 2026-12-09. They keep their numbers, with what
+changed, so that links to them still lead here.
 
 1. **Closed: the session-list guard failed open.** It used to pull the rows with no 5,000-session
    check when the summary read failed or a filtered summary had no match count. Now
@@ -1093,18 +1169,52 @@ were closed in the code on 2026-11-24 and gap 3 was narrowed; gaps 4 and 5 were 
    wildcard bind (`0.0.0.0` or `::`) has no name to derive, so it is refused at startup unless
    `allowed_hosts` is set. Any other `Host` gets 421 before routing. The installer already sets
    `allowed_hosts`, so installed settings do not change.
-6. **Confined users' scope label.** [`list_scopes`](../src/jwicket/junos/inventory.py) always
-   labels the top of the reply "Root system". For an LSYS- or TSYS-bound user that label would be
-   wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
+6. **Narrowed: confined users' scope label.** [`list_scopes`](../src/jwicket/junos/inventory.py)
+   always labels the top of the reply "Root system". For an LSYS- or TSYS-bound user that label
+   would be wrong if Junos roots their reply at their scope ([section 4](#4-tenants-logical-systems-and-tenant-systems)).
+   Since 2026-12-09 the snapshot says so: `meta.root_confirmed` is false unless the reply holds a
+   global part J-Wicket asked for or a logical or tenant system, and when a configuration was read
+   and it is false, a warning names the user.
+   What remains: the label itself is unchanged, the rule is **inferred** (no LSYS- or TSYS-bound
+   reply is recorded), and a root read with nothing global in it gets the same warning.
 7. **Partial omission is invisible.** A configuration part hidden by a deny rule cannot be told from
    one that is not configured ([section 7](#omit-or-refuse)).
-8. **The session cookie is not isolated by port.** Cookies do not separate services by port
-   ([RFC 6265, section 8.5][rfc6265-85]): any other web service the operator's browser reaches on the
-   same host name receives the J-Wicket cookie. Under TLS, where the cookie is `Secure`, that is any
-   HTTPS service on the same host name, such as J-Web on the same management address. On the
+8. **Narrowed: the session cookie is not isolated by port.** Cookies do not separate services by
+   port ([RFC 6265, section 8.5][rfc6265-85]): any other web service the operator's browser reaches
+   on the same host name receives the J-Wicket cookie. Under TLS, where the cookie is `Secure`, that
+   is any HTTPS service on the same host name, such as J-Web on the same management address. On the
    development server it is any service on `127.0.0.1`. The random per-start suffix in the cookie
    name ([`web/http.py`](../src/jwicket/web/http.py)) only stops two J-Wicket daemons from
-   overwriting each other's cookie; it hides nothing.
+   overwriting each other's cookie; it hides nothing. `SameSite=Strict` does not help either:
+   another port of the same host is the same site. Since 2026-12-09 a page that such a service
+   serves can no longer read through the operator's session or keep it alive from the operator's
+   browser. Every `/api/` route, public ones included, refuses a request whose `Sec-Fetch-Site`
+   header is present and is not `same-origin` or `none` (403, `reason: fetch-site`) before its
+   session is looked up ([`api.fetch_site_refused`](../src/jwicket/api.py)); that browsers send the
+   header, and that a page cannot set it, is **inferred** from the Fetch Metadata specification and
+   was not checked in a browser. Every signed-in route needs the session's CSRF token, GETs
+   included (403, `reason: csrf`), and only a request that carries it refreshes the idle clock, so
+   `GET /api/session` from such a page answers but keeps nothing alive. The page cannot read the
+   token from that answer: it is another origin, and J-Wicket sends no CORS headers. A request
+   without `Sec-Fetch-Site` (curl, the installers, the lab tools, a browser too old to send it) is
+   let through to the token check, so such a browser is held back by the token alone.
+   [`test_fetch_site.py`](../tests/test_fetch_site.py) walks the router the daemon serves. Since
+   the same day a session also answers only to the address it signed in from (owner decision,
+   2026-12-09; [section 3.4](#34-session-end)): from any other address its cookie is answered as
+   an unknown token, which tells nothing about the session; it neither refreshes nor ends the
+   session, and is audited as `session_refused`. The address is the TCP peer's (an IPv4 address,
+   or an IPv6 /64), never a header. [`test_session_binding.py`](../tests/test_session_binding.py)
+   walks the same router, and checks that every session lookup in the daemon passes the request's
+   address. What remains: the cookie still reaches every such service, and one that receives it on
+   its own server side can send it to `GET /api/session`, read the token there and read through the
+   operator's session from the operator's own address: from behind the same NAT, from the same IPv6
+   /64, or, on the development server, where every client is a loopback address, from the same
+   machine. On a device still running an earlier `--access tunnel` install the daemon listens on
+   `127.0.0.1` behind sshd, so every client is `127.0.0.1` and the binding separates no one who can
+   open a tunnel to it. That the address a device's J-Wicket sees is the operator's, or the NAT's
+   in front of it, is **inferred**: J-Wicket listens directly, with no proxy in front, but no
+   device run has recorded it. The trade-off: an operator whose address changes mid-session must
+   sign in again ([section 3.4](#34-session-end) says what happens to the earlier session).
 
 ## 16. Where the product departs from the spike
 

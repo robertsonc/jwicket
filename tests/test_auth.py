@@ -12,7 +12,7 @@ from helpers import FakeClock, FakeDevice
 
 from jwicket.auth import throttle as throttle_mod
 from jwicket.auth.backends import LabTokenBackend, NetconfBackend, validate_secret, validate_username
-from jwicket.auth.sessions import SessionLimit, SessionStore
+from jwicket.auth.sessions import ANY_PEER, SessionLimit, SessionStore
 from jwicket.auth.throttle import LoginThrottle
 from jwicket.junos.errors import LoginRejected, LoginUnavailable
 
@@ -35,7 +35,7 @@ class SessionStoreTests(unittest.TestCase):
 
     def test_create_and_get(self) -> None:
         token, sess, _dev = self.create()
-        self.assertIs(self.store.get(token), sess)
+        self.assertIs(self.store.get(token, client=ANY_PEER), sess)
         self.assertEqual((sess.user, sess.backend, sess.source), ("alice", "netconf", "127.0.0.1"))
         self.assertGreaterEqual(len(token), 43)  # 32 random bytes, URL-safe
         self.assertGreaterEqual(len(sess.csrf), 43)
@@ -52,8 +52,8 @@ class SessionStoreTests(unittest.TestCase):
         self.create()
         for token in (None, "", "not-a-token"):
             with self.subTest(token=token):
-                self.assertIsNone(self.store.get(token))
-                self.assertIsNone(self.store.remove(token))
+                self.assertIsNone(self.store.get(token, client=ANY_PEER))
+                self.assertIsNone(self.store.remove(token, client=ANY_PEER))
 
     def test_tokens_and_csrf_are_unique(self) -> None:
         t1, s1, _ = self.create("a")
@@ -64,24 +64,24 @@ class SessionStoreTests(unittest.TestCase):
     def test_idle_expiry_closes_device(self) -> None:
         token, _sess, dev = self.create()
         self.clock.advance(99)
-        self.assertIsNotNone(self.store.get(token))  # also refreshes last_seen
+        self.assertIsNotNone(self.store.get(token, client=ANY_PEER))  # also refreshes last_seen
         self.clock.advance(99)
-        self.assertIsNotNone(self.store.get(token))  # sliding idle window
+        self.assertIsNotNone(self.store.get(token, client=ANY_PEER))  # sliding idle window
         self.clock.advance(101)
-        self.assertIsNone(self.store.get(token))
+        self.assertIsNone(self.store.get(token, client=ANY_PEER))
         self.assertEqual(dev.closed, 1)
         self.assertEqual(self.store.count(), 0)
-        self.assertIsNone(self.store.get(token))
+        self.assertIsNone(self.store.get(token, client=ANY_PEER))
         self.assertEqual(dev.closed, 1)
 
     def test_absolute_expiry_despite_activity(self) -> None:
         token, _sess, dev = self.create()
         for _ in range(5):
             self.clock.advance(60)
-            self.assertIsNotNone(self.store.get(token))
+            self.assertIsNotNone(self.store.get(token, client=ANY_PEER))
         self.assertEqual(self.clock.now - 1000.0, 300)
         self.clock.advance(1)
-        self.assertIsNone(self.store.get(token))
+        self.assertIsNone(self.store.get(token, client=ANY_PEER))
         self.assertEqual(dev.closed, 1)
 
     def test_cap_refuses_new_sessions_without_evicting(self) -> None:
@@ -90,8 +90,8 @@ class SessionStoreTests(unittest.TestCase):
         with self.assertRaises(SessionLimit):
             self.create("c")
         self.assertEqual(self.store.count(), 2)
-        self.assertIsNotNone(self.store.get(t1))
-        self.assertIsNotNone(self.store.get(t2))
+        self.assertIsNotNone(self.store.get(t1, client=ANY_PEER))
+        self.assertIsNotNone(self.store.get(t2, client=ANY_PEER))
         self.assertEqual((d1.closed, d2.closed), (0, 0))
 
     def test_expired_sessions_do_not_count_against_the_cap(self) -> None:
@@ -105,9 +105,9 @@ class SessionStoreTests(unittest.TestCase):
     def test_remove_drop_close_all_close_devices(self) -> None:
         t1, _s1, d1 = self.create("a")
         _t2, s2, d2 = self.create("b")
-        self.assertIsNotNone(self.store.remove(t1))
+        self.assertIsNotNone(self.store.remove(t1, client=ANY_PEER))
         self.assertEqual(d1.closed, 1)
-        self.assertIsNone(self.store.get(t1))
+        self.assertIsNone(self.store.get(t1, client=ANY_PEER))
         self.store.drop(s2, "device session lost")
         self.assertEqual(d2.closed, 1)
         self.store.drop(s2, "again")  # already gone: no second close
@@ -126,7 +126,7 @@ class SessionStoreTests(unittest.TestCase):
         reaped = self.store.reap()
         self.assertEqual([s.user for s in reaped], ["a"])
         self.assertEqual((d1.closed, d2.closed), (1, 0))
-        self.assertIsNotNone(self.store.get(t2))
+        self.assertIsNotNone(self.store.get(t2, client=ANY_PEER))
 
     def test_one_session_per_user_the_new_sign_in_replaces_the_oldest(self) -> None:
         """SECU-5: one account cannot hold every slot; a new sign-in by the same user closes its oldest."""
@@ -142,8 +142,8 @@ class SessionStoreTests(unittest.TestCase):
         self.assertEqual(store.count(), 1)
         self.assertEqual([d.closed for d in devices], [1, 1, 1, 0])
         self.assertEqual(len(replaced), 3)
-        self.assertIsNone(store.get(tokens[0]))
-        self.assertIsNotNone(store.get(tokens[-1]))
+        self.assertIsNone(store.get(tokens[0], client=ANY_PEER))
+        self.assertIsNotNone(store.get(tokens[-1], client=ANY_PEER))
         # Another person can still sign in.
         store.create(user="admin", backend="netconf", device=FakeDevice("admin"), source="127.0.0.1", user_key="admin")
         self.assertEqual(store.count(), 2)
@@ -179,7 +179,7 @@ class SessionStoreTests(unittest.TestCase):
         dev = ExplodingDevice("x")
         token, _ = self.store.create(user="x", backend="netconf", device=dev, source="127.0.0.1")
         with self.assertLogs("jwicket.sessions", level="WARNING") as logged:
-            self.assertIsNotNone(self.store.remove(token))
+            self.assertIsNotNone(self.store.remove(token, client=ANY_PEER))
         self.assertTrue(any("failed" in line for line in logged.output))
         self.assertEqual(dev.closed, 1)
         self.assertEqual(self.store.count(), 0)
@@ -196,33 +196,33 @@ class BackgroundTouchTests(unittest.TestCase):
 
     def test_background_get_does_not_extend(self) -> None:
         self.clock.advance(600)
-        self.assertIs(self.store.get(self.token, touch=False), self.sess)
+        self.assertIs(self.store.get(self.token, client=ANY_PEER, touch=False), self.sess)
         self.assertEqual(self.sess.last_seen, 1000.0)
         self.clock.advance(301)
-        self.assertIsNone(self.store.get(self.token, touch=False))
+        self.assertIsNone(self.store.get(self.token, client=ANY_PEER, touch=False))
         self.assertEqual(self.device.closed, 1)
 
     def test_background_get_still_refuses_an_expired_session(self) -> None:
         self.clock.advance(901)
-        self.assertIsNone(self.store.get(self.token, touch=False))
-        self.assertIsNone(self.store.get(self.token))  # and a foreground request cannot revive it
+        self.assertIsNone(self.store.get(self.token, client=ANY_PEER, touch=False))
+        self.assertIsNone(self.store.get(self.token, client=ANY_PEER))  # and a foreground request cannot revive it
         self.assertEqual(self.device.closed, 1)
 
     def test_foreground_get_extends(self) -> None:
         self.clock.advance(600)
-        self.assertIs(self.store.get(self.token), self.sess)
+        self.assertIs(self.store.get(self.token, client=ANY_PEER), self.sess)
         self.assertEqual(self.sess.last_seen, 1600.0)
         self.clock.advance(800)
-        self.assertIs(self.store.get(self.token, touch=False), self.sess)
+        self.assertIs(self.store.get(self.token, client=ANY_PEER, touch=False), self.sess)
         self.clock.advance(101)
-        self.assertIsNone(self.store.get(self.token))
+        self.assertIsNone(self.store.get(self.token, client=ANY_PEER))
 
     def test_background_never_outlives_the_absolute_limit(self) -> None:
         for _ in range(4):
             self.clock.advance(800)
-            self.assertIsNotNone(self.store.get(self.token))
+            self.assertIsNotNone(self.store.get(self.token, client=ANY_PEER))
         self.clock.advance(401)  # 3601 s after sign-in
-        self.assertIsNone(self.store.get(self.token, touch=False))
+        self.assertIsNone(self.store.get(self.token, client=ANY_PEER, touch=False))
 
 
 class TombstoneTests(unittest.TestCase):
@@ -252,11 +252,11 @@ class TombstoneTests(unittest.TestCase):
         idle, _ = self.create("bob")
         signed_out, _ = self.create("carol")
         lost, lost_sess = self.create("dave")
-        self.store.remove(signed_out)
+        self.store.remove(signed_out, client=ANY_PEER)
         self.store.drop(lost_sess, "device session lost")
         self.advance(901)
-        self.assertIsNone(self.store.get(idle))
-        got = {name: self.store.ended(token) for name, token in
+        self.assertIsNone(self.store.get(idle, client=ANY_PEER))
+        got = {name: self.store.ended(token, client=ANY_PEER) for name, token in
                (("replaced", replaced), ("idle", idle), ("signed-out", signed_out), ("session-lost", lost))}
         for reason, ended in got.items():
             with self.subTest(reason=reason):
@@ -270,47 +270,47 @@ class TombstoneTests(unittest.TestCase):
         token, _ = self.create()
         for _ in range(4):
             self.advance(800)
-            self.assertIsNotNone(self.store.get(token))
+            self.assertIsNotNone(self.store.get(token, client=ANY_PEER))
         self.advance(401)
-        self.assertIsNone(self.store.get(token))
-        ended = self.store.ended(token)
+        self.assertIsNone(self.store.get(token, client=ANY_PEER))
+        ended = self.store.ended(token, client=ANY_PEER)
         self.assertEqual(ended.reason if ended else None, "absolute")
 
     def test_reap_leaves_the_reason_too(self) -> None:
         token, _ = self.create()
         self.advance(901)
         self.assertEqual(len(self.store.reap()), 1)
-        ended = self.store.ended(token)
+        ended = self.store.ended(token, client=ANY_PEER)
         self.assertEqual(ended.reason if ended else None, "idle")
 
     def test_new_sign_in_and_shutdown_leave_none(self) -> None:
         mine, _ = self.create("alice")
-        self.store.remove(mine, reason="new-sign-in")
+        self.store.remove(mine, client=ANY_PEER, reason="new-sign-in")
         other, _ = self.create("bob")
         self.store.close_all()
-        self.assertIsNone(self.store.ended(mine))
-        self.assertIsNone(self.store.ended(other))
+        self.assertIsNone(self.store.ended(mine, client=ANY_PEER))
+        self.assertIsNone(self.store.ended(other, client=ANY_PEER))
         self.assertEqual(self.ended, [("alice", "new-sign-in"), ("bob", "shutdown")])
 
     def test_unknown_token_and_no_token(self) -> None:
         self.create()
         for token in (None, "", "never-issued"):
             with self.subTest(token=token):
-                self.assertIsNone(self.store.ended(token))
+                self.assertIsNone(self.store.ended(token, client=ANY_PEER))
 
     def test_a_tombstone_never_authenticates(self) -> None:
         token, _ = self.create()
-        self.store.remove(token)
-        self.assertIsNotNone(self.store.ended(token))
-        self.assertIsNone(self.store.get(token))
-        self.assertIsNone(self.store.get(token, touch=False))
-        self.assertIsNone(self.store.remove(token))
+        self.store.remove(token, client=ANY_PEER)
+        self.assertIsNotNone(self.store.ended(token, client=ANY_PEER))
+        self.assertIsNone(self.store.get(token, client=ANY_PEER))
+        self.assertIsNone(self.store.get(token, client=ANY_PEER, touch=False))
+        self.assertIsNone(self.store.remove(token, client=ANY_PEER))
         self.assertEqual(self.store.count(), 0)
 
     def test_tombstones_hold_only_a_reason_and_a_time(self) -> None:
         token, sess = self.create("alice")
-        self.store.remove(token)
-        ended = self.store.ended(token)
+        self.store.remove(token, client=ANY_PEER)
+        ended = self.store.ended(token, client=ANY_PEER)
         assert ended is not None
         self.assertEqual(set(vars(ended)) if hasattr(ended, "__dict__") else set(ended.__dataclass_fields__),
                          {"reason", "at_wall"})
@@ -327,7 +327,7 @@ class TombstoneTests(unittest.TestCase):
                                     user_key="alice")
             first = first or token
         self.assertEqual(store.tombstones(), 64)  # max(64, 4 * max_sessions)
-        self.assertIsNone(store.ended(first))  # the oldest went first
+        self.assertIsNone(store.ended(first, client=ANY_PEER))  # the oldest went first
         big = SessionStore(idle_s=900, absolute_s=3600, max_sessions=40, max_per_user=1, clock=self.clock,
                            wall_clock=self.wall)
         for _ in range(1000):
@@ -336,22 +336,22 @@ class TombstoneTests(unittest.TestCase):
 
     def test_old_tombstones_are_pruned(self) -> None:
         token, _ = self.create("alice")
-        self.store.remove(token)
+        self.store.remove(token, client=ANY_PEER)
         self.advance(3601)
-        self.assertIsNone(self.store.ended(token))
+        self.assertIsNone(self.store.ended(token, client=ANY_PEER))
         other, _ = self.create("bob")
-        self.store.remove(other)  # a write prunes what is older than absolute_s
+        self.store.remove(other, client=ANY_PEER)  # a write prunes what is older than absolute_s
         self.assertEqual(self.store.tombstones(), 1)
 
     def test_on_end_for_idle_absolute_and_shutdown(self) -> None:
         idle, _ = self.create("alice")
         self.advance(901)
-        self.assertIsNone(self.store.get(idle))
-        self.assertIsNone(self.store.get(idle))  # already ended: no second call
+        self.assertIsNone(self.store.get(idle, client=ANY_PEER))
+        self.assertIsNone(self.store.get(idle, client=ANY_PEER))  # already ended: no second call
         busy, _ = self.create("bob")
         for _ in range(4):
             self.advance(800)
-            self.store.get(busy)
+            self.store.get(busy, client=ANY_PEER)
         self.advance(401)
         self.store.reap()
         self.store.reap()
@@ -366,7 +366,7 @@ class TombstoneTests(unittest.TestCase):
         self.store.on_end = explode
         token, _ = self.create()
         with self.assertLogs("jwicket.sessions", level="WARNING"):
-            self.assertIsNotNone(self.store.remove(token))
+            self.assertIsNotNone(self.store.remove(token, client=ANY_PEER))
         self.assertEqual(self.store.count(), 0)
 
 
@@ -380,7 +380,7 @@ class SessionLimitTests(unittest.TestCase):
         clock.advance(100)
         token_b, _ = store.create(user="b", backend="netconf", device=FakeDevice("b"), source="s")
         clock.advance(500)
-        store.get(token_b)  # b was active just now
+        store.get(token_b, client=ANY_PEER)  # b was active just now
         with self.assertRaises(SessionLimit) as ctx:
             store.create(user="c", backend="netconf", device=FakeDevice("c"), source="s")
         refusal = ctx.exception

@@ -157,14 +157,13 @@ def invert_patch(text: str) -> str:
 
 
 def rollback_delta(history: Sequence[Any], rollback: int, compare: int) -> str:
-    """get-rollback-information as the NETCONF guide documents it ([netconf-pdf], verified): <rollback> is
-    the base, and '+' is what adding to the base gives the <compare> configuration. ``history[n].delta``
-    is what commit n added ('+') and removed ('-'), so base n+1 compared with n is that delta, and the
-    reversed order (base n, compare n+1) is its inverse. Only adjacent entries are ever asked for."""
-    if rollback == compare + 1:
-        return str(history[compare].delta) if compare < len(history) else ""
+    """Model get-rollback-information as observed on vSRX 24.4R2.21: patch from <compare> to <rollback>.
+    ``history[n].delta`` is the forward delta, so rollback n and compare n+1 return it; the opposite
+    request returns the inverse. Only adjacent entries are ever asked for."""
     if compare == rollback + 1:
-        return invert_patch(str(history[rollback].delta)) if rollback < len(history) else ""
+        return str(history[rollback].delta) if rollback < len(history) else ""
+    if rollback == compare + 1:
+        return invert_patch(str(history[compare].delta)) if compare < len(history) else ""
     raise AssertionError(f"get-rollback-information of non-adjacent entries {rollback} and {compare}")
 
 

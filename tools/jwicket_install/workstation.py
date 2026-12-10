@@ -443,9 +443,9 @@ class Executor:
     def _delta(self, sequence: int) -> Optional[str]:
         if sequence + 1 > transport.MAX_ROLLBACK:
             return None
-        # The older configuration (n+1) is the base and the newer (n) is compared with it, so '+' means added
-        # by commit n ([netconf-pdf] "Compare Two Previous (Rollback) Configurations Using NETCONF", verified).
-        reply = self._read("get-rollback-information", rollback=str(sequence + 1), compare=str(sequence))
+        # Junos vSRX 24.4R2.21 returns the patch from <compare> to <rollback>: n+1 is the
+        # older comparison and n is the newer target. '+' must be what commit n added.
+        reply = self._read("get-rollback-information", rollback=str(sequence), compare=str(sequence + 1))
         return transport.output_text(reply, ("configuration-output", "output", "rollback-information"))
 
     def preflight(self, *, method: Method, nonce: Optional[str]) -> Preflight:
@@ -506,6 +506,7 @@ class Executor:
             prior.pending is plan.Pending.OTHER
             and newest is not None
             and newest.sequence == 0
+            and newest.user == self.user
             and any(t.startswith("jwicket-bootstrap") for t in newest.texts)
         ):
             delta = self._delta(0)
@@ -514,12 +515,16 @@ class Executor:
                 found = plan.recognise_bootstrap(prior, method=method, user=self.user, nonce=nonce, delta_text=delta)
                 if found is not None:
                     prior = plan.mark_own_bootstrap(prior, found)
+        # Only this account's entries with an installer comment are read (INV-08); the direction guard
+        # (spec 7.9) fails closed when a newer entry is not one of them.
         for entry in prior.history:
-            if entry.sequence not in deltas and any(plan.is_installer_comment(t) for t in entry.texts):
+            if entry.sequence not in deltas and plan.is_own_entry(entry, self.user):
                 delta = self._delta(entry.sequence)
                 if delta is not None:
                     deltas[entry.sequence] = delta
-        evidence = plan.ownership_from_history(prior.history, deltas, user=self.user)
+        evidence = plan.ownership_from_history(prior.history, deltas, committed=prior.direct, user=self.user)
+        if evidence.mismatch is not None:
+            self.say(plan.sanitize_display(plan.history_mismatch_line(evidence.mismatch), limit=600))
         return Preflight(facts, prior, evidence, deltas)
 
     # -- refusals and the gate ------------------------------------------------------------------------
@@ -2051,7 +2056,7 @@ class Executor:
             f"Workstation receipt: {'bundle ' + receipt_ws.bundle_version if receipt_ws else 'none'}; "
             f"device receipt (advisory): {'bundle ' + receipt_dev.bundle_version if receipt_dev else 'none'}"
         )
-        if receipt_ws is not None and pre.evidence.history_available:
+        if receipt_ws is not None and pre.evidence.history_available and pre.evidence.mismatch is None:
             agree = set(receipt_ws.statements_added) <= pre.evidence.keys | set(receipt_ws.statements_present_before)
             self.say(
                 f"Commit history and the workstation receipt {'agree' if agree else 'disagree'} about what "

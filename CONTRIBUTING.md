@@ -97,7 +97,8 @@ python3 -m venv .venv
 make test                                      # unit and HTTP integration tests (unittest)
 make lint RUFF=.venv/bin/ruff                  # ruff check src tests tools deploy
 make typecheck MYPY=.venv/bin/mypy             # mypy --strict, Python 3.8 target (oldest mypy accepts)
-node --test tests/js/*.test.mjs                # query language and log parser (no packages)
+make test-js                                   # Node tests, then regexvm with modifier groups on
+make coverage-js                               # the browser modules' coverage table (Node 22.5 or later)
 make bundle                                    # build dist/jwicket.py, then self-test it isolated
 make bundle-check                              # fail if dist/jwicket.py differs from a fresh build
 make test PYTHON=python3.7                     # the floor interpreter, if you have it
@@ -106,7 +107,24 @@ make test PYTHON=python3.7                     # the floor interpreter, if you h
 CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same checks on every pull
 request: ruff and mypy; the tests and an isolated bundle self-test on Python 3.7, 3.9, 3.11 and 3.13;
 the Node tests; and a bundle job that builds twice, fails if the builds differ, and publishes the
-bundle with its SHA-256. The JS tests have no Makefile target; run the `node` command above.
+bundle with its SHA-256. `make test-js` runs the Node tests as the `js` job does: all of them, then
+`regexvm.test.mjs` and `query.test.mjs` again with `--js-regexp-modifiers` (Node 22 reads `(?i:...)`
+only with the flag) and `JWICKET_REQUIRE_REGEXP_MODIFIERS=1`, which fails the run instead of skipping
+their modifier-group cases. mypy also checks `tests/fakes_junos.py`, `tests/fakes_onbox.py`,
+`tests/install_support.py` and `tests/helpers.py`, so each installer fake keeps the interface it
+stands in for; [`tests/test_fake_interfaces.py`](tests/test_fake_interfaces.py) checks their method
+names and parameters on every Python the tests run on.
+
+Coverage is reported, not yet enforced in CI. The `coverage` job writes the browser modules' table
+to the run's summary, as `make coverage-js` prints it; tests that hold a time budget can fail under
+the instrumentation, so it is not a test result. Python coverage waits until `requirements-dev.txt`
+pins its tools, coverage among them, by hash; today it pins ruff and mypy by version only. The
+settings are already in [`pyproject.toml`](pyproject.toml) (`[tool.coverage.*]`): branches,
+`src/jwicket` and `tools`, the device-only exclusions with their reasons, and the floor, 86% (86.1%
+measured on 2026-12-09: Python 3.9 on macOS with the installer's dependencies, coverage 7.2.7).
+`make coverage COVERAGE=<a coverage you installed>` runs them and fails below the floor. It needs
+coverage 7.2 or later, the first to read `exclude_also`, and below Python 3.11 its `toml` extra
+(`coverage[toml]`): without it, coverage refuses a `pyproject.toml` that has `[tool.coverage.*]`.
 
 ### Installer, Ansible, container and workflow checks
 
@@ -172,12 +190,18 @@ network.
 Pre-releases are lab-only and unsupported (owner decision,
 [ADR 0011](docs/adr/0011-owner-decisions-lab-gated-install.md)); the process is
 [Spec 006, section 11](docs/specs/006-installation.md#11-release-workflow). Published so far:
-`v0.1.0.dev2` to `v0.1.0.dev5` ([releases](https://github.com/robertsonc/jwicket/releases));
+`v0.1.0.dev2` to `v0.1.0.dev6` ([releases](https://github.com/robertsonc/jwicket/releases));
 `v0.1.0.dev1` stayed a draft. Each tag needs the owner's go.
 
 1. **Bump the three versions together** in one reviewed pull request to `main`:
    `src/jwicket/__init__.py`, `pyproject.toml` and `tools/jwicket_install/__init__.py`, in PEP 440
-   form `X.Y.Z.devN` ([`tests/test_version.py`](tests/test_version.py) requires them equal).
+   form `X.Y.Z.devN` ([`tests/test_version.py`](tests/test_version.py) requires them equal). In the
+   same pull request, rename `## Unreleased` in [`CHANGELOG.md`](CHANGELOG.md) to
+   `## vX.Y.Z.devN (<date>)`, check its `Changed` and `Known limitations` parts, and start a new
+   `## Unreleased`, empty or with only the two part headings; once it has text, the tests hold it
+   to the rules of a release section. The release notes copy the renamed section; without it, or
+   with the previous release not yet recorded in `docs/releases/`, the workflow's `build` job fails
+   ([Spec 006, section 11.6](docs/specs/006-installation.md#116-release-notes)).
 2. **Before the tag**, the owner checks that the repository settings of Spec 006 section 11.2 are on
    (immutable releases; a tag ruleset letting only the owner create `v*` tags; branch protection with
    review on `main`; environment `lab-prerelease`; variable `JWICKET_IMMUTABLE_RELEASES=true`;
@@ -187,20 +211,40 @@ Pre-releases are lab-only and unsupported (owner decision,
    pushes the tag. Nobody else creates a `v*` tag.
 4. **What [`release.yml`](.github/workflows/release.yml) does:** `verify` (tag pattern, the three
    versions, the commit on `main`, the immutable-releases variable); `test` on Python 3.7 (the SRX's,
-   on ubuntu-22.04), 3.9 and 3.13; `build` on 3.12 (`dist/jwicket.py` twice and compared, the
-   isolated self-test, the op script, the installer wheel, `requirements-install.txt`, `SHA256SUMS`
-   and the release notes); `rebuild` on 3.7, 3.9 and 3.13, which must give the same `SHA256SUMS`; `attest`; and `publish`, which creates a draft
-   pre-release in the `lab-prerelease` environment, publishes it, runs `gh release verify` and
-   `verify-asset`, and deletes the release (the tag stays) if that fails. A `workflow_dispatch` run
-   is a dry run and never publishes.
+   on ubuntu-22.04), 3.9 and 3.13; `lint`, `js`, `install-test` and `install-autospec`, the commands
+   of the `ci.yml` jobs of the same names (`ansible`, `actionlint`, `container` and `coverage` run only in CI;
+   [Spec 006, section 11.3](docs/specs/006-installation.md#113-jobs) says why); `build` on 3.12,
+   only after all of these pass (`dist/jwicket.py` twice and compared, the isolated self-test, the
+   op script, the installer wheel, `requirements-install.txt`, `SHA256SUMS` and the release notes);
+   `rebuild` on 3.7, 3.9 and 3.13, which must give the same `SHA256SUMS`; `attest`; and `publish`,
+   which creates a draft pre-release in the `lab-prerelease` environment, publishes it, runs
+   `gh release verify` and `verify-asset`, and deletes the release (the tag stays) if that fails. A
+   `workflow_dispatch` run is a dry run and never publishes.
 5. **The release record.** After publication, run
    `make release-record TAG=vX.Y.Z.devN REPO=<owner>/<repo>`: it downloads the assets, verifies
    them, and writes `docs/releases/<tag>.sha256sums`, byte-identical to `SHA256SUMS`. Open a pull
    request with it; once the owner's review merges it to `main`, it is the provenance source the
    installers and the op script's operators read (P-C). In a private repository without attestations
    the release stays a draft until the owner signs `SHA256SUMS` (`VERIFY=signature`;
-   [docs/releases/README.md](docs/releases/README.md)).
-6. **Reproduce a release** from the tagged commit with the commands in its release notes (P-D):
+   [docs/releases/README.md](docs/releases/README.md)). `make release-record` refuses a `gh` older
+   than 2.93.0.
+6. **An Alpha Exit record, if there is one.** The notes are built before any Alpha Exit record can
+   exist, so they say there is none. Once the owner's Alpha Exit record for the tag is on `main`,
+   by a reviewed pull request, with a `## Known limitations` section written one paragraph or list
+   item to a line (it is copied unchanged, as a `CHANGELOG.md` section is), save the published notes
+   and prepare the new ones:
+
+   ```
+   gh release view <tag> --repo <owner>/<repo> --json body --jq .body > notes.md
+   python3 tools/release_record.py alpha-exit --tag <tag> --repo <owner>/<repo> --notes notes.md --record docs/<path>.md --record-commit <commit on main> --out notes-alpha.md
+   ```
+
+   `alpha-exit` reads the record with local `git` only (fetch `main` first: the commit must be on
+   `origin/main`), never calls GitHub, and prints the
+   `gh release edit <tag> --repo <owner>/<repo> --notes-file notes-alpha.md` command; read the file,
+   then run that command yourself. Whether an immutable release keeps its notes editable is
+   inferred, for the owner to confirm under governance D14.
+7. **Reproduce a release** from the tagged commit with the commands in its release notes (P-D):
 
    ```
    git checkout <commit>
@@ -295,10 +339,12 @@ ADR first.
   CSP violations.
 - **Strict Content-Security-Policy** ([`web/http.py`](src/jwicket/web/http.py)): no inline script,
   no inline style, no `style` attribute (`setAttribute('style', ...)`); setting CSSOM properties
-  (`el.style.x = ...`) is fine. Trusted Types are required, so the UI never parses strings as HTML
-  or code: no `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`,
-  `new Function`, `DOMParser` or inline event handlers. Build DOM with `createElement` and
-  `textContent`. [`tests/test_static.py`](tests/test_static.py) enforces this.
+  (`el.style.x = ...`) is fine. Trusted Types are required and no policy may be created
+  (`trusted-types 'none'`), so the UI never parses strings as HTML or code: no `innerHTML`,
+  `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `DOMParser` or
+  inline event handlers. Build DOM with `createElement` and `textContent`.
+  [`tests/test_static.py`](tests/test_static.py) enforces this, and `TrustedTypesPolicyTests`
+  ([`tests/test_preauth_bounds.py`](tests/test_preauth_bounds.py)) that no policy is created.
 - **No external URLs** in any asset (`test_no_external_urls`).
 - **No device data in browser storage.** `localStorage` holds UI preferences and query text the
   operator explicitly saved (Spec 004 UI-004-05), never device replies, every access wrapped in
@@ -332,8 +378,9 @@ ADR first.
 - Test what a device would refuse too: denied reads, unsupported RPCs, malformed replies, lost
   sessions.
 - Browser modules with logic (`query.js`, `logparse.js`) have Node tests in [`tests/js/`](tests/js/).
-- Before you push: `make test`, `make lint`, `make typecheck`, `node --test tests/js/*.test.mjs`,
-  `make bundle`.
+  [`modules.test.mjs`](tests/js/modules.test.mjs) imports every browser module except `main.js` in
+  Node, so a module must not touch `document` or `window` when it is imported.
+- Before you push: `make test`, `make lint`, `make typecheck`, `make test-js`, `make bundle`.
 
 ## Security rules
 
@@ -436,6 +483,10 @@ The rules for what counts are in [governance, section 6](docs/governance.md#6-ev
    cell.
 
 ## Commits and pull requests
+
+J-Wicket is licensed under the [Apache License, Version 2.0](LICENSE) ([NOTICE](NOTICE)). Inbound
+equals outbound: by opening a pull request you submit your contribution under that license, as its
+section 5 provides, with no further terms. Submit only work you have the right to license that way.
 
 ### Commits
 

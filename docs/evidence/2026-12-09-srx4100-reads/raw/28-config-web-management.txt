@@ -1,0 +1,4 @@
+### show configuration system services web-management | display set | no-more
+set system services web-management https system-generated-certificate
+set system services web-management https interface fxp0.0
+set system services web-management session session-limit 255

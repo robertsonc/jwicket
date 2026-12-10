@@ -24,6 +24,7 @@
 
 import { h, icon, put, stateCard, skeleton, setTicking, viewSub, vis } from '../dom.js';
 import * as fmt from '../format.js';
+import { haBadge as haBadgeText, peerHealth } from '../ha.js';
 import { Gauge } from '../widgets/gauge.js';
 import { Sparkline } from '../widgets/sparkline.js';
 import { TimeChart } from '../widgets/timechart.js';
@@ -770,14 +771,11 @@ class Overview {
   }
 
   haBadge(ha) {
-    if (ha.status && ha.status !== 'ok') return h('span', { class: 'ha-badge' }, `HA ${ha.status}`);
-    if (ha.mode === 'standalone') {
-      // CRT-11: the server says why standalone is not certain (a fallback filter, a failed read).
-      return ha.message ? h('span', { class: 'ha-badge', title: fmt.plain(ha.message) }, 'standalone?') : h('span', { class: 'ha-badge' }, 'standalone');
-    }
-    if (ha.mode === 'chassis-cluster') return h('span', { class: 'ha-badge cluster dev-text' }, v(`chassis cluster${ha.cluster_id ? ` ${ha.cluster_id}` : ''}`));
-    if (ha.mode === 'mnha') return h('span', { class: 'ha-badge cluster' }, 'multinode HA');
-    return h('span', { class: 'ha-badge' }, 'HA unknown');
+    // The configured mode with its reason as the title (ha.js); peer health is a pill of its own.
+    const b = haBadgeText(ha);
+    const badge = h('span', { class: ['ha-badge', b.cls, b.device && 'dev-text'], title: b.title }, b.device ? v(b.text) : b.text);
+    const peer = peerHealth(ha);
+    return peer ? [badge, h('span', { class: 'pill muted', title: peer.title }, `peer health ${peer.text}`)] : badge;
   }
 
   haBlock(ha, dev) {
@@ -785,7 +783,7 @@ class Overview {
       return h('div', { class: 'dev-ha' }, stateCard({ status: ha.status, message: ha.message, title: 'High availability status could not be read', compact: true }));
     }
     if (ha.mode !== 'chassis-cluster') {
-      // Standalone can carry a reason ("Chassis cluster status was not available ..."); say it.
+      // Every mode but a cluster carries its reason ("Chassis cluster is not enabled. ..."); say it.
       return ha.message ? h('div', { class: 'dev-ha' }, h('p', { class: 'small muted dev-text' }, vis(ha.message))) : null;
     }
     const hosts = new Map((dev.nodes || []).map((n) => [n.node, n.hostname]));

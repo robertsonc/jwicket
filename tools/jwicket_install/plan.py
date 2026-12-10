@@ -6,10 +6,12 @@ docs/evidence/2026-11-24-srx4100-lab). So no assignment expressions, positional-
 ``f"{x=}"``, run-time ``typing.Protocol``/``Literal``/``Final``/``TypedDict``, ``functools.cached_property``,
 ``str.removeprefix``/``removesuffix``, dict union, ``math.prod`` or ``Path.readlink``; a test parses every
 installer module with ``feature_version=(3, 7)``. Every Junos statement, CLI command and warning text the
-installers use lives here, so no method carries its own copy (principle P1). The installer itself has not
-run against a device: every device-facing fact below is labelled verified (a Juniper source, the
-2026-11-23 vSRX spike or the 2026-11-24 SRX4100 lab run, "verified on SRX4100"), inferred or unknown, and
-every installer step is unverified until lab test Q-INST-06.
+installers use lives here, so no method carries its own copy (principle P1). Only M1 and M3 have run
+this plan against a device (one lab SRX4100, owner-verified, not certified, as ``DEVICE_STATUS`` says;
+the owner's alpha decision, docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md, also reports an
+M1 install on a standalone lab vSRX): every device-facing fact below is labelled verified (a Juniper
+source, the 2026-11-23 vSRX spike or the 2026-11-24 SRX4100 lab run, "verified on SRX4100"), inferred or
+unknown, and every installer step stays uncertified until lab test Q-INST-06.
 
 Scope cuts and revisions applied (lead engineer): the setup mode (bundle change D1, ``jwicket_setup.py``,
 statements S6/S7, the ``setup`` stage, check C1) is deferred, so S6 and S7 are reserved and never planned.
@@ -56,7 +58,8 @@ use ``directory_fallback(user)``), ``STATE_DIR_ROOT_STEP`` (the verified root co
 ``LAB_HARDWARE_PROMPT`` and ``LAB_HARDWARE_ANSWER`` (``lab_hardware_matches(typed)``), ``MANAGED_WARNING``,
 ``COMMIT_SCRIPTS_WARNING``, ``VERIEXEC_WARNING``, ``NOT_EVIDENCE``, ``PLAIN_HTTP_WARNING``,
 ``GROUP_LAYOUT_WARNING``, ``OFFLINE_STAMP``, ``KEEP_SESSION_OPEN``, ``NOT_REMOVED_BY_TOOL``,
-``NETCONF_NOT_CHECKED``, ``TUNNEL_WITHDRAWN``; ``WARNINGS`` maps each warning id (the constant's name) to
+``NETCONF_NOT_CHECKED``, ``TUNNEL_WITHDRAWN``, ``HISTORY_MISMATCH`` (``<why>`` marker; use
+``history_mismatch_line(why)``); ``WARNINGS`` maps each warning id (the constant's name) to
 its text; ``warning_text(id, user)``. ``REFUSALS`` maps each refusal code to ``(message, override flag or
 None)``.
 
@@ -92,7 +95,8 @@ layout), ``Statement``, ``FileStep``, ``Check`` / ``CHECKS`` (C1 reserved, C9 re
 
 Functions: ``make_statement``, ``stage_lines``, ``build_bootstrap``, ``bootstrap_comment``,
 ``recognise_bootstrap``, ``own_bootstrap_pending``, ``mark_own_bootstrap``, ``build_install_plan``,
-``build_revert_stage``, ``ownership_from_history``, ``build_uninstall_plan``, ``check_invariants``,
+``build_revert_stage``, ``ownership_from_history`` (``committed``: the direction guard), ``is_own_entry``,
+``delta_disagreement``, ``history_mismatch_line``, ``build_uninstall_plan``, ``check_invariants``,
 ``render_settings``, ``settings_sha256``, ``lab_gate_matches``, ``lab_hardware_matches``,
 ``structural_unexpected``, ``headers_outside``, ``parse_patch``, ``patch_text``, ``apply_lines``,
 ``expand_groups``, ``statement_key_of``, ``receipt_for_run``, ``confirm_allowed``, ``is_installer_comment``,
@@ -2614,11 +2618,16 @@ class InstallPlan:
 
 @dataclass(frozen=True)
 class OwnershipEvidence:
-    """What Junos's own commit history says this installer added (INV-11, spec 7.9)."""
+    """What Junos's own commit history says this installer added (INV-11, spec 7.9).
+
+    ``mismatch`` is why the history failed the direction guard (ownership_from_history), or None. A history
+    that fails it is still available, so the receipts never stand in for it, but it credits nothing: the
+    shared statements stay ('sources disagree') and no pending commit is the own bootstrap."""
 
     history_available: bool
     added: FrozenSet[Pair]
     sequences: Tuple[int, ...] = ()
+    mismatch: Optional[str] = None
 
     @property
     def keys(self) -> FrozenSet[str]:
@@ -3361,9 +3370,10 @@ def recognise_bootstrap(
     Exactly: the newest history entry has commit-confirmed set, is by ``user``, carries the comment
     'jwicket-bootstrap <kind>[ <nonce>]' (in comment or log), nothing is scheduled or prepared, and the
     entry's committed delta adds exactly the bootstrap's statements (the language statement optional for
-    the on-box kinds) and removes nothing. ``delta_text`` is that delta in patch form, '+' meaning added by
-    the newest commit: get-rollback-information with rollback 1 (the base) and compare 0 ([netconf-pdf],
-    verified direction; the reply shape is Q-INST-01's).
+    the on-box kinds), removes nothing, and agrees with the raw committed configuration (the direction
+    guard, delta_disagreement, spec 7.9). ``delta_text`` is that delta in patch form, '+' meaning added by
+    the newest commit: get-rollback-information with rollback 0 (newer) and compare 1 (older;
+    NETCONF direction verified on vSRX 24.4R2.21).
     Cut C5: this narrow exception to R-PENDING is an owner decision open for veto."""
     if method not in BOOTSTRAP_KIND:
         return None
@@ -3388,6 +3398,9 @@ def recognise_bootstrap(
         return None
     delta = parse_patch(delta_text)
     if delta.problems or delta.removed or not delta.added:
+        return None
+    # The direction guard (spec 7.9): what the newest commit added must be in the committed configuration.
+    if delta_disagreement(delta, prior.direct) is not None:
         return None
     if kind == "netconf":
         required = {make_statement("S8", "bootstrap")}
@@ -3455,20 +3468,122 @@ def mark_own_bootstrap(prior: PriorState, bootstrap: Bootstrap) -> PriorState:
 # ------------------------------------------------------------------------------------------------
 
 
-def ownership_from_history(
-    history: Sequence[CommitEntry], deltas: Mapping[int, str], *, user: Optional[str] = None
-) -> OwnershipEvidence:
-    """Replay the installer's own commits, oldest first: an entry counts when its comment or log is an
-    installer comment (and, with ``user``, it was committed by that account) and its committed delta
-    ('show system rollback <n+1> compare <n>': the older configuration is the base, so in patch form '+'
-    is what entry n added, [netconf-pdf], verified; the reply shape is Q-INST-01's) was read
-    and parses. Other commits are ignored; a delta that does not parse is not evidence."""
-    net: Set[Pair] = set()
-    sequences: List[int] = []
-    for entry in sorted(history, key=lambda e: e.sequence, reverse=True):
-        if not any(is_installer_comment(t) for t in entry.texts):
+# The direction guard (spec 7.9). Which way round get-rollback-information answers is verified on vSRX
+# 24.4R2.21 and, through the CLI, on SRX4100 25.2R1-S1.4 (spec 12); other releases are unverified. A delta
+# read the other way round is the inverse of what its commit did: replayed, it credits the installer with what
+# it removed and shows its own bootstrap as a removal. So before history counts, the installer's newest change
+# to a statement it writes must agree with the committed configuration the preflight read, and no newer commit
+# may be one whose delta was not read: only the installer's own deltas are read (INV-08). Nothing changed
+# those statements after that change, so a disagreement is taken to mean the direction (inferred).
+HISTORY_MISMATCH = (
+    "Commit history is not used to decide what this installer added: <why>. Shared statements stay, and no "
+    "pending commit is taken for this installer's bootstrap."
+)
+
+
+def history_mismatch_line(why: str) -> str:
+    """The one line an executor prints when ownership evidence failed the direction guard."""
+    return HISTORY_MISMATCH.replace("<why>", why)
+
+
+# What the direction guard compares: every pair at or under a statement path (S1 to S14) or a stanza this
+# installer deletes whole, in either layout, and the top-level 'apply-groups jwicket'. The select-only read
+# walks each of those subtrees whole (state.WALKED, groups jwicket), so a child such as 'netconf ssh port'
+# is compared too: whether a presence statement is configured depends on its children.
+_GUARDED_PATHS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
+    *((spec.key, spec.path) for spec in STATEMENT_TABLE),
+    *STANZA_KEYS.items(),
+)
+# The select-only read keeps a value only for state.KEEP_VALUE_LEAVES; any other value becomes
+# 'h:<16 hex>' (state._token_hash), so the read cannot show whether it equals a value in a delta.
+_HASHED_VALUE = "h:"
+
+
+def _guard_of(pair: Pair) -> Optional[Tuple[str, str]]:
+    """The J-Wicket key and path, as the pair names it (the group prefix included), under which the
+    direction guard compares ``pair``, or None when it does not compare it."""
+    key, value = pair
+    if key == "apply-groups":
+        return (APPLY_KEY, key) if value == GROUP_NAME else None
+    tokens = tuple(key.split(" "))
+    lead: Tuple[str, ...] = ()
+    if tokens[: len(GROUP_PREFIX)] == GROUP_PREFIX:
+        lead, tokens = GROUP_PREFIX, tokens[len(GROUP_PREFIX) :]
+    for name, path in _GUARDED_PATHS:
+        if tokens[: len(path)] == path:
+            return name, " ".join((*lead, *path))
+    return None
+
+
+def _guarded_change(delta: PatchDelta) -> Tuple[List[Tuple[Pair, str]], List[Tuple[Pair, str]]]:
+    """The compared pairs a delta adds and removes, each with how to name it. A pair on both sides is no
+    change: Junos may render a leaf-list whole ('- apply-groups [ a ]; + apply-groups [ a b ];')."""
+
+    def named(pairs: FrozenSet[Pair]) -> List[Tuple[Pair, str]]:
+        out: List[Tuple[Pair, str]] = []
+        for pair in sorted(pairs):
+            guard = _guard_of(pair)
+            if guard is not None:
+                name, path = guard
+                exact = pair[0] == path
+                out.append((pair, f"{name} ({path})" if exact else f"a statement under {name} ({path})"))
+        return out
+
+    return named(delta.added - delta.removed), named(delta.removed - delta.added)
+
+
+def _changes_guarded(delta: PatchDelta) -> bool:
+    added, removed = _guarded_change(delta)
+    return bool(added or removed)
+
+
+def _may_hold(committed: StatementSet, pair: Pair) -> bool:
+    """``committed`` may hold ``pair`` although it does not hold it exactly: a value the read hashed sits
+    at the pair's key, or at a key the pair's own key extends (the patch keeps such a leaf's value in its
+    path, _split_leaf)."""
+    key = pair[0]
+    return any(v.startswith(_HASHED_VALUE) and (k == key or key.startswith(k + " ")) for k, v in committed.pairs)
+
+
+def delta_disagreement(delta: PatchDelta, committed: StatementSet) -> Optional[str]:
+    """Why a commit's delta (patch form, '+' what that commit added) contradicts ``committed``, the raw
+    select-only read of the committed configuration (PriorState.direct), or None. The caller passes the
+    newest change to these statements, so every pair it adds is configured exactly and no pair it removes
+    is. Only the guarded pairs are compared (_GUARDED_PATHS). Uncertainty disagrees: a delta that does not
+    parse, an added pair the read holds only as a hash, and a removed pair the read may hold as a hash. A
+    presence statement counts by its exact pair, so 'ssh;' is not configured when 'ssh { port 830; }' is.
+    The text names only J-Wicket's own keys and paths, never a device value."""
+    if delta.problems:
+        return "its delta does not parse"
+    added, removed = _guarded_change(delta)
+    for pair, what in added:
+        if pair in committed.pairs:
             continue
-        if user is not None and entry.user != user:
+        if _may_hold(committed, pair):
+            return f"its delta adds {what}, whose value the read keeps only as a hash, so it cannot be compared"
+        return f"its delta adds {what}, which is not configured"
+    for pair, what in removed:
+        if pair in committed.pairs:
+            return f"its delta removes {what}, which is still configured"
+        if _may_hold(committed, pair):
+            return f"its delta removes {what}, whose value the read keeps only as a hash, so it cannot be compared"
+    return None
+
+
+def is_own_entry(entry: CommitEntry, user: Optional[str]) -> bool:
+    """An entry the executors read the delta of for ownership: an installer comment (in comment or log), by
+    ``user`` when given. Another account's delta is unfiltered device text that may hold secrets (INV-08),
+    so it is never read; the direction guard fails closed instead (spec 7.9)."""
+    return any(is_installer_comment(t) for t in entry.texts) and (user is None or entry.user == user)
+
+
+def _counted(
+    history: Sequence[CommitEntry], deltas: Mapping[int, str], user: Optional[str]
+) -> List[Tuple[int, PatchDelta]]:
+    """The installer's own entries, oldest first, whose delta was read and parses (ownership_from_history)."""
+    out: List[Tuple[int, PatchDelta]] = []
+    for entry in sorted(history, key=lambda e: e.sequence, reverse=True):
+        if not is_own_entry(entry, user):
             continue
         delta_text = deltas.get(entry.sequence)
         if delta_text is None:
@@ -3476,10 +3591,71 @@ def ownership_from_history(
         delta = parse_patch(delta_text)
         if delta.problems:
             continue
+        out.append((entry.sequence, delta))
+    return out
+
+
+def _direction_disagreement(
+    history: Sequence[CommitEntry], counted: Sequence[Tuple[int, PatchDelta]], committed: StatementSet
+) -> Optional[str]:
+    """Why the history fails the direction guard, or None. The installer's newest counted change to a guarded
+    statement decides (delta_disagreement). Only the installer's own deltas are read (INV-08), so an entry
+    newer than that change that is not one of its counted entries (another account's commit, Junos's own
+    rollback of an unconfirmed stage, or an installer entry whose delta was not read or does not parse) may
+    have changed those statements, and the check cannot be made: it fails closed. None is returned only
+    after the comparison agreed."""
+    changes = [(s, d) for s, d in counted if _changes_guarded(d)]
+    if not changes:
+        return "no commit of this installer in it changes a J-Wicket statement, so the direction cannot be checked"
+    sequence, delta = min(changes, key=lambda change: change[0])
+    own = {s for s, _ in counted}
+    newer = sorted(e.sequence for e in history if e.sequence < sequence and e.sequence not in own)
+    if newer:
+        return (
+            f"history entry {newer[0]} is newer than this installer's last change to a J-Wicket statement "
+            f"(entry {sequence}) and is not one of its commits with a delta that was read and parses; other "
+            "accounts' deltas are not read, so the direction cannot be checked"
+        )
+    found = delta_disagreement(delta, committed)
+    if found is not None:
+        return (
+            f"history entry {sequence}, the newest change to a J-Wicket statement: {found}, so Junos may return "
+            "the rollback delta the other way round on this release (Q-INST-01)"
+        )
+    return None
+
+
+def ownership_from_history(
+    history: Sequence[CommitEntry],
+    deltas: Mapping[int, str],
+    *,
+    committed: StatementSet,
+    user: Optional[str] = None,
+) -> OwnershipEvidence:
+    """Replay the installer's own commits, oldest first: an entry counts when its comment or log is an
+    installer comment (and, with ``user``, it was committed by that account) and its committed delta
+    (NETCONF get-rollback-information with rollback n and compare n+1, verified on vSRX 24.4R2.21:
+    in patch form '+' is what entry n added) was read
+    and parses. Other commits are ignored; a delta that does not parse is not evidence.
+
+    The direction guard first (spec 7.9): the installer's newest counted entry whose delta changes a guarded
+    statement must agree with ``committed``, the raw select-only read of the committed configuration
+    (delta_disagreement), and every newer entry must be a counted one. The executors read only the deltas of
+    entries is_own_entry accepts (the pending bootstrap among them): another account's delta is never read.
+    When the check fails, or cannot be made, the evidence is still available, so the receipts never stand in
+    for it, but it credits nothing, and ``mismatch`` says why."""
+    counted = _counted(history, deltas, user)
+    if not counted:
+        return OwnershipEvidence(False, frozenset(), ())
+    sequences = tuple(s for s, _ in counted)
+    why = _direction_disagreement(history, counted, committed)
+    if why is not None:
+        return OwnershipEvidence(True, frozenset(), sequences, mismatch=why)
+    net: Set[Pair] = set()
+    for _, delta in counted:
         net -= set(delta.removed)
         net |= set(delta.added)
-        sequences.append(entry.sequence)
-    return OwnershipEvidence(bool(sequences), frozenset(net), tuple(sequences))
+    return OwnershipEvidence(True, frozenset(net), sequences)
 
 
 def _receipt_added(receipt: Optional[Receipt]) -> FrozenSet[str]:
@@ -3489,11 +3665,16 @@ def _receipt_added(receipt: Optional[Receipt]) -> FrozenSet[str]:
 
 
 def _owned_shared(key: str, evidence: OwnershipEvidence, prior: PriorState) -> Tuple[bool, str]:
-    """Spec 7.9: history and workstation record agree, or (history unavailable) both receipts agree."""
+    """Spec 7.9: history and workstation record agree, or (history unavailable) both receipts agree. A
+    history that failed the direction guard is not unavailable: it decides nothing, and the statement stays."""
     ws = key in _receipt_added(prior.workstation_receipt)
     dev = key in _receipt_added(prior.device_receipt)
     if key in (prior.workstation_receipt.statements_present_before if prior.workstation_receipt else ()):
         return False, "present before install (workstation record)"
+    if evidence.mismatch is not None:
+        # The direction guard failed: the history contradicts the device, or cannot be checked against it. The
+        # receipts' fallback is for a history that is absent, so it does not apply, even when both list it.
+        return False, "sources disagree: the commit history failed the direction check (spec 7.9)"
     if evidence.history_available:
         history = key in evidence.keys
         if history and ws:

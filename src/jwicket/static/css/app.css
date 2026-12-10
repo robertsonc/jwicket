@@ -1146,6 +1146,19 @@ pre {
   font: var(--fs-meta) var(--font-mono);
 }
 
+/* The pre-release label (about.js PRERELEASE_LABEL): on the sign-in card at every width, and in the
+   About panel. Body text on an amber tint, like .warn-box, so it reads in every scheme and theme. */
+.prerelease {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--amber-line);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--text);
+  font: 600 var(--fs-meta)/1.4 var(--font-ui);
+}
+
 .notice-box,
 .error-box,
 .warn-box {
