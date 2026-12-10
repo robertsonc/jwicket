@@ -8,7 +8,7 @@
 | Decides scope | Project owner. G1 sign-off: the named security reviewer |
 | Code | [`live.py`](../../src/jwicket/live.py), [`junos/sessions.py`](../../src/jwicket/junos/sessions.py), [`junos/logs.py`](../../src/jwicket/junos/logs.py), [`junos/session.py`](../../src/jwicket/junos/session.py) (allowlist, `LOGS_FILTER`), [`api.py`](../../src/jwicket/api.py) (401 and 429 bodies, reuse of a read just made), [`auth/sessions.py`](../../src/jwicket/auth/sessions.py) (idle clock, why a session ended), browser engines [`static/js/query.js`](../../src/jwicket/static/js/query.js) and [`static/js/logparse.js`](../../src/jwicket/static/js/logparse.js) |
 | Tests | [`test_live.py`](../../tests/test_live.py), [`test_http_server.py`](../../tests/test_http_server.py) and [`test_auth.py`](../../tests/test_auth.py) (web sessions, reuse), [`tests/js/query.test.mjs`](../../tests/js/query.test.mjs), [`tests/js/logparse.test.mjs`](../../tests/js/logparse.test.mjs), corpus [`tests/fixtures/log-samples/`](../../tests/fixtures/log-samples/README.md) |
-| Decisions it rests on | [ADR 0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md); Spec 001 for policy and zone context. For section 5.8: [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md) (accepted 2026-11-29, not built) |
+| Decisions it rests on | [ADR 0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md); Spec 001 for policy and zone context. For section 5.8: [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md) (accepted 2026-11-29; not built, except the browser's 429 hold-off key, section 5.8.3) |
 
 ## 1. Status
 
@@ -168,13 +168,17 @@ signed-in operator, Spec 001's included, answers a request without a live web se
   absolute limit, and is lost when the daemon restarts. A sign-in that replaces the browser's own
   session, and a shutdown, leave none.
 - `GET /api/session` while signed out adds `ended: {reason, at}` when such a record exists.
-- Idle time counts from the last foreground request. A GET carrying `X-JWicket-Background: 1` is
-  answered as usual but does not reset the idle clock; any other value, and any POST, is
-  foreground. The header can only shorten a session, and only the sender's own
-  (`BackgroundRequestTests` in `test_http_server.py`; `test_auth.py`). The browser sends it on every
-  GET made without operator input since its last foreground request, so timed polls alone never
-  keep a session alive; when the operator was active but no foreground request went out within
-  60 s, it sends one `GET /api/session` to say so, at most once a minute
+- Idle time counts from the last foreground request that carries the session's CSRF token. A GET
+  carrying `X-JWicket-Background: 1` is answered as usual but does not reset the idle clock; any
+  other value, and any POST, is foreground. A request without the token never resets it
+  ([architecture, gap 8](../architecture.md#15-known-gaps-in-the-current-code)). The header can
+  only shorten a session, and only the sender's own (`BackgroundRequestTests` in
+  `test_http_server.py`; `test_auth.py`). The browser sends it on every GET made without operator
+  input since its last foreground request, so timed polls alone never keep a session alive; when
+  the operator was active but no foreground request went out within 60 s, it sends one
+  `GET /api/session` with the token to say so, at most once a minute. When the answer names
+  another token (another tab of the browser signed in since, so the server did not count it), the
+  browser takes it and sends the keep-alive once more
   ([`static/js/api.js`](../../src/jwicket/static/js/api.js)).
 
 ### 5.2 Sessions
@@ -578,12 +582,12 @@ device did not report, except busy CPU and the mean over SPUs.
 ### 5.8 Read pressure: backing off when the routing engine is busy
 
 **Amendment of 2026-11-27, revised 2026-11-29. Accepted by the owner on 2026-11-29 (governance
-D22); not built.** The owner's answers to open questions 15 to 20 of the same day are written into
+D22); not built, except the browser's 429 hold-off key (5.8.3, AC-004-39).** The owner's answers to open questions 15 to 20 of the same day are written into
 this section; open question 15 still needs the security reviewer (D1). Recorded with [ADR 0016](../adr/0016-reads-back-off-under-routing-engine-load.md). Every number in
 this section marked P*n* is a provisional default, chosen without device data, and stays
 provisional until Q-LOAD-04 measures it on a qualified platform and the owner writes the result
-here. Until this section is built, J-Wicket behaves as sections 5.2 to 5.5 say, which is the same
-at any routing-engine load.
+here. Until the rest of this section is built, J-Wicket behaves as sections 5.2 to 5.5 say, which is the
+same at any routing-engine load.
 
 **Revision of 2026-11-29.** The owner asked that the SRX itself be responsible for limiting
 J-Wicket, with no part played by the browser, and that a taxed device answer 429. So the daemon,
@@ -710,10 +714,13 @@ not in the table: they are browser-side downloads of what the tab already holds
   request for a while, which is what 429 says. The browser already honours `Retry-After` on a 429
   and holds that request back until then ([`api.js`](../../src/jwicket/static/js/api.js), `notBefore`),
   so the back-off needs no new client timing. A 503 would read as J-Wicket being down.
-- **One client change is needed.** The browser keys its 429 hold-off by path and log source
-  ([`api.js`](../../src/jwicket/static/js/api.js), `bucket`), so a pressure 429 on
-  `/api/sessions?rows=list` would also hold back `rows=none` and silence the count and gauge for
-  P13. The key gains `rows` for `/api/sessions`. AC-004-39.
+- **One client change was needed.** The browser keyed its 429 hold-off by path and log source
+  only, so a pressure 429 on `/api/sessions?rows=list` would also have held back `rows=none` and
+  silenced the count and gauge for P13. The hold-off key now includes `rows=none` for
+  `/api/sessions` ([`api.js`](../../src/jwicket/static/js/api.js), `bucket`; tested in
+  [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs)). The pacing gap stays per path and
+  log source, so the Overview still sends its list read 1.6 s after its summary read. AC-004-39: the
+  key is built; the `high` line and the dimmed rows are not.
 - A pressure 429 is not a failure in the view's sense: the last rows stay, dimmed, with their age,
   and the red line of 5.8.4 shows. A rate 429 inside a raised floor is unchanged: `reason: "rate"`,
   `interval_s` set to the floor in force, plus `pressure_level`.
@@ -926,8 +933,9 @@ output styles, clusters and multi-SPU platforms are not recorded. Q-REL-01.
   a scalar. J-Wicket does not send `node primary` or `node local`, so cluster lists transfer both
   copies. The development server's `cluster-lsys` fixture serves a synthetic two-node table in that
   shape: each session on both nodes under the same id, the node1 copy with zero counters and no role
-  field. Whether a real XML reply keeps the same id on both nodes is **unknown** (the CLI sample
-  shows it for CLI text only).
+  field, except one profile whose copies carry `session-state` `Active` and `Backup` (J-Wicket's
+  inferred reading of that element), so both of the browser's paths show. Whether a real XML reply
+  keeps the same id on both nodes is **unknown** (the CLI sample shows it for CLI text only).
 - `parse_summary` sums each count over the SPUs of one node and takes the largest node's `active`,
   `max` and `matching` (each node holds a copy of every session), and lists the nodes in `nodes`.
   `failed` is not summed across nodes: on more than one node the top-level `failed` is `null` and
@@ -1096,7 +1104,10 @@ puts RT_FLOW there: **unknown** (Q-LOG-01). The operator-facing `where` text for
   until 2026-11-25 they used `TCP RST`, which is not in the table
   (`LiveModelTests.test_every_fixture_close_reason_is_documented`,
   `.test_devserver_sample_holds_only_documented_close_reasons`). Which reason a fixture session gets
-  is the fixture's choice, not device behaviour.
+  is the fixture's choice, not device behaviour. One reason outside the table, `SYNTHETIC
+  undocumented reason`, is kept apart in a profile's `close_undocumented` (`branch`, `branch-edge`)
+  so that the browser's verbatim path shows; `test_fixture_cases.py` checks that it is not one of the
+  28.
 - The browser ([`logparse.closeReason`](../../src/jwicket/static/js/logparse.js)) matches the 28
   strings case-insensitively and groups them, separated here by semicolons as above: normal (TCP
   FIN; response received), reset (TCP CLIENT RST; TCP SERVER RST), timeout (idle Timeout; aged out;
@@ -1126,20 +1137,22 @@ puts RT_FLOW there: **unknown** (Q-LOG-01). The operator-facing `where` text for
 
 The Sessions and Logs views are part of UI v2. These are requirements. "Engine" means the
 pure-logic module exists and is unit-tested; "open" means not yet confirmed in the view; "built
-(fixtures)" means the UI follow-up of 2026-11-25 built it in the view against the development
-server's fixtures, which is not a sign-off and not qualification. The views are built and committed
-and have been exercised by hand on the development server, but no requirement has been signed off
-against AC-004-20 yet.
+(fixtures)" means the view has it, built against the development server's fixtures, which is not a
+sign-off and not qualification. The views are built and committed and have been exercised by hand
+on the development server. On 2026-11-29 a browser check compared the views with UI-004-01 to
+UI-004-42 on the fixtures ([record](../evidence/2026-11-29-ac-004-20-browser-check/README.md));
+where a row says "2026-11-29 check: Pass", "Partial" or "Fail", that is its result there. No
+requirement has been signed off against AC-004-20 yet.
 
 **Shared**
 
 | ID | Requirement | Status |
 | --- | --- | --- |
 | UI-004-01 | One query language for Sessions, Logs and Policies: `OR`/`or`/`\|\|`, `AND`/`and`/`&&` or juxtaposition, `NOT`/`not`/`-`/`!`, parentheses, `key op value` with `= != >= <= > < ~` (`~` regex, browser only), `key:value`, bare text, quoted strings, `/regex/flags` (run in J-Wicket's linear-time matcher; lookaround and back-references refused, section 9), `v1\|v2` alternatives, CIDR-aware addresses, sizes with k/M/G, durations with s/m/h, `*` wildcards. Parse errors inline with position, never thrown | Engine |
-| UI-004-02 | Pushdown planner: only positive, top-level AND-ed `=`/`:` terms on device-capable keys go to the device (Sessions: `src dst sport dport proto app iface`; log files: up to 4 plain words to `contains`, negated words to `exclude`; reports: an `expression`). Everything else filters in the browser. Each term is a chip, "device" in the colour scheme's accent (green in the default HPE scheme) or sky "browser", and one sentence explains the split | Engine; chips open |
-| UI-004-03 | Autocomplete for keys, operators and known values (zones, policies, applications, interfaces from the inventory and current data), keyboard navigable | Engine (`suggest`); widget open |
-| UI-004-04 | Live is incremental polling: default 5 s, choices 2, 5, 10, 30 s, never faster than `meta.min_interval_s`; pause and resume; polling stops while the tab is hidden; 429 `Retry-After` is honoured; a LIVE/PAUSED pill and the last read time are always visible | Shell API module; views open |
-| UI-004-05 | View, filters and selection live in the URL hash, never in storage. Saved queries (query text only) may be kept in `localStorage` after an explicit "Save query"; never device data. Query text can name addresses, policies and users, so this is open question 14 for the security reviewer | Shell (hash routing); saved queries open |
+| UI-004-02 | Pushdown planner: only positive, top-level AND-ed `=`/`:` terms on device-capable keys go to the device (Sessions: `src dst sport dport proto app iface`; log files: up to 4 plain words to `contains`, negated words to `exclude`; reports: an `expression`). Everything else filters in the browser. Each term is a chip, "device" in the colour scheme's accent (green in the default HPE scheme) or sky "browser", and one sentence explains the split | Engine; chips built (fixtures), not signed off. 2026-11-29 check: Partial |
+| UI-004-03 | Autocomplete for keys, operators and known values (zones, policies, applications, interfaces from the inventory and current data), keyboard navigable | Engine (`suggest`); widget built (fixtures), not signed off. 2026-11-29 check: Partial |
+| UI-004-04 | Live is incremental polling: default 5 s, choices 2, 5, 10, 30 s, never faster than `meta.min_interval_s`; pause and resume; polling stops while the tab is hidden; 429 `Retry-After` is honoured; a LIVE/PAUSED pill and the last read time are always visible | Shell API module; built (fixtures) in the views, not signed off. 2026-11-29 check: **Fail** (the read time and the LIVE/PAUSED pill are not always visible) |
+| UI-004-05 | View, filters and selection live in the URL hash, never in storage. Saved queries (query text only) may be kept in `localStorage` after an explicit "Save query"; never device data. Query text can name addresses, policies and users, so this is open question 14 for the security reviewer | Shell (hash routing); saved queries built (fixtures), not signed off. 2026-11-29 check: Partial (a saved query outlived sign-out; open question 14) |
 | UI-004-06 | Fixture banner whenever `meta.fixture` is true; read-as chip with the `lab-token` variant | Shell |
 
 **Sessions view** (`/api/sessions`)
@@ -1149,13 +1162,13 @@ against AC-004-20 yet.
 | UI-004-10 | Header strip: active-of-max gauge from `summary`; sessions-per-poll sparkline; new and ended since the last poll; "device returned N of M (limit)" when `truncated`; the device filters in force | Built (fixtures); not signed off. The gauge says "table-wide, N s ago" when `summary.cached` is true; on a cluster it labels the largest node's count, adds a per-node line and never shows a sum; `failed` shows when above 0 (per node on a cluster); the sparkline plots the matching count per poll; the truncation note names both copies per session on a cluster |
 | UI-004-11 | `sessions.status == "refused"`: a card with the matching count, why J-Wicket refused (the data-plane-to-RE transfer), and one-click narrowing suggestions; never an empty table | Built (fixtures); not signed off. The title gives the count and `max_listed`; the suggestions are device filters only |
 | UI-004-12 | `summary` or `sessions` in `denied`, `unsupported`, `failed` or `count-unknown`: a state card with the server message; never an empty table | Built (fixtures); not signed off. `count-unknown` is worded per `reason`: `summary-failed` retries in 15 s, `no-count` stops reading until a manual refresh, `no-count-over-limit` reads again in 30 s. A `failed` list and `summary-failed` keep the last good rows, dimmed and marked stale. `filter-rejected` (and a denied or unsupported filtered read) keeps the query bar and polling, and offers "Remove device filters" and "Filter in the browser instead"; denied or unsupported without device filters stops reading until a manual refresh |
-| UI-004-13 | Virtualised table, smooth at 2,000 rows: status dot (amber when `validity` is reported and is not `Valid`), ID, policy (link to the policy in Spec 001's view), zones from to (from the inventory's policy-to-zone map), protocol, source ip:port, destination ip:port, NAT badge (SNAT translated source, DNAT translated destination), application, in and out interfaces, bytes each way, packets, live rate from deltas between polls, duration, remaining timeout, validity (`validity`, its own column since 2026-11-26, owner decision; State, the HA state, is in the detail panel). Sortable, with a "hold order" toggle so rows do not jump; column chooser; density toggle | Open |
-| UI-004-14 | Click any value to filter by it, Alt/Option-click to exclude; hover shows `=` and `≠` buttons | Open |
-| UI-004-15 | Live diff keyed by `id`: new rows flash; rows gone from the latest poll stay one poll as "ended", struck through, then leave. Per-session byte history is kept in memory for this tab only | Open |
+| UI-004-13 | Virtualised table, smooth at 2,000 rows: status dot (amber when `validity` is reported and is not `Valid`), ID, policy (link to the policy in Spec 001's view), zones from to (from the inventory's policy-to-zone map), protocol, source ip:port, destination ip:port, NAT badge (SNAT translated source, DNAT translated destination), application, in and out interfaces, bytes each way, packets, live rate from deltas between polls, duration, remaining timeout, validity (`validity`, its own column since 2026-11-26, owner decision; State, the HA state, is in the detail panel). Sortable, with a "hold order" toggle so rows do not jump; column chooser; density toggle | Built (fixtures); not signed off. 2026-11-29 check: Partial (the amber dot not exercised; 2,000 rows not measurable, no fixture has that many sessions) |
+| UI-004-14 | Click any value to filter by it, Alt/Option-click to exclude; hover shows `=` and `≠` buttons | Built (fixtures); not signed off. 2026-11-29 check: Pass |
+| UI-004-15 | Live diff keyed by `id`: new rows flash; rows gone from the latest poll stay one poll as "ended", struck through, then leave. Per-session byte history is kept in memory for this tab only | Built (fixtures); not signed off. 2026-11-29 check: Partial (that ended rows leave after exactly one poll was not timed) |
 | UI-004-16 | Chassis clusters: "hide backup copies" on by default, using `location` and any state in `extra`; the count of hidden copies shown | Built (fixtures, `cluster-lsys`); not signed off. A copy is a backup when the device marks it Backup, or (**inferred**) when it has zero counters while another copy of the same session id on another node has traffic ([`query.sessionCopies`](../../src/jwicket/static/js/query.js)) |
-| UI-004-17 | Facets: top 8 by source, destination, destination port, application, policy, interface over the current result; click to filter, Alt-click to exclude | Open |
+| UI-004-17 | Facets: top 8 by source, destination, destination port, application, policy, interface over the current result; click to filter, Alt-click to exclude | Built (fixtures); not signed off. 2026-11-29 check: Pass |
 | UI-004-18 | Detail panel: flow diagram client, ingress interface and zone, SRX with policy and NAT translation in both directions, egress interface and zone, server; both wings' counters; timeouts; state (HA) and validity, side by side; location; `extra` fields; live bytes sparkline; "Open policy"; "Show logs for this session" (Logs with `session:<id>` or the 5-tuple); "Copy as CLI" `show security flow session session-identifier <id>` built from a validated numeric id | Built (fixtures); not signed off. "Copy as CLI" is offered only for an id of 1 to 20 digits on node 0, node 1 or no node; the match-policies command only when both addresses are single hosts, the ports are 1 to 65535, the zone names are plain and no value holds a hidden or control character or a line break |
-| UI-004-19 | Export the current filtered view as CSV or JSON in the browser, stamped with device, user, read time and the query | Open |
+| UI-004-19 | Export the current filtered view as CSV or JSON in the browser, stamped with device, user, read time and the query | Built (fixtures); not signed off. 2026-11-29 check: Pass |
 
 **Logs view** (`/api/logs/sources`, `/api/logs`)
 
@@ -1163,17 +1176,17 @@ against AC-004-20 yet.
 | --- | --- | --- |
 | UI-004-30 | Source picker from `sources.files` (name, contents, match, structured-data, assumed, inactive) and `sources.databases` (with `note`, `supported` and `disabled`) | Built (fixtures, `branch`, `log-states`, `cluster-lsys`); not signed off. A deactivated file, the assumed `messages`, a report `note`, a report that needs Junos 23.1R1, `logging disabled` and the buffer's mode each have their own label |
 | UI-004-31 | A "Where are my traffic logs?" card from `sources.traffic`: mode, whether configured or the documented default and its basis, a deactivated mode or report, `disabled`, streams with hosts, RADIUS servers and local stream files, on-box reporting, and the `where` sentence. Off-box streaming is said plainly with the stream host | Built (fixtures, `log-states`); not signed off. It also shows the configured `security log format` verbatim, or "not set" |
-| UI-004-32 | Toolbar: query bar; event family toggles with counts (Flow create, Flow close, Flow deny, Screen, IDP, VPN (KMD), Commit/CLI (UI_*), Auth (sshd/login), SNMP, Chassis, Other); Follow; wrap; pause; lines in window | Engine (`FAMILIES`); view open |
-| UI-004-33 | Histogram above the stream, events per time bucket stacked by family, in SVG; brushing adds a `time` filter, double-click clears | Open |
-| UI-004-34 | Virtualised monospace stream; every visible line tokenised by `logparse.tokenize` and highlighted by token type (`ts host daemon pid tag sdid key val ip port arrow proto zone policy iface nat num str bad good user text pri`); tokens concatenate back to the exact line | Engine; view open |
-| UI-004-35 | Click any token to filter by it, Alt to exclude; search matches marked | Open |
-| UI-004-36 | Decoded panel: for RT_FLOW lines (structured data and BSD text) a one-sentence decode, the field table, and a session timeline (CREATE, CLOSE, DENY with the same session id) with a link to the live session if it is in the last Sessions poll; generic lines as a key/value table; "Copy line" | Engine (`decode`); view open |
+| UI-004-32 | Toolbar: query bar; event family toggles with counts (Flow create, Flow close, Flow deny, Screen, IDP, VPN (KMD), Commit/CLI (UI_*), Auth (sshd/login), SNMP, Chassis, Other); Follow; wrap; pause; lines in window | Engine (`FAMILIES`); built (fixtures) in the view, not signed off. 2026-11-29 check: Pass |
+| UI-004-33 | Histogram above the stream, events per time bucket stacked by family, in SVG; brushing adds a `time` filter, double-click clears | Built (fixtures); not signed off. 2026-11-29 check: Pass |
+| UI-004-34 | Virtualised monospace stream; every visible line tokenised by `logparse.tokenize` and highlighted by token type (`ts host daemon pid tag sdid key val ip port arrow proto zone policy iface nat num str bad good user text pri`); tokens concatenate back to the exact line | Engine; built (fixtures) in the view, not signed off. 2026-11-29 check: Pass |
+| UI-004-35 | Click any token to filter by it, Alt to exclude; search matches marked | Built (fixtures); not signed off. 2026-11-29 check: Pass |
+| UI-004-36 | Decoded panel: for RT_FLOW lines (structured data and BSD text) a one-sentence decode, the field table, and a session timeline (CREATE, CLOSE, DENY with the same session id) with a link to the live session if it is in the last Sessions poll; generic lines as a key/value table; "Copy line" | Engine (`decode`); built (fixtures) in the view, not signed off. 2026-11-29 check: Partial |
 | UI-004-37 | Close-reason badges from the verified list in 7.11; unknown reasons shown verbatim; deny events styled as denies, not as a close reason | Built (fixtures); not signed off. Badges coloured by J-Wicket's grouping (7.11), with the same badge on the session timeline and a group dot in the Reasons facet (open question 8) |
-| UI-004-38 | File tail: when not following, a "N new lines" pill; `reset: true` shows a visible rotation notice; `dropped > 0` says how many matching lines were not returned | Open |
-| UI-004-39 | Report and buffer: live by moving `start` (or `since`) to the newest line's time and removing duplicates | Open |
+| UI-004-38 | File tail: when not following, a "N new lines" pill; `reset: true` shows a visible rotation notice; `dropped > 0` says how many matching lines were not returned | Built (fixtures); not signed off. 2026-11-29 check: Partial (`reset: true` not exercised: no fixture rotated a file then; `branch` now does, see [tests/fixtures/README.md](../../tests/fixtures/README.md#cases-for-the-ac-004-20-browser-check)) |
+| UI-004-39 | Report and buffer: live by moving `start` (or `since`) to the newest line's time and removing duplicates | Built (fixtures); not signed off. 2026-11-29 check: Pass |
 | UI-004-40 | The signed-in user's own `UI_NETCONF_CMD` lines hidden by default with a counter ("N of your own J-Wicket reads hidden · show") and the `self_noise` text; other users' lines are never hidden | Engine (`isSelfRead`); view open |
-| UI-004-41 | Log states: `denied` says the Junos `trace` permission is needed for syslog files; `unsupported`, `failed`, `disabled`, `assumed`, `inactive`, a report `note`, `effective_mode: null` each have a card | Built (fixtures, `log-states` and `auditor`); not signed off. A report on a release before 23.1R1 gets an unsupported card with the server's note; a sources read kept busy by other reads waits, then shows a busy card with Retry, never `failed` |
-| UI-004-42 | Beat the J-Web 24.4 baseline: live tail, highlighting, typed query with autocomplete, no export cap, saved queries, NAT and session drill-down | Open |
+| UI-004-41 | Log states: `denied` says the Junos `trace` permission is needed for syslog files; `unsupported`, `failed`, `disabled`, `assumed`, `inactive`, a report `note`, `effective_mode: null` each have a card | Partly built (fixtures, `log-states` and `auditor`); not signed off. 2026-11-29 check: **Fail** (no card for `inactive` or `assumed`, only the picker label; `disabled` on the buffer is an inline note, not a card; still so in `static/js/views/logs.js`). A report on a release before 23.1R1 gets an unsupported card with the server's note; a sources read kept busy by other reads waits, then shows a busy card with Retry, never `failed` |
+| UI-004-42 | Beat the J-Web 24.4 baseline: live tail, highlighting, typed query with autocomplete, no export cap, saved queries, NAT and session drill-down | Built (fixtures); not signed off. 2026-11-29 check: Partial (the Logs export not run; no J-Web 24.4 to compare against, so "beat the baseline" is unknown) |
 
 **Accessibility and performance** (both views): keyboard everything (`/` focus query, `space`
 pause, `j`/`k` move, `Enter` open, `n`/`N` next and previous match, `f` follow); `role="grid"` with
@@ -1297,7 +1310,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-17 | Every corpus line tokenises back to exactly itself | [`logparse.test.mjs`](../../tests/js/logparse.test.mjs): "every corpus line tokenises back to exactly itself", "tokenisation stays lossless on every prefix of every corpus line, and with hints" | Met (unit) on 46 documentation lines and the development-server corpus |
 | AC-004-18 | RT_FLOW decoding (structured data, BSD text across releases, buffer), other families, formats | `logparse.test.mjs`: "every documented RT_FLOW line decodes with the right session id, 5-tuple, policy, zones and NAT", "every dev-server RT_FLOW line decodes correctly (structured data, BSD text and buffer)", "RT_FLOW BSD positional bodies across releases (24.4 template, NAT rule types, LSYS)", "RFC 5424: PRI severity and facility, SD-ID, no SD-ID, bracketless, no PRI", "BSD: default, explicit-priority, year and millisecond time formats, year inference", "decode: screen, IDP, commit, configuration mode, login, VPN, link" | Met (unit) |
 | AC-004-19 | Own-read detection: `UI_NETCONF_CMD` lines of the signed-in user only | `logparse.test.mjs`: "isSelfRead: UI_NETCONF_CMD lines of the signed-in user only" | Met (unit); hiding in the view open |
-| AC-004-20 | UI requirements UI-004-01 to UI-004-42 in a browser against the development server (`branch`: event mode, syslog files, buffer; `cluster-lsys`: cluster, stream mode, on-box report; `auditor`), with no console errors or CSP violations, and smooth at 2,000 rows | Browser check against the development server, by hand or driven by an external, development-only browser tool ([CONTRIBUTING, browser rules](../../CONTRIBUTING.md#browser)), screenshots at desktop and phone widths | **Not met**: the views are built and committed and have been exercised by hand on the development server, but this check has not been run against the requirement list and signed off |
+| AC-004-20 | UI requirements UI-004-01 to UI-004-42 in a browser against the development server (`branch`: event mode, syslog files, buffer; `branch-edge`: a table too large to list unfiltered, denied and failed session reads; `cluster-lsys`: cluster, stream mode, on-box report; `auditor`; the cases listed in [tests/fixtures/README.md](../../tests/fixtures/README.md#cases-for-the-ac-004-20-browser-check)), with no console errors or CSP violations, and smooth at 2,000 rows | Browser check against the development server, by hand or driven by an external, development-only browser tool ([CONTRIBUTING, browser rules](../../CONTRIBUTING.md#browser)), screenshots at desktop and phone widths | **Not met**: the check was run on 2026-11-29 against UI-004-01 to UI-004-42 ([record](../evidence/2026-11-29-ac-004-20-browser-check/README.md)): of 29 requirements, 11 Pass, 14 Partial, 2 Fail (UI-004-04, UI-004-41) and 2 Unknown (UI-004-11, UI-004-40); no console error or CSP violation came from J-Wicket. Sessions could not be measured at 2,000 rows (no fixture has that many sessions); in Logs, at 2,516 lines and more, the main-thread time of each scroll step was measured, with no step over 16.7 ms, so smoothness there is inferred (paint and real frame timing not measured). Not signed off |
 | AC-004-21 | AC-004-01 to -14 pass against recorded replies from a qualified platform, including a cluster and a multi-SPU platform | Q-REL-01 recorded fixtures | **Not met**: replies are recorded on two platforms, one release each, and neither is qualified: SRX4100 25.2R1-S1.4 (the session summary and list, the log-source configuration and the buffer, [`test_recorded.py`](../../tests/test_recorded.py)) and vSRX 24.4R2-S3.5 (a filtered list, both summaries, `get-log` allowed and denied, [`test_recorded_vsrx.py`](../../tests/test_recorded_vsrx.py)). No cluster, no multi-SPU platform, and where `session-state` appears, and so whether State shows an HA role on any reply, is open (7.3) |
 | AC-004-22 | On a qualified platform, listing up to `MAX_UNFILTERED` sessions at the default interval keeps RE CPU and mgd within the Q-LOAD-02 pass criterion | Q-LOAD-02 | **Not met** |
 | AC-004-23 | A failed sources read is cached per web session (denied or unsupported 60 s, other failures 10 s); while it fails, `/api/logs` answers 200 with the state and repeats within 1.5 s get 429 | `LogSourcesFailureTests.test_denied_sources_are_read_once_per_ttl`, `.test_other_failures_are_retried_sooner` | Met (fixtures) |
@@ -1306,7 +1319,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-26 | Health parsers read the replies recorded on SRX4100 25.2R1-S1.4 exactly (CPU split and busy, memory, load, temperatures, uptime; SPU CPU, memory and sessions); a cluster wrapper, two routing engines and several SPUs keep node, slot and FPC/PIC; missing or non-numeric figures are `null`; an empty reply is `failed` | [`test_health.py`](../../tests/test_health.py) `RecordedReplyTests.*`, `LayoutTests.*` | Met (recorded replies, one platform and release) |
 | AC-004-27 | `/api/health` needs sign-in, allows one read per 5 s per operator with `Retry-After`, and reports each part's state on its own: one part denied leaves the other, a fixture without the replies gives `unsupported` for both, and the device's error text does not reach the browser | `HealthHttpTests.*`, `UnsupportedFixtureTests.*` in [`test_health.py`](../../tests/test_health.py) | Met (fixtures). Denied wording on a device: Q-AUTH-03 |
 | AC-004-28 | The System health tile shows the figures and the two charts with a legend, a crosshair readout on hover and from the keyboard, and a table view, in every colour scheme, night and day | Browser check against the development server | Exercised by hand (HPE day, Obsidian and Nordic night); not signed off. Part of AC-004-20 |
-| AC-004-29 | Pressure levels (5.8.1): each entry condition enters its level; a short-window entry needs P8 consecutive samples; leaving needs the margin P7 on P8 consecutive samples and the dwell P9; down is one step at a time; the latency signal is off until 20 baseline turns exist; on the `loadavg` source P2 and P5 never apply | Planned: `PressureLevelTests` on a fake clock and scripted samples | **Not met** (not built) |
+| AC-004-29 | Pressure levels (5.8.1): each entry condition enters its level; a short-window entry needs P8 consecutive samples; leaving needs the margin P7 on P8 consecutive samples and the dwell P9; down is one step at a time; the latency signal is off until 20 baseline turns exist; on the `loadavg` source P2 and P5 never apply | `LevelTests` and `SourceTests.test_loadavg_has_no_short_window` in [`tests/test_pressure.py`](../../tests/test_pressure.py), on a fake clock and scripted samples | **Not met** (not signed off). Built and unit-tested in [`pressure.py`](../../src/jwicket/pressure.py); no read consults the level yet, and P1 to P11 stay provisional until Q-LOAD-04 |
 | AC-004-30 | Sampling (5.8.2): one sampler thread every P10; the first source that passes its start-up check is used and named in the log and `meta.pressure.source`; `cp_time` and `loadavg` send no RPC; `sysctl` runs as an argument list with a fixed path, no shell and a P6 timeout, and output other than five non-negative integers is a failed sample; the `rpc` fallback sends at most one `get-route-engine-information` per P10 daemon-wide, on the requesting operator's session | Planned: `PressureSamplingTests` with fake sources, counting RPCs on the fixture backend | **Not met** (not built) |
 | AC-004-31 | At `high` an unfiltered session list or a whole-file log request gets HTTP 429 with `reason: "pressure"`, a `Retry-After` of P13 and `pressure` in the body, and no RPC is sent; `rows=none`, the gauge, bounded log reads and `/api/health` are still answered | Planned: `PressureGuardTests.test_high_refuses_with_429` | **Not met** (not built) |
 | AC-004-32 | At every level at most one session-list RPC is in flight for the whole daemon, and a second list request waits at most 5 s, then gets the busy 429; at `elevated` and `unknown` the list cap is P12 and the floors and suggested intervals are those of 5.8.3 | Planned: `PressureGuardTests` | **Not met** (not built) |
@@ -1316,7 +1329,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-36 | The `elevated`, `high` and `unknown` lines of 5.8.4 show on Sessions, Logs and the health tile; at `high` the last rows stay dimmed with their age; the state is announced once | Browser check against the development server with a fixture that scripts the level; part of AC-004-20 | **Not met** (not built) |
 | AC-004-37 | On a qualified platform under generated routing-engine load (Q-LOAD-04): the local source's busy figure agrees with `show chassis routing-engine` within B6; J-Wicket reaches each level within two sampling intervals of the device crossing its threshold; its read RPCs per minute fall as 5.8.3 says; at a steady load it changes level at most twice in 10 minutes; and the sampling's own cost is within B3 (D9) | Q-LOAD-04 | **Not met** |
 | AC-004-38 | Every P*n* in 5.8 (P1 to P14) is replaced by a value measured in Q-LOAD-04 (or confirmed by it) and recorded here, with the platform class and CPU source it holds for | Q-LOAD-04, Q-LOAD-02 | **Not met**: all provisional |
-| AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | Planned: browser unit test of `api.js` `bucket`, plus the AC-004-36 browser check | **Not met** (not built) |
+| AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | The hold-off key: the `api.js` `bucket` tests in [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs) (built). The rest: the AC-004-36 browser check (planned) | **Not met**: the key includes `rows`; the `high` line and the dimmed rows are not built |
 | AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
 | AC-004-41 | At `high` a session list with a device-side filter runs the filtered counted summary first and lists only when `matching` is at most P14; above P14 it gets the pressure 429 and no list RPC is sent | Planned: `PressureGuardTests.test_high_allows_a_narrow_list` | **Not met** (not built) |
 

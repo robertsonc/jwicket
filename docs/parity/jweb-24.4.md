@@ -8,7 +8,7 @@ State on 2026-11-24. Built by merging two halves drafted from the research inven
 
 - **881 rows** over 190 pages and dialogs: the six menus, Getting Started, "Add SRX Series Firewall to Security Director Cloud" and the banner.
 - **No row is `implemented` yet.** For 38 rows covered by Spec 001 and Spec 004, every backend and browser-engine criterion passes on synthetic fixtures, but each is an operation done in the browser, and the browser checks of both specs (AC-001-21, AC-004-20) have not passed: the v2 views are built and committed and have been exercised by hand on the development server, but that acceptance is not signed off. The 38 rows are held at `specified` until those criteria pass ([method, section 5](README.md#5-statuses)); each row's notes name the criteria that do pass. None has run on a device. **No row is `qualified`**, because no platform cell is qualified ([governance 3.2](../governance.md#32-what-qualified-platform-means)).
-- **G2 read parity is far off.** 195 rows are `P0` or `P1` (G2 needs each one implemented and qualified; the governance text also counts approved `out-of-scope` rows and qualified `replace` rows, a **proposed** addition, [D7](../governance.md#25-decisions-pending)). None is `implemented`; 17 are `replace` and would count once the replacement is implemented and qualified; 0 are `out-of-scope`. The other 178 are not implemented: 52 `specified` (38 of them the held rows above), 126 `planned`. 2 of the `planned` ones, sign-in and sign-out, are built but have no spec ([gap 1](#owner-decisions)).
+- **G2 read parity is far off.** 195 rows are `P0` or `P1` (G2 needs each one implemented and qualified; the governance text also counts approved `out-of-scope` rows and qualified `replace` rows, a **proposed** addition, [D7](../governance.md#25-decisions-pending)). None is `implemented`; 17 are `replace` and would count once the replacement is implemented and qualified; 0 are `out-of-scope`. The other 178 are not implemented: 53 `specified` (38 of them the held rows above), 125 `planned`. 2 of the `planned` ones, sign-in and sign-out, are built but have no spec ([gap 1](#owner-decisions)).
 - **Every `replace` (32) and `out-of-scope` (23) row is a proposal.** Each says "Owner approval pending"; the owner decides ([governance, decision rights](../governance.md#1-decision-rights)).
 - **Priorities are proposals too.** The `P0` rows follow the owner's framing (Specs 001 and 004 are the first slices); the rest follow charter section 6 and the [catalog](../catalog.md). [Gaps](#gaps-and-open-questions) lists where the two disagree.
 
@@ -23,22 +23,22 @@ State on 2026-11-24. Built by merging two halves drafted from the research inven
 | Network | 198 | 0 | 0 | 0 | 195 | 1 | 2 | 0 |
 | Security Policies & Objects | 113 | 0 | 0 | 26 | 85 | 2 | 0 | 0 |
 | Security Services | 171 | 0 | 0 | 0 | 161 | 0 | 0 | 10 |
-| Getting Started | 24 | 0 | 0 | 6 | 3 | 0 | 11 | 4 |
+| Getting Started | 24 | 0 | 0 | 7 | 2 | 0 | 11 | 4 |
 | Add SRX Series Firewall to Security Director Cloud | 2 | 0 | 0 | 0 | 0 | 1 | 1 | 0 |
 | Banner (top pane) | 15 | 0 | 0 | 3 | 4 | 6 | 1 | 1 |
-| **Total** | 881 | 0 | 0 | 70 | 739 | 32 | 23 | 17 |
+| **Total** | 881 | 0 | 0 | 71 | 738 | 32 | 23 | 17 |
 
 ## Counts by priority and status
 
 <!-- ledger-table: priority-status -->
 | Priority | Rows | implemented | qualified | specified | planned | replace | out-of-scope | unassessed |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| P0 | 52 | 0 | 0 | 38 | 4 | 10 | 0 | 0 |
+| P0 | 52 | 0 | 0 | 39 | 3 | 10 | 0 | 0 |
 | P1 | 143 | 0 | 0 | 14 | 122 | 7 | 0 | 0 |
 | P2 | 70 | 0 | 0 | 18 | 44 | 8 | 0 | 0 |
 | P3 | 276 | 0 | 0 | 0 | 276 | 0 | 0 | 0 |
 | P4 | 340 | 0 | 0 | 0 | 293 | 7 | 23 | 17 |
-| **Total** | 881 | 0 | 0 | 70 | 739 | 32 | 23 | 17 |
+| **Total** | 881 | 0 | 0 | 71 | 738 | 32 | 23 | 17 |
 
 ## Counts by menu and priority
 
@@ -58,7 +58,7 @@ State on 2026-11-24. Built by merging two halves drafted from the research inven
 
 ## Counts by spec and status
 
-The `spec` column names the spec that covers the row: for `replace` rows, the spec that delivers the alternative. [001](../specs/001-policy-inventory.md), [002](../specs/002-change-protocol.md), [003](../specs/003-firewall-policy-builder.md), [004](../specs/004-live-sessions-and-logs.md).
+The `spec` column names the spec that covers the row: for `replace` rows, the spec that delivers the alternative. [001](../specs/001-policy-inventory.md), [002](../specs/002-change-protocol.md), [003](../specs/003-firewall-policy-builder.md), [004](../specs/004-live-sessions-and-logs.md), [008](../specs/008-tls-and-certificates.md).
 
 <!-- ledger-table: spec-status -->
 | Spec | Rows | implemented | qualified | specified | planned | replace | out-of-scope | unassessed |
@@ -67,8 +67,9 @@ The `spec` column names the spec that covers the row: for `replace` rows, the sp
 | 002 | 7 | 0 | 0 | 0 | 0 | 7 | 0 | 0 |
 | 003 | 19 | 0 | 0 | 18 | 0 | 1 | 0 | 0 |
 | 004 | 49 | 0 | 0 | 38 | 0 | 11 | 0 | 0 |
-| (none) | 787 | 0 | 0 | 0 | 739 | 8 | 23 | 17 |
-| **Total** | 881 | 0 | 0 | 70 | 739 | 32 | 23 | 17 |
+| 008 | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |
+| (none) | 786 | 0 | 0 | 0 | 738 | 8 | 23 | 17 |
+| **Total** | 881 | 0 | 0 | 71 | 738 | 32 | 23 | 17 |
 
 ## Counts by source status
 
@@ -128,7 +129,7 @@ Foundation and first slices: Specs 001 and 004, the scope banner, sign-in and ac
 | `SPO-GLOBADDR-VIEW` | Security Policies & Objects > Global Addresses | view/list (Address Book Name, Attached Zone, Global, Address/Address-Set Name, Address Value, Address-Set ... | `specified` | 001 |
 | `SPO-SERVICES-CUSTOM-VIEW` | Security Policies & Objects > Services | view/list (Application Name, Description, Application-Protocol, IP-Protocol, Source-Port, Destination-Port) | `specified` | 001 |
 | `SPO-SERVICES-GROUP-VIEW` | Security Policies & Objects > Services | view/list (Application Group Name, Members, Description) | `specified` | 001 |
-| `GS-ACCESS-HTTPS` | Getting Started > Access the J-Web User Interface | reach the UI over HTTPS (default); accept the self-signed certificate on first login | `planned` |  |
+| `GS-ACCESS-HTTPS` | Getting Started > Access the J-Web User Interface | reach the UI over HTTPS (default); accept the self-signed certificate on first login | `specified` | 008 |
 | `GS-ACCESS-LOGIN` | Getting Started > Access the J-Web User Interface | log in (user name and password) | `planned` |  |
 | `GS-EXPLORE-NAV` | Getting Started > Explore J-Web | navigate with the Dashboard, Monitor and Configure tabs (Configure = Device Administration, Network, Security ... | `planned` |  |
 | `GS-EXPLORE-TABLESEARCH` | Getting Started > Explore J-Web | Table Search (magnifier; searches the visible fields) | `specified` | 004 |
@@ -370,7 +371,7 @@ From the notes of both halves and the merge. Each says who decides or what settl
 
 ### Owner decisions
 
-1. **Sign-in and sign-out are built but held at `planned`** (`GS-ACCESS-LOGIN`, `BAN-USER`). The code and its tests exist (ADR 0002, `api.py`, `auth/`, `tests/test_auth.py`), but `implemented` needs a spec and no numbered spec owns sign-in. Write a sign-in spec, or add sign-in criteria to Spec 001. `GS-ACCESS-HTTPS` (`P0`, `planned`) is the TLS half: `settings.py` already refuses a non-loopback bind without a certificate, but the TLS and certificate-provisioning spec that governance phase 1 names is not written ([ADR 0003](../adr/0003-tls-off-loopback.md)) and Q-TLS-01 has not run.
+1. **Sign-in and sign-out are built but held at `planned`** (`GS-ACCESS-LOGIN`, `BAN-USER`). The code and its tests exist (ADR 0002, `api.py`, `auth/`, `tests/test_auth.py`), but `implemented` needs a spec and no numbered spec owns sign-in. Write a sign-in spec, or add sign-in criteria to Spec 001. `GS-ACCESS-HTTPS` (`P0`, `specified`) is the TLS half: `settings.py` already refuses a non-loopback bind without a certificate, and [Spec 008](../specs/008-tls-and-certificates.md), the TLS and certificate-provisioning spec that governance phase 1 names, covers it (Proposed, not accepted); Q-TLS-01 has passed on no cell.
 2. **Security Services read priority.** Charter section 6 puts content security, IDP and advanced threat features at `P4`; catalog W7 and W11 propose read views at `P1`. The ledger follows the charter. If the owner takes the catalog's view, 48 Security Services read rows (ids ending `-LIST`, `-SEARCH`, `-DETAIL` or `-VIEW`) move to `P1`, and G2 grows with them.
 3. **`P1` proposals beyond the charter's list.** ALG read, Access Profile and Address Pools reads (the `P1` IPsec VPN page's remote-access VPNs refer to them) and RIP read are `P1`; CoS, Application QoS and Compliance reads are `P4`. On the other menus, read views are `P1` and maps, charts and reports `P3`. `P1` rows gate G2, so each is worth the owner's confirmation.
 4. **Rows held at `specified` for their browser check.** The 38 Spec 001 and Spec 004 rows listed in [the point](#the-point) pass every backend and browser-engine criterion on fixtures and wait only for AC-001-21 or AC-004-20. The method keeps them at `specified` because the status means a row's acceptance criteria pass. The alternative is an owner decision: redefine `implemented` as "every fixture-runnable criterion except the browser check passes", record it in the [method](README.md#5-statuses) and governance, and mark each such row "backend only".

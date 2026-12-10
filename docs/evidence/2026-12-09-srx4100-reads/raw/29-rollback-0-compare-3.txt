@@ -1,0 +1,9 @@
+### show system rollback 0 compare 3 | no-more
+[edit system login]
++    user ACCOUNT_TEMP {
++        full-name "Temporary Q-LOAD-03 account, remove after the run";
++        uid 2022;
++        class CLASS_RW;
++    }
+[edit security log]
++    report;

@@ -1,0 +1,2 @@
+### show chassis cluster status | no-more
+error: Chassis cluster is not enabled.

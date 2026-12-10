@@ -1,0 +1,2 @@
+### show chassis high-availability information | no-more
+error: chassis high-availability mode not configured.

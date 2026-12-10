@@ -29,8 +29,13 @@ which caps and parses them; raw replies are never logged (DEBUG records RPC name
 
 This module also runs inside the on-box op script (tools/jwicket_install/build_op.py embeds it), so it
 imports on Python 3.7 (Junos 25.2R1-S1.4's Python 3.7.10, verified): the ``Protocol`` classes below are
-plain classes at run time. Nothing in this module has run against a device: every device behaviour here
-is unverified until lab test Q-INST-06, and the reply shapes until Q-INST-01.
+plain classes at run time. The workstation installer (M1, and M3 in its container) has run this module
+against one lab SRX4100 (25.2R1-S1.4), owner-verified, not certified (in docs/evidence:
+2026-11-30-srx4100-dev4-status-replies, 2026-12-07-srx4100-installer-q-inst-06, 2026-12-07-srx4100-dev5-upgrade,
+2026-12-07-srx4100-qa-sweep-m3 and 2026-12-07-srx4100-dev6-upgrade-m3), and M1 against a standalone lab
+vSRX, as 2026-12-09-dev6-standalone-alpha-decision.md reports; inside the op script it has not run on a
+device. Every device behaviour here stays uncertified until lab test Q-INST-06, and the reply
+shapes until Q-INST-01.
 """
 
 from __future__ import annotations
@@ -119,8 +124,8 @@ INSTALL_RPCS: Mapping[str, RpcSpec] = {
         frozenset({"rollback", "compare"}),
         "read",
         "yang:junos-es-rpc-system",
-        "verified (YANG 23.2R1); rollback is the base (the older index) and '+' adds to it to give compare "
-        "(netconf-pdf, verified); the reply shape is Q-INST-01's",
+        "verified (YANG 23.2R1); on vSRX 24.4R2.21 '+' adds to the older compare to give the "
+        "newer rollback; other releases are not verified",
     ),
     # Files (spec 7.5, 9.2 A3 to A5, 9.5).
     "file-list": RpcSpec(frozenset({"detail", "path"}), "read", "yang:junos-es-rpc-file", "verified (YANG 23.2R1)"),
@@ -1005,9 +1010,12 @@ def make_tls_pair(
 ) -> TlsPair:
     """A self-signed RSA certificate for ``address`` (a canonical IP literal: its subjectAltName is that
     IP address, and its common name the same text), valid ``days`` days from five minutes ago (clock
-    skew), serverAuth, not a CA. The lab run's certificate was RSA-2048 from 'openssl req' on the box
-    (verified on SRX4100); that the on-box ssl module loads this one is inferred (the same PEM forms:
-    PKCS#8 key, X.509 certificate), unverified until Q-INST-06."""
+    skew), serverAuth, not a CA. On one lab SRX4100 (25.2R1-S1.4) the on-box ssl module loaded the RSA-2048
+    pair this made, after its upload, and served the pinned C8 read with it (owner-verified, not certified:
+    docs/evidence/2026-12-07-srx4100-installer-q-inst-06, step 5). The owner's alpha decision
+    (docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md) reports HTTPS with the installed
+    certificate pinned on a standalone lab vSRX after an M1 install; other devices stay unverified until
+    Q-INST-06."""
     ip = ipaddress.ip_address(plan.canonical_address(address))
     if not 1 <= days <= 397:
         raise plan.InputError(f"certificate validity {days} days is outside 1..397")

@@ -1,0 +1,2 @@
+### show configuration system management-instance | display set | no-more
+set system management-instance

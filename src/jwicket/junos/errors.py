@@ -116,3 +116,13 @@ def classify(exc: BaseException) -> JunosError:
     if _UNSUPPORTED.search(str(exc)):
         return RpcUnsupported(text)
     return RpcFailed(text)
+
+
+def classify_text(text: str) -> JunosError:
+    """Classify an error the device put in a reply body, which PyEZ returns rather than raises, with
+    the same narrow patterns as ``classify``: denied, unsupported, otherwise failed."""
+    if _DENIED.search(text):
+        return RpcDenied(text)
+    if _UNSUPPORTED.search(text):
+        return RpcUnsupported(text)
+    return RpcFailed(text)

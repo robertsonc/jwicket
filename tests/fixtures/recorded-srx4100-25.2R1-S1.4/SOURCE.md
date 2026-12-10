@@ -125,3 +125,89 @@ What these replies showed:
 - J-Wicket's earlier reading (`reply_text` on the report element) took only that element's own
   whitespace and showed such a reply as empty; `logs.report_lines` reads the entry's text
   (`tests/test_recorded.py`, `tests/js/logparse.test.mjs`).
+
+## Added 9 December 2026, replies J-Wicket does not send
+
+Same device and release, still running J-Wicket 0.1.0.dev6;
+[the read record](../../../docs/evidence/2026-12-09-srx4100-reads/README.md) has the run. Read at
+the CLI with `| display xml` as `jwicket`, the super-user-class account the daemon uses, so these
+files are CLI XML (an `<rpc-reply>` with a trailing `<cli>` element and indentation), not NETCONF
+replies. `| display xml rpc` pairs each command with the RPC named below, sent with no arguments.
+Neither RPC is in `ALLOWED_RPCS`: these files are evidence, and J-Wicket does not send them.
+
+| File | Command | RPC |
+| --- | --- | --- |
+| `get-chassis-high-availability-information-not-configured.xml` | `show chassis high-availability information \| display xml` | `<get-chassis-high-availability-information/>` |
+| `get-authorization-information-super-user.xml` | `show cli authorization \| display xml` | `<get-authorization-information/>` |
+
+Redaction: none was needed. The lab redaction list found nothing in either reply; the only account
+name is `jwicket`.
+
+What these replies showed:
+
+- On this standalone device the HA read answers with an `xnm:error` from `jsrpd`, as the cluster
+  read does, with the message "error: chassis high-availability mode not configured". J-Wicket's
+  error patterns read that message as `failed`, not `unsupported`, and `facts.cluster`, given the
+  error as a reply body, does not take it for "cluster not enabled". Whether NETCONF returns it in
+  the reply body or as an `rpc-error` was not recorded. Whether a `read-only`-class account gets the same reply or a
+  permission error was not recorded.
+- The authorization read names the caller (`user`, `user-class`), lists each permission bit of the
+  class as one `user-permission-entry` (44 for `super-user`, which is listed as its bits plus
+  `all-control`, not as `all`), and reports the four allow and deny expressions (`none` here). It
+  names no logical or tenant system.
+
+`tests/test_recorded_ha_signals.py` reads these files.
+
+## Acceptance criteria these replies exercise
+
+`tests/test_recorded_srx4100_paths.py` (added 9 December 2026) runs these files through the paths the
+daemon runs, not only the parsers: `build_inventory`, `api.read_snapshot`, and `/api/inventory`,
+`/api/export`, `/api/sessions`, `/api/logs/sources` and `/api/logs` on a real server, with the daemon's
+`PyEzUserSession` over a stand-in for PyEZ's `Device` that answers each request with the reply recorded
+for it. Its docstring lists where the replay goes beyond what was recorded (replies from two dates, with a
+commit in between, in one session, and filters that have changed since the recording, for the allowed
+and the refused inventory reads).
+
+The platform is **not qualified** (Q-REL-01): one platform, one release, standalone, one SPU. The tables
+below say which parts of each criterion run on recorded data; they mark no criterion met, and AC-001-22
+and AC-004-21 stay **Not met**.
+
+Spec 001 (AC-001-22 asks for AC-001-01 to -19):
+
+| AC | Exercised on these replies | No recording |
+| --- | --- | --- |
+| AC-001-01 | Two zone-pair rules in configuration order, then the global rule; unique ids; the zone-pair summary | A context with more than one rule |
+| AC-001-02 | No default policy; `policy-rematch` and a pre-ID default policy present | A default policy (present, from a group, deactivated); any deactivated form |
+| AC-001-03 | `permit` and `deny`, both log flags, `count` | `reject`, an unknown action, a scheduler, application services |
+| AC-001-04 | Nothing deactivated, and nothing reads as deactivated | Every deactivated statement and reason |
+| AC-001-05 | None | Groups and inheritance (the recorded configuration uses none) |
+| AC-001-06 | No unmodelled setting reported where there is none; the pre-ID presence warning | Unmodelled settings and configuration comments |
+| AC-001-07, -08 | `any` addresses and applications, and the dynamic application `any` | Address books, address sets, custom applications and sets |
+| AC-001-09 | The root scope; an unknown scope answers 404 with the scope list | Logical and tenant systems |
+| AC-001-10 | The snapshot's `meta`, read-as and source stamp | None |
+| AC-001-11 | A `read-only` class's refusals: the configuration panel denied with no rows, the device's text in the diagnostic log only | A reply without `<configuration>`; a hidden `security` section; cluster errors other than the standalone reply |
+| AC-001-12 | The full filter accepted (super-user class); refused, then the minimal retry refused and the panel still denied (`read-only` class) | The full filter rejected as unsupported; a minimal retry that succeeds |
+| AC-001-13 | No secret or device id in the snapshot, the inventory response or the CSV export (the narrowed filter fetches neither) | A reply that holds a secret |
+| AC-001-14 | Device identity from a single-node reply; the standalone cluster reply; no MNHA peer visible, so the HA mode stays unknown | A cluster in either layout; MNHA configured or deactivated |
+| AC-001-15 | One active outbound-SSH client, without its secret | A deactivated client |
+| AC-001-16 | The CSV export of the recorded rules, and its file name from the recorded host name | Formula neutralising (no recorded value starts with a formula character) |
+| AC-001-17 to -19 | Not questions about a reply (read throttle, lost session, allowlist); every operational RPC replayed here goes through `PyEzUserSession.rpc` and its allowlist check, and the configuration reads use the fixed filters instead | Not applicable |
+
+Spec 004 (AC-004-21 asks for AC-004-01 to -14, including a cluster and a multi-SPU platform):
+
+| AC | Exercised on these replies | No recording |
+| --- | --- | --- |
+| AC-004-01 | None | A filtered session read (the vSRX recording has one) |
+| AC-004-02 | 43 active sessions, under the listing limit: the summary, then the list | Every refusal: over the limit, no count, a denied or unsupported summary |
+| AC-004-03 | None | A filtered read with the table-wide gauge |
+| AC-004-04 | 25 rows with both wings, the policy name and index split, source NAT on some rows, unique ids, no location on one SPU | A cluster, several SPUs, truncation |
+| AC-004-05 | Sign-in required, the root scope only, and the 1.5 s floor with `Retry-After` | The busy 429 |
+| AC-004-06 | The log configuration refused to the `read-only` class: the sources and every log source denied, with no lines and no log read sent | A denied session summary or list (that class was answered the summary; its session list was not requested); `get-log`, buffer or report denied after the sources succeed for the same class |
+| AC-004-07 | Three configured files, the structured-data flag, stream mode with its host | Path-like names, deactivated files, `messages` assumed, RADIUS and local stream files, deactivated mode, `security log disable` |
+| AC-004-08 | None | The documented default mode (this device sets the mode) |
+| AC-004-09 | No report source without `security log report`; no buffer source in stream mode | A configuration with `security log report` (the populated report replies were read after it was set, but the log configuration was not recorded again) |
+| AC-004-10 | The `messages` excerpt: the last N lines on the first read, nothing new on the same reply, a bad cursor refused | Rotation and a sliding window (two different replies of one file) |
+| AC-004-11 | A bad cursor refused before any read | Not otherwise a reply question |
+| AC-004-12 | A `contains` filter with its drop count on the excerpt | None |
+| AC-004-13 | A first `all` report read sends `descending`; the wrapper with no records reads as no lines; the populated text layout (`test_logs_report.py`) | A populated reply to J-Wicket's own request (those replies were read at the CLI with other options) |
+| AC-004-14 | The buffer answered with security logs disabled | A buffer with events |

@@ -40,7 +40,7 @@ from jwicket import api as api_mod
 from jwicket import resources
 from jwicket.api import build_router
 from jwicket.auth.backends import LabTokenBackend
-from jwicket.auth.sessions import SessionStore
+from jwicket.auth.sessions import ANY_PEER, SessionStore
 from jwicket.auth.throttle import LoginThrottle
 from jwicket.devserver import FixtureBackend
 from jwicket.fixtures import FixtureSession
@@ -321,7 +321,7 @@ class LoginTests(HttpCase):
 
     def test_new_login_replaces_the_old_session(self) -> None:
         first = self.signed_in()
-        old = self.app.sessions.get(self.token_of(first))
+        old = self.app.sessions.get(self.token_of(first), client=ANY_PEER)
         self.assertIsNotNone(old)
         reply, second = self.srv.login("admin", cookie=first)
         self.assertEqual(reply.status, 200)
@@ -356,7 +356,7 @@ class LoginTests(HttpCase):
     def test_logout_needs_origin_and_csrf_and_clears_the_cookie(self) -> None:
         reply, cookie = self.srv.login("admin")
         csrf = reply.json()["csrf"]
-        sess = self.app.sessions.get(self.token_of(cookie))
+        sess = self.app.sessions.get(self.token_of(cookie), client=ANY_PEER)
         for label, origin, extra in (
             ("no csrf", "", {}),
             ("wrong csrf", "", {"X-CSRF-Token": "wrong"}),
@@ -575,13 +575,17 @@ class BackgroundRequestTests(HttpCase):
         self.assertTrue(self.get("/api/session", cookie).json()["authenticated"])
 
     def test_background_header_on_post_is_ignored(self) -> None:
+        self.assertFalse(api_mod.is_background(Request(method="POST", path="/api/logout", query={},
+                                                       headers=dict(BACKGROUND), client="c", tls=False)))
         cookie = self.signed_in()
         self.clock.advance(600)
-        # A POST always counts as foreground, even when it is then refused (here: no CSRF token).
-        refused = self.srv.post_json("/api/logout", {}, cookie=cookie, extra=dict(BACKGROUND))
-        self.assertEqual(refused.status, 403)
-        self.clock.advance(600)
-        self.assertTrue(self.get("/api/session", cookie).json()["authenticated"])
+        # A POST is never background, but one refused for want of the CSRF token does not refresh the
+        # idle clock either, with the header or without it (architecture section 15, gap 8).
+        for extra in (dict(BACKGROUND), {}):
+            refused = self.srv.post_json("/api/logout", {}, cookie=cookie, extra=extra)
+            self.assertEqual((refused.status, refused.json()["reason"]), (403, "csrf"))
+        self.clock.advance(301)
+        self.assertEqual(self.get("/api/inventory", cookie).json()["reason"], "idle")
 
     def test_header_values_other_than_1_are_foreground(self) -> None:
         for value in ("true", "0", "yes", "11", "", "1 1"):
@@ -669,7 +673,7 @@ class ReuseHttpTests(HttpCase):
 
     def count_rpcs(self, cookie: str) -> List[str]:
         calls: List[str] = []
-        sess = self.app.sessions.get(self.token_of(cookie))
+        sess = self.app.sessions.get(self.token_of(cookie), client=ANY_PEER)
         assert sess is not None
         real_rpc = sess.device.rpc
 
@@ -786,7 +790,7 @@ class ReuseHttpTests(HttpCase):
         first.join(10)
         second.join(10)
         self.assertEqual(sorted(r.status for r in results), [200, 200])
-        sess = self.app.sessions.get(self.token_of(cookie))
+        sess = self.app.sessions.get(self.token_of(cookie), client=ANY_PEER)
         assert sess is not None
         self.assertEqual(sess.reuse_waiters, {})
 
@@ -794,7 +798,7 @@ class ReuseHttpTests(HttpCase):
         """SEC-3 (OD-07): a stored read is held for its window only, not for the session's life."""
         cookie = self.signed_in()
         self.assertEqual(self.read("/api/inventory", cookie).status, 200)
-        sess = self.app.sessions.get(self.token_of(cookie))
+        sess = self.app.sessions.get(self.token_of(cookie), client=ANY_PEER)
         assert sess is not None
         self.assertIn("inventory", sess.reuse)
         self.clock.advance(api_mod.REUSE_MAX_S + 0.1)

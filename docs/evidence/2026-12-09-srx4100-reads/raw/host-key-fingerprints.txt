@@ -1,0 +1,8 @@
+### On the desk (OpenSSH_9.4p1, LibreSSL 3.3.6), from the public keys in 16 to 18:
+### tail -n +2 <file> | ssh-keygen -lf -   (SHA-256, the default)
+$ tail -n +2 raw/16-host-key-ed25519.txt | ssh-keygen -lf -
+256 SHA256:xpfD0CMrAB/QGHSFVdPHH+XgvHJ+UAMmq9w645ympwY root@ (ED25519)
+$ tail -n +2 raw/17-host-key-ecdsa.txt | ssh-keygen -lf -
+256 SHA256:Mo/hTm6HJwzegtAWK1B5EbF1YTyxxSQTQCh/KWFN9dk root@ (ECDSA)
+$ tail -n +2 raw/18-host-key-rsa.txt | ssh-keygen -lf -
+2048 SHA256:N7eO4TqJ1ekKgJvWS98D5499GmBjl5YLXcQ5b9S1y3U root@ (RSA)
