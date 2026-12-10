@@ -660,8 +660,8 @@ _MNHA_TEXT = {
 MNHA_NOT_READ_DENIED = "Multinode HA settings were not read: your login class may not view the configuration."
 MNHA_NOT_READ = "Multinode HA settings were not read: the configuration could not be read."
 MNHA_CONFIGURED = (
-    "Multinode High Availability is configured: this device is one of two independent devices, and J-Wicket "
-    "shows this device only. Peer health and failover were not checked."
+    "Multinode High Availability is configured. J-Wicket shows only this independent node. "
+    "In a two-node deployment, this is one of two independent devices. Peer health and failover were not checked."
 )
 
 

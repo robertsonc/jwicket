@@ -236,9 +236,9 @@ Field notes:
   include `cluster_id`, `redundancy_groups` (group IDs and node names, priorities and statuses),
   and `local_node: null` until Q-HA-02. A recognised cluster reply takes precedence. Otherwise, an
   active MNHA peer visible in committed configuration means `mnha`, with `basis: "configuration"`
-  and `peer_health: "not-checked"`: the message says that the device is one of two independent
-  devices, that J-Wicket shows this device only, and that peer health and failover were not
-  checked. `standalone` requires an explicit chassis-cluster-disabled reply and explicit MNHA
+  and `peer_health: "not-checked"`: the message says that J-Wicket shows only this independent node
+  and did not check peer health or failover. It describes a two-node deployment conditionally; the
+  detection read does not establish the number of nodes. `standalone` requires an explicit chassis-cluster-disabled reply and explicit MNHA
   deactivation. Missing configuration is ambiguous: Junos can omit parts an operator cannot read.
   An unreadable HA mode is `unknown`, with the read status and a safe explanation.
 - `ha.checks` says what decided the mode, each value from a closed set. `cluster`, the

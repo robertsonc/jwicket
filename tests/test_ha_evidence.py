@@ -244,8 +244,9 @@ class HaEvidenceTests(Base):
                                  ("ok", "mnha", "configuration", "not-checked"))
                 self.assertEqual(ha["checks"]["mnha"], "configured")
                 self.assertEqual(ha["message"], (
-                    "Multinode High Availability is configured: this device is one of two independent devices, and "
-                    "J-Wicket shows this device only. Peer health and failover were not checked."))
+                    "Multinode High Availability is configured. J-Wicket shows only this independent node. "
+                    "In a two-node deployment, this is one of two independent devices. "
+                    "Peer health and failover were not checked."))
                 # A chassis statement is a global part: the reply is the root's (inferred).
                 self.assertIs(payload["meta"]["root_confirmed"], True)
 
