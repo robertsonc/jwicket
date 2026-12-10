@@ -697,7 +697,8 @@ class LiveHttpTests(LiveHttpBase):
             def close(self) -> None:
                 return None
 
-        token, _sess = self.app.sessions.create(user="limited", backend="fixture", device=DenyingDevice(), source="t")
+        token, _sess = self.app.sessions.create(user="limited", backend="fixture", device=DenyingDevice(),
+                                                source="127.0.0.1")
         cookie = f"{COOKIE_PLAIN}={token}"
         status, _, data = self.get("/api/logs/sources", cookie)
         self.assertEqual((status, data["sources"]["status"]), (200, "denied"))
@@ -736,7 +737,7 @@ class SessionGuardTests(LiveHttpBase):
     """JUNO-1: the session-table guard fails closed when the match count is unknown."""
 
     def session_for(self, device: Any) -> str:
-        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="t")
+        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="127.0.0.1")
         return f"{COOKIE_PLAIN}={token}"
 
     def lists(self, device: SessionsDevice) -> List[Dict[str, Any]]:
@@ -874,7 +875,7 @@ class SummaryOnlyTests(LiveHttpBase):
     """SES-12 (B-2): ``rows=none`` reads the table-wide summary only, from its own read bucket."""
 
     def session_for(self, device: Any) -> str:
-        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="t")
+        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="127.0.0.1")
         return f"{COOKIE_PLAIN}={token}"
 
     def rpcs(self, device: FakeDevice) -> List[Dict[str, Any]]:
@@ -1202,7 +1203,7 @@ class LogSourcesFailureTests(LiveHttpBase):
         return FakeDevice("op", {"get-configuration": error, "get-software-information": sw})
 
     def cookie_for(self, device: Any) -> str:
-        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="t")
+        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="127.0.0.1")
         return f"{COOKIE_PLAIN}={token}"
 
     def config_reads(self, device: FakeDevice) -> int:
@@ -1258,7 +1259,7 @@ class ReportReleaseTests(LiveHttpBase):
                  "</software-information>")
         cfg = xml("<configuration><security><log><mode>stream</mode><report/></log></security></configuration>")
         device = FakeDevice("op", {"get-configuration": cfg, "get-software-information": sw})
-        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="t")
+        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="127.0.0.1")
         cookie = f"{COOKIE_PLAIN}={token}"
         _, _, data = self.get("/api/logs/sources", cookie)
         report = next(d for d in data["sources"]["databases"] if d["id"] == "report")
@@ -1277,7 +1278,7 @@ class MalformedReplyTests(LiveHttpBase):
                  "</software-information>")
         device = FakeDevice("op", {"get-configuration": xml("<rpc-reply><ok/></rpc-reply>"),
                                    "get-software-information": sw})
-        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="t")
+        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="127.0.0.1")
         cookie = f"{COOKIE_PLAIN}={token}"
         status, _, data = self.get("/api/inventory", cookie)
         self.assertEqual(status, 200)

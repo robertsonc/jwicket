@@ -1,8 +1,8 @@
 # M4 first-device evidence record — <RUN_ID>
 
-**Status:** NOT RUN / BLOCKED (edit only from attached observations)  
-**Disposition:** proposed / owner-reviewed / owner-verified (not certified)  
-**Runbook:** `jwicket-m4-qualification-runbook.md`, revision 0.1  
+**Status:** NOT RUN / BLOCKED (edit only from attached observations)\
+**Disposition:** proposed / owner-reviewed / owner-verified (not certified)\
+**Runbook:** `jwicket-m4-qualification-runbook.md`, revision 0.1\
 **Scope:** Q-INST-06 M4 cell only; no G1, Q-SEC-01 or cross-method qualification claim.
 
 ## 1. Authorization and lab cell

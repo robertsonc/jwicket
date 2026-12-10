@@ -1,9 +1,9 @@
 # J-Wicket M4 — first real-device installer qualification runbook
 
-**Status:** proposed lab procedure; not executed, not owner-verified, not certified.  
-**Runbook revision:** 0.1 · 2026-12-10  
-**Scope:** Q-INST-06 (M4 only), with evidence toward Q-INST-01, -02, -03 and -05; AC-006-42 remains open.  
-**Repository snapshot:** [`c3a629b0e79d0081abed882a5cdc10d5bcded709`](https://github.com/robertsonc/jwicket/tree/c3a629b0e79d0081abed882a5cdc10d5bcded709) (main, 2026-12-09 20:42:49 UTC).  
+**Status:** proposed lab procedure; not executed, not owner-verified, not certified.\
+**Runbook revision:** 0.1 · 2026-12-10\
+**Scope:** Q-INST-06 (M4 only), with evidence toward Q-INST-01, -02, -03 and -05; AC-006-42 remains open.\
+**Repository snapshot:** [`c3a629b0e79d0081abed882a5cdc10d5bcded709`](https://github.com/robertsonc/jwicket/tree/c3a629b0e79d0081abed882a5cdc10d5bcded709) (main, 2026-12-09 20:42:49 UTC).\
 **Approval:** lab owner must approve the artifact, target, fault injection, recovery and run window before the first write. The operator personally types the lab gate. Record the disposition of D10/D15 and security review requirements; this document grants no exception.
 
 ## 1. Objective and release blocker
@@ -20,7 +20,7 @@ D27 permits HTTPS on a specific management IPv4 address, using the `netconf` bac
 | --- | --- | --- |
 | A | Disposable standalone vSRX 24.4, actual exact release recorded; default routing instance; NETCONF initially absent if safe | Full M4 lifecycle; establish on-box C8 behavior and retained NETCONF |
 | B | Separate disposable vSRX with `system management-instance`, fxp0 in `mgmt_junos`; NETCONF already present | Full M4 lifecycle; explicitly establish on-box C8 unavailable and external HTTPS/sign-in |
-| C | Optional SRX4100, 25.2R1-S1.4 reference cell, owner-approved lab hardware only | Same procedure if separately authorized; requires `--lab-hardware` then `lab only`, and `--ack-managed` only if owner approves the actual outbound-SSH risk |
+| C | Optional SRX4100, 25.2R1-S1.4 reference cell, owner-approved lab hardware only | Same procedure if separately authorized; type `--lab-hardware` at the op override prompt, not as a command argument, then `lab only` at the gate. Type `--ack-managed` at its prompt only if the owner separately approves the actual outbound-SSH risk |
 | D | Native Windows 10/11 (OpenSSH or PuTTY) against A or B | Repeat the actual operator path, no WSL, no workstation installer or pip; browser and pinned HTTPS evidence |
 | E | New post-D27 published tag B, after A or B's successful first-tag run | M4 documented uninstall/reinstall version transition, not in-place upgrade; pending if no second qualifying tag exists |
 
@@ -90,7 +90,7 @@ netstat -an -f inet | grep '[.:]9443[[:space:]]'
 exit
 ```
 
-The shell is outside Juniper support. Capture the actual output; netstat syntax/visibility on the target is a lab observation, not a guarantee. Confirm 9443 is free with CLI config, local socket inspection and external probe. Expected veriexec: `security.mac.veriexec.state: loaded active enforce` (record actual formatting). Refuse qualification if not enforcing; no `--veriexec-not-enforcing-ok`, no weakening veriexec, no disabling integrity checks. The op script attempts fixed `/sbin/sysctl security.mac.veriexec.state` (5-second timeout); if unavailable, type the exact live output from the second session and record source `read by hand`. If neither works, stop. Shell `openssl` capability is distinct from op-script execution.
+The shell is outside Juniper support. Capture the actual output; netstat syntax/visibility on the target is a lab observation, not a guarantee. Confirm 9443 is free with CLI config, local socket inspection and external probe. Expected veriexec: `security.mac.veriexec.state: loaded active enforce` (record actual formatting). Refuse qualification if not enforcing; no `--veriexec-not-enforcing-ok`, no weakening veriexec, no disabling integrity checks. Check Gate A0's exact tagged source to identify the op reader. Builds containing [#116](https://github.com/robertsonc/jwicket/pull/116) call `sysctlbyname` through `ctypes` for the fixed `security.mac.veriexec.state` key without starting a subprocess. Older builds used a fixed `/sbin/sysctl` command with a five-second timeout. Neither reader is qualified on a device. If the tagged op cannot read the state, type the exact live output from the second session and record source `read by hand`; that proves the attestation path only. If neither works, stop. Shell `openssl` capability is distinct from op-script execution.
 
 ## 3. Gate A0 — provenance and D27 artifact containment (off device)
 
