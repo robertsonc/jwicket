@@ -313,6 +313,7 @@ signing each other out; the owner may set 1 where accounts are strictly personal
 | `logout` with `reason: new-sign-in` | Junos accepted a sign-in from a browser that still held a session, and that session was ended just before the new one was created | `user`: the ended session's user; `source`: the new sign-in's |
 | `session_ended` | A session reached its idle or absolute limit (noticed by its next request or by the 30 s reaper), or the daemon shut down | `user`, the session's own `source`, `reason`: `idle`, `absolute` or `shutdown` |
 | `session_lost` | The operator's device session was lost | `user`; `source` of the request that found it |
+| `session_refused` | A session's cookie came from another address than the one it signed in from, the session live or ended ([gap 8](#15-known-gaps-in-the-current-code)); aggregated | `user` null, `reason: other-address`; `source` is the presenting address |
 
 Aggregated refusals come from clients with no session. They are counted per (event, source,
 fields) in 60 s windows: the first is written at once; repeats are written as one line with
@@ -329,7 +330,7 @@ sequenceDiagram
   participant M as mgd on the operator's own session
   B->>W: GET /api/inventory for one scope
   W->>W: Sec-Fetch-Site, if sent, must be same-origin or none, else 403
-  W->>W: find the session by the cookie digest, else 401; X-CSRF-Token must be its token, else 403
+  W->>W: find the session by the cookie digest, from the address it signed in from, else 401; X-CSRF-Token must be its token, else 403
   W->>W: check the scope pattern
   W->>W: this session read the same scope under 2 s ago, so answer with that read (meta.reused), no RPC and no audit line
   W->>W: that same read is still running, so wait for it (one request at most, 5 s at most), else 429 busy
@@ -382,7 +383,7 @@ stateDiagram-v2
   Active --> Closed: idle 15 min or absolute 8 h
   Active --> Closed: the NETCONF session is lost
   Active --> Closed: the same Junos user signs in again (max_sessions_per_user)
-  Active --> Closed: Junos accepts a new sign-in from the same browser
+  Active --> Closed: Junos accepts a new sign-in from the same browser, from its address or by the same Junos user
   Active --> Closed: the daemon shuts down
   Closed --> SignedOut: device session closed, why it ended kept in a tombstone
 ```
@@ -414,7 +415,9 @@ to the absolute limit.
 
 **Why a session ended.** When a session ends, the store keeps a tombstone under the digest of its
 cookie token: the reason and the time, nothing else (no user name, source, CSRF token, token or
-device data). A tombstone never authenticates anything. The store keeps at most
+device data). Beside it the store keeps a keyed digest of the peer that signed in, under a random
+key made at each start, not the address, so that only that peer is told (below). A tombstone never
+authenticates anything. The store keeps at most
 `max(64, 4 * max_sessions)` of them, drops the oldest when full, and drops any older than the
 absolute limit. None is kept after a shutdown (the memory is gone) or after a new sign-in from the
 same browser (its cookie is replaced). A request without a live session gets 401
@@ -428,7 +431,7 @@ there only when a tombstone gave the reason. The texts below are those at the de
 | `absolute` | The absolute limit passed | Your session reached its 8 h limit. |
 | `signed-out` | Sign-out, in this tab or another | You signed out in another tab or window. |
 | `session-lost` | The device session was lost. The 401 of the request that found it also carries `signed_out: true` | Your device session ended. Sign in again. |
-| `unknown` | A session cookie this process holds no tombstone for: dropped from the bounded list, older than the absolute limit, or a value it never issued | Your J-Wicket session has ended. |
+| `unknown` | A session cookie this process holds no tombstone for: dropped from the bounded list, older than the absolute limit, or a value it never issued. Also any session cookie, live or ended, presented from another address than its session signed in from | Your J-Wicket session has ended. |
 | `none` | No session cookie. After a restart this is what every browser gets, because the cookie name changes at each start | sign-in required |
 
 These 401s leave the cookie as it is, so every tab of the browser gets the same reason; the next
@@ -438,6 +441,29 @@ decision OD-09, whose default is no (the audit trail's `session_replaced` alread
 and which the owner may veto. A sign-in from a browser that still holds a session ends that
 session only once Junos has accepted the new password, so a failed sign-in leaves it alive; the new
 session always gets a new token, so a planted cookie still cannot fix a session.
+
+**A session answers only to the address it signed in from** (owner decision, 2026-12-09;
+[`auth/sessions.py`](../src/jwicket/auth/sessions.py)). The address is the TCP peer's IPv4
+address, or its IPv6 /64, as [`peer.peer_key`](../src/jwicket/peer.py) canonicalises it for the
+sign-in limits and the connection slots; an IPv4-mapped IPv6 address counts as the IPv4 address,
+and no header such as `X-Forwarded-For` is read. From any other address the cookie is answered as
+a token J-Wicket never issued: 401 `unknown`, and `GET /api/session` unauthenticated without
+`ended`, so that address is not told why or when the session ended either. The session is not
+refreshed and not ended, even when it has expired (the reaper ends it), so a sign-out, or a sign-in
+with another account, from that address does not sign the operator out. Each such request is
+audited as `session_refused` (aggregated). No setting turns this off. The cost: an operator whose
+address changes mid-session (a VPN reconnect, a move to another network, a new address lease) gets
+401 `unknown` and signs in again. Until then the browser's requests from the new address are audited
+as `session_refused`, as a replay would be. That sign-in, in the same browser and as the same Junos
+user, ends the earlier session, so it does not linger and push the account's other session out at
+the per-person limit. Ending it that way takes the account's password, which already gives
+everything the session gives. While a session slot is free, two sign-ins by that account would end
+it anyway at the default per-person limit. When every slot is taken and the account holds fewer
+sessions than that limit, both are refused with 503 and the session survives; only this path, with
+the cookie and the password, ends it and gives its slot to the new sign-in. Otherwise (another
+account, another browser, or the lab token, whose sessions are not per person) the earlier session
+keeps its slot and its device session until its idle limit, or until the per-person limit replaces
+it.
 
 ### 3.5 How failures reach the screen
 
@@ -1027,7 +1053,7 @@ hand-written web server in the same position on the routing engine, without a PS
 | Environment manipulation leading to code execution (PHP `PHPRC`) | CVE-2023-36844, -36845 | No CGI, no PHP, and nothing from a request reaches the environment, an import or `exec`. No module of the daemon bundle (`src/jwicket` as `tools/bundle.py` embeds it, without `EXCLUDED_MODULES`) imports subprocess, `_posixsubprocess`, pty, multiprocessing, asyncio, concurrent, pickle, `_pickle`, marshal, shelve, runpy, code, codeop, imp, zipimport, builtins or `_ctypes`, or names `os.system`, `os.popen`, `os.exec*`, `os.spawn*`, `os.fork*`, `eval`, `exec`, `compile`, `__import__` or `__builtins__`: `tools/bundle.py` refuses to build a bundle with such a module, and a test walks the same modules. Both read the source, so they catch the plain spellings (import statements, `os.<name>`, bare built-in names), not a name built at run time such as `getattr(os, "sys" + "tem")`. Among the embedded modules, `ctypes` is allowed in `pressure.py` only (it reads `kern.cp_time` from the C library already loaded), and `importlib.import_module` in `app.py` only, over the fixed `PROBE_MODULES`; the bundle file's own loader also calls it, over its embedded module names. The bundle importer `exec()`s only its own embedded module sources, which `PAYLOAD_SHA256` covers (the self-test recomputes it). Other J-Wicket code on the device is outside this rule: the installer's op script runs the fixed veriexec `sysctl` read with `subprocess` ([SECURITY.md, installer properties](../SECURITY.md#installer-properties-and-their-tests)). The on-box PyEZ, ncclient and paramiko are not J-Wicket modules and are not checked; paramiko and ncclient import subprocess themselves. With the `lab-token` backend, PyEZ's no-argument local `Device()` (`PyEzLocalSession`) makes ncclient run the fixed command `netconf` twice for each read, once through `/bin/sh` (`shell=True`) and once directly, as child processes that inherit the daemon's environment (`connect_ioproc` in ncclient's `manager.py`, `IOProc.connect` in `transport/third_party/junos/ioproc.py`). The `netconf` backend passes a loopback address, never the name `localhost` that selects that path, and `ssh_config` set to `/dev/null`, so it connects over SSH with no `ProxyCommand` and starts no process. All of this is **verified** in the source of junos-eznc 2.8.3, ncclient 0.7.1 and paramiko 5.1.0, the versions requirements-install.txt pins, and **inferred** for the copies on a device. The command is a constant, and nothing from a request reaches it or the environment it inherits. Under Junos the daemon takes no arguments; settings come from one trusted file and unknown keys refuse the start. The bundle importer serves only embedded modules, and the bundle removes its own directory from `sys.path` before any other import, so files beside it cannot stand in for standard-library or PyEZ modules. | [`settings.py`](../src/jwicket/settings.py), [`app.py`](../src/jwicket/app.py), [`tools/bundle.py`](../tools/bundle.py), [`junos/session.py`](../src/jwicket/junos/session.py) | `test_unknown_keys_refused`, `test_unknown_sections_refused`, `test_symlink_refused`, `test_read_trusted_text_reads_the_file_it_checked`, `test_owner_and_mode_come_from_the_opened_file`, `test_directory_owned_by_another_account_refused` ([`test_settings.py`](../tests/test_settings.py)); `SyntheticOwnerTests`, `SyntheticWalkTests` ([`test_file_trust_synthetic.py`](../tests/test_file_trust_synthetic.py): another account's file, root-owned and other links, link loops, without root); `ShippedModuleTests`, `BuildRefusalTests`, `BundleRuntimeTests` ([`test_shipped_code_bans.py`](../tests/test_shipped_code_bans.py)); `BundleIsolationTests` ([`test_bundle.py`](../tests/test_bundle.py)); bundle self-test in CI (excluded modules not importable, payload digest, no module from the bundle's directory) |
 | Cross-site scripting | CVE-2024-21620 | CSP with no inline script or style and Trusted Types required, with no policy allowed (`trusted-types 'none'`). The UI builds DOM with `createElement` and `textContent`; a test bans `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write`, `eval`, `new Function`, `DOMParser` and inline handlers. API responses are ASCII JSON with `nosniff`; errors are JSON too. | [`web/http.py`](../src/jwicket/web/http.py), [`static/`](../src/jwicket/static/) | `test_csp_is_strict`, `test_response_json_is_ascii` ([`test_api_units.py`](../tests/test_api_units.py)); `test_headers_on_every_response_including_errors` ([`test_http_server.py`](../tests/test_http_server.py)); `Http09Tests`, `HandlerErrorTests` ([`test_http_error_paths.py`](../tests/test_http_error_paths.py)); `test_no_html_or_code_injection_apis`, `test_scripts_are_external_with_no_inline_body`, `test_no_inline_style_or_event_handlers` ([`test_static.py`](../tests/test_static.py)); `TrustedTypesPolicyTests` ([`test_preauth_bounds.py`](../tests/test_preauth_bounds.py)) |
 | Missing authentication for a critical function; configuration left in temporary files | CVE-2023-36846, -36847, -36851; CVE-2024-21619 | Every API route except session status, sign-in and sign-out needs a session. Only modelled fields leave the read adapters; raw XML never does; outbound-SSH `secret` and `device-id` are never copied. No device data on disk: exports are built in memory; `Cache-Control: no-store` on every response. | [`api.py`](../src/jwicket/api.py), [`live.py`](../src/jwicket/live.py), [`junos/inventory.py`](../src/jwicket/junos/inventory.py) | `test_api_requires_a_session_cookie`, `test_planted_cookie_is_never_adopted`, `test_no_secret_in_any_response`, `test_audit_trail_never_holds_credentials` ([`test_http_server.py`](../tests/test_http_server.py)); `test_requires_sign_in` ([`test_live.py`](../tests/test_live.py)); `test_no_secret_or_device_id_in_serialised_inventory` ([`test_inventory.py`](../tests/test_inventory.py)); `test_inventory_filter_is_narrow` ([`test_session.py`](../tests/test_session.py)) |
-| XPath or command injection, with an administrator's session reused after logout | CVE-2024-39565 | RPC names are constants, except the report reads, whose `<type>` suffix comes from a fixed list (`REPORT_TYPES`) after the request's value is checked against it; every name is checked against an allowlist of read-only calls. Configuration filters are constants, sent by a separate method. Session filters are validated (prefix, port, protocol, application and interface patterns). Log files must be configured syslog files. A report expression is limited in characters and length and sent as an RPC parameter value, never CLI text. Every operator has their own device session; sign-out, timeout and session loss close it on the server. | [`junos/session.py`](../src/jwicket/junos/session.py), [`junos/sessions.py`](../src/jwicket/junos/sessions.py), [`junos/logs.py`](../src/jwicket/junos/logs.py), [`auth/sessions.py`](../src/jwicket/auth/sessions.py) | `test_allowlist_is_read_only`, `test_disallowed_rpc_never_reaches_the_device`, `test_disallowed_rpc_refused_before_pyez_is_touched` ([`test_session.py`](../tests/test_session.py)); `test_bad_values_are_refused`, `test_log_file_allowlist_and_validation`, `test_expression_validation` ([`test_live.py`](../tests/test_live.py)); `test_malformed_scope_is_400`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_remove_drop_close_all_close_devices`, `test_idle_expiry_closes_device` ([`test_auth.py`](../tests/test_auth.py)) |
+| XPath or command injection, with an administrator's session reused after logout | CVE-2024-39565 | RPC names are constants, except the report reads, whose `<type>` suffix comes from a fixed list (`REPORT_TYPES`) after the request's value is checked against it; every name is checked against an allowlist of read-only calls. Configuration filters are constants, sent by a separate method. Session filters are validated (prefix, port, protocol, application and interface patterns). Log files must be configured syslog files. A report expression is limited in characters and length and sent as an RPC parameter value, never CLI text. Every operator has their own device session; sign-out, timeout and session loss close it on the server. A web session answers only to the address it signed in from, so its cookie replayed from another address, before or after sign-out, is an unknown token and cannot end the session without that account's password ([gap 8](#15-known-gaps-in-the-current-code)). | [`junos/session.py`](../src/jwicket/junos/session.py), [`junos/sessions.py`](../src/jwicket/junos/sessions.py), [`junos/logs.py`](../src/jwicket/junos/logs.py), [`auth/sessions.py`](../src/jwicket/auth/sessions.py) | `test_allowlist_is_read_only`, `test_disallowed_rpc_never_reaches_the_device`, `test_disallowed_rpc_refused_before_pyez_is_touched` ([`test_session.py`](../tests/test_session.py)); `test_bad_values_are_refused`, `test_log_file_allowlist_and_validation`, `test_expression_validation` ([`test_live.py`](../tests/test_live.py)); `test_malformed_scope_is_400`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_remove_drop_close_all_close_devices`, `test_idle_expiry_closes_device` ([`test_auth.py`](../tests/test_auth.py)); `StoreBindingTests`, `TombstoneBindingTests`, `SignOutBindingTests` ([`test_session_binding.py`](../tests/test_session_binding.py)) |
 | Cross-site request forgery | None found: no 2023-2025 J-Web CVE is classed as CSRF in NVD ([nvd-jweb]) | Cookie `SameSite=Strict` and `HttpOnly`. Every `/api/` request whose `Sec-Fetch-Site` is present and not `same-origin` or `none` gets 403 before its session is looked up, which also refuses a page on another port of the same host, which `SameSite` counts as the same site ([gap 8](#15-known-gaps-in-the-current-code)). Every signed-in route needs the CSRF token header, GETs included, and only a request with it refreshes the idle clock. `Origin` must equal the page origin on sign-in (which also stops login CSRF) and sign-out; sign-out also needs the token. Every GET is read-only. | [`web/http.py`](../src/jwicket/web/http.py), [`api.py`](../src/jwicket/api.py), [`static/js/api.js`](../src/jwicket/static/js/api.js) | `FetchSiteTests`, `CsrfTokenTests`, `SessionEndpointTests`, `OverHttpTests` ([`test_fetch_site.py`](../tests/test_fetch_site.py)); [`csrf.test.mjs`](../tests/js/csrf.test.mjs); `test_login_requires_same_origin`, `test_login_sets_a_strict_session_cookie`, `test_logout_needs_origin_and_csrf_and_clears_the_cookie` ([`test_http_server.py`](../tests/test_http_server.py)); `test_same_origin` ([`test_api_units.py`](../tests/test_api_units.py)) |
 
 ### Other classes in the same record
@@ -1041,7 +1067,7 @@ hand-written web server in the same position on the routing engine, without a PS
 | Session fixation | (not a J-Web CVE class) | A sign-in always issues a fresh token; a cookie the server did not issue is never adopted | `test_new_login_replaces_the_old_session`, `test_planted_cookie_is_never_adopted` |
 | Audit-trail flushing by unauthenticated clients | (not a J-Web CVE class) | Refusals of clients without a session are aggregated per (event, source, reason) in 60 s windows, at most 64 sources apart; session polls are recorded only when their filters or outcome change. The audit trail never shares the diagnostic log's file, which any client can rotate (`[log] file` is refused without a separate `audit_file`), and request data in a diagnostic line is cut to 256 bytes once escaped and written as UTF-8 | `RefusalAggregationTests` ([`test_audit.py`](../tests/test_audit.py)), `test_unauthenticated_refusals_cannot_flush_the_audit_trail`, `test_repeated_polls_are_audited_once`; `SeparateLogFilesTests`, `AccessLogBoundTests`, `DiagnosticLogFileBytesTests` ([`test_preauth_bounds.py`](../tests/test_preauth_bounds.py)) |
 | Slow or oversized requests holding connection slots | (not a J-Web CVE class) | One deadline for the TLS handshake and the whole request; request line and headers capped at 16 KiB; a read waits at most 5 s for the operator's previous read; at most one request per web session and endpoint waits for an identical read in flight, and any other gets 429 at once | `SlowClientTests`, `TlsDeadlineTests`, `HeadSizeTests`, `test_only_one_request_waits_for_the_read_in_flight` ([`test_http_server.py`](../tests/test_http_server.py)), `test_busy_device_session_is_429_not_a_queue` ([`test_live.py`](../tests/test_live.py)) |
-| Unattended sessions kept alive by polling | (not a J-Web CVE class) | A GET marked `X-JWicket-Background: 1` does not reset the idle clock; the header can only shorten a session, never extend it, and only the sender's own. Why a session ended is kept as a bounded tombstone holding only a reason and a time, which never authenticates ([section 3.4](#34-session-end)) | `BackgroundTouchTests`, `TombstoneTests` ([`test_auth.py`](../tests/test_auth.py)); `BackgroundRequestTests` ([`test_http_server.py`](../tests/test_http_server.py)) |
+| Unattended sessions kept alive by polling | (not a J-Web CVE class) | A GET marked `X-JWicket-Background: 1` does not reset the idle clock; the header can only shorten a session, never extend it, and only the sender's own. Why a session ended is kept as a bounded tombstone holding only a reason and a time, told only to the address the session signed in from, which never authenticates ([section 3.4](#34-session-end)) | `BackgroundTouchTests`, `TombstoneTests` ([`test_auth.py`](../tests/test_auth.py)); `BackgroundRequestTests` ([`test_http_server.py`](../tests/test_http_server.py)) |
 | Spreadsheet formula injection through exports | (not a J-Web CVE class) | CSV cells starting `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'`, by the server and by the browser's Logs and Sessions exports (one shared `csvCell` in `format.js`, its set checked against the server's); file names sanitised | `CsvInjectionTests` ([`test_http_server.py`](../tests/test_http_server.py)), `test_formula_prefixes_are_neutralised` ([`test_api_units.py`](../tests/test_api_units.py)); [`csv.test.mjs`](../tests/js/csv.test.mjs); `BrowserCsvParityTests` ([`test_csv_parity.py`](../tests/test_csv_parity.py)) |
 | A filter pattern that freezes the operator's own tab (regular-expression denial of service), typed or arriving in a crafted link | (not a J-Web CVE class) | User patterns run in J-Wicket's linear-time matcher, never in the browser's backtracking engine, over at most 2,048 characters of each text and at most 768 NFA states; lookaround and back-references are refused; Logs keeps a refilter time budget. Browser only: no pattern reaches the device or the daemon ([ADR 0013](adr/0013-user-regexes-run-in-a-linear-time-matcher.md)) | [`regexvm.test.mjs`](../tests/js/regexvm.test.mjs), [`query.test.mjs`](../tests/js/query.test.mjs) |
 
@@ -1067,7 +1093,8 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
 - `GET /api/session` tells an unauthenticated client the J-Wicket version and sign-in backend,
   and, from a bundle, `build`, the first 16 hex characters of its payload digest (Spec 006 change
   D3; the digest names public code), and, to a client presenting the cookie of a session that
-  ended, why and when it ended (the 401s say the same). Nothing else about that session.
+  ended from the address that session signed in from, why and when it ended (the 401s say the
+  same). Nothing else about that session.
 - An operator whom Junos accepted but the session cap refused learns how many sessions are open and
   when one must end, without names or sources (owner decision OD-13's default).
 - A web session's last read per endpoint (the inventory snapshot, a sessions reply, a log file's
@@ -1081,9 +1108,12 @@ connection, so the 2026 certificate validation advisory for Security Director Cl
   tamper-evident and not forwarded off the device, and its retention is unmeasured
   ([SECURITY.md, known gap 9](../SECURITY.md#known-gaps)). Junos's own `UI_NETCONF_CMD` records
   are the device-side trail.
-- The session cookie is not isolated by port, so a service on another port of the same host that
-  receives it can read the CSRF token from `GET /api/session` and read through the operator's
-  session ([gap 8](#15-known-gaps-in-the-current-code)).
+- The session cookie is not isolated by port, so a service on another port of the same host
+  receives it. It can read the CSRF token from `GET /api/session` and read through the operator's
+  session only from the operator's own address: from behind the same NAT, from the same IPv6 /64,
+  or, on the development server, from the same machine. On a device still running an earlier
+  `--access tunnel` install every client is `127.0.0.1`, so the binding separates no one who can
+  open a tunnel to it ([gap 8](#15-known-gaps-in-the-current-code)).
 - A named account can be locked out on purpose by failing its sign-in, and 20 failed sign-ins a
   minute from one source address delay every operator's sign-in from it ([section 7](#7-junos-aaa)).
 - `language python3` lets unsigned Python run on the routing engine, which is a posture change in
@@ -1168,10 +1198,23 @@ changed, so that links to them still lead here.
    token from that answer: it is another origin, and J-Wicket sends no CORS headers. A request
    without `Sec-Fetch-Site` (curl, the installers, the lab tools, a browser too old to send it) is
    let through to the token check, so such a browser is held back by the token alone.
-   [`test_fetch_site.py`](../tests/test_fetch_site.py) walks the router the daemon serves. What
-   remains: a service that receives the cookie on its own server side can send it to
-   `GET /api/session`, read the token there and read through the operator's session, and the
-   cookie still reaches every such service.
+   [`test_fetch_site.py`](../tests/test_fetch_site.py) walks the router the daemon serves. Since
+   the same day a session also answers only to the address it signed in from (owner decision,
+   2026-12-09; [section 3.4](#34-session-end)): from any other address its cookie is answered as
+   an unknown token, which tells nothing about the session; it neither refreshes nor ends the
+   session, and is audited as `session_refused`. The address is the TCP peer's (an IPv4 address,
+   or an IPv6 /64), never a header. [`test_session_binding.py`](../tests/test_session_binding.py)
+   walks the same router, and checks that every session lookup in the daemon passes the request's
+   address. What remains: the cookie still reaches every such service, and one that receives it on
+   its own server side can send it to `GET /api/session`, read the token there and read through the
+   operator's session from the operator's own address: from behind the same NAT, from the same IPv6
+   /64, or, on the development server, where every client is a loopback address, from the same
+   machine. On a device still running an earlier `--access tunnel` install the daemon listens on
+   `127.0.0.1` behind sshd, so every client is `127.0.0.1` and the binding separates no one who can
+   open a tunnel to it. That the address a device's J-Wicket sees is the operator's, or the NAT's
+   in front of it, is **inferred**: J-Wicket listens directly, with no proxy in front, but no
+   device run has recorded it. The trade-off: an operator whose address changes mid-session must
+   sign in again ([section 3.4](#34-session-end) says what happens to the earlier session).
 
 ## 16. Where the product departs from the spike
 
