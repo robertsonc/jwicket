@@ -1,0 +1,11 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. After step 5: what the owner's commit of 19:20:06 device time changed (read-only, as jwicket). Hashes redacted.
+# desk UTC 2026-12-11T01:08:34Z
+# cmd: show system commit | no-more (first 4 lines)
+0   2026-12-10 19:20:06 CST by ADMIN_C via cli
+1   2026-12-10 18:57:35 CST by jwicket via netconf
+    jwicket 0.1.0.dev7 sha256:696093ae4298 runtime confirmed
+2   2026-12-10 18:56:45 CST by jwicket via netconf commit confirmed, rollback in 5mins
+# cmd: show system rollback compare 1 0 | no-more
+[edit system login user ACCOUNT_RO authentication]
+-     encrypted-password <redacted>
++     encrypted-password <redacted>

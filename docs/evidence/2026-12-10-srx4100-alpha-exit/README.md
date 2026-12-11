@@ -10,16 +10,18 @@ them against the plan, never certified. No Alpha Exit decision is made or implie
 decides after the run. The [Alpha Exit record](../../releases/v0.1.0.dev7.alpha-exit.md) is filled
 as far as these steps go.
 
-**Open before step 6: a commit by other means during the run.** At 19:20:03 device time (about
+**A commit by other means during the run, explained by the owner.** At 19:20:03 device time (about
 00:46:22 UTC on the desk), between step 4 and step 5 and about 18 s before step 5's tool signed in,
 the owner's account `ADMIN_C` committed from a CLI session (`commit and-quit`, no comment;
-`raw/step5/ic-window.txt`, first lines). The revision it replaced, `re0-1796950654-280`, carries the
-time of dev7's runtime confirm (00:57:34 UTC by the device clock), so it is the first commit after
-the upgrade. What it changed is not in the saved files. The plan's rules allow no commit by other
-means from step 1 until step 6 ends, and say to stop and ask the owner on any change outside a
-step's intended change. This record found it in step 5's saved log window; the saved files show no
-stop made for it. See [Deviations](#deviations-from-the-plan), item 1, and
-[Before step 6](#before-step-6).
+`raw/step5/ic-window.txt`, first lines); the history lists it as entry 0 at 19:20:06. A read-only
+`show system rollback compare 1 0` afterwards shows that it changed one thing only: the
+`encrypted-password` of the restricted operator `ACCOUNT_RO` (`raw/step5/owner-commit-compare.txt`).
+Asked whether it was only to set that password for step 5, the owner wrote in chat on 2026-12-11:
+"Yes because I removed the jwicket-env file earlier!!" Deleting that plain-text file (precondition 7)
+also deleted the only copy of the account's password, so the owner set a new one before signing in.
+The plan's rules allow no commit by other means from step 1 until step 6 ends; this one was not
+stopped for at the time. It does not change step 5's result, and it moves step 6's rollback
+numbers by one. See [Deviations](#deviations-from-the-plan), item 1, and [Before step 6](#before-step-6).
 
 ## Setup
 
@@ -234,7 +236,9 @@ that commit changed anything else is not known from these files.
    means from step 1 until step 6 ends" was broken, and its stop rule was not applied. Consequences for
    step 6: the pre-upgrade commit is now rollback 5, not 4, and after step 6's two commits it would be
    7, not 6; and a commit by other means newer than the upgrade's again makes the history credit
-   nothing (known risk 5, which already applied because of commits 0 to 2 at step 0).
+   nothing (known risk 5, which already applied because of commits 0 to 2 at step 0). It changed only
+   `ACCOUNT_RO`'s password, which the owner set for step 5 after deleting the plain-text file that held
+   the old one (`raw/step5/owner-commit-compare.txt`; the owner's words above).
 2. **No terminal on two container runs.** Step 0's `status` (`raw/step0/item2.sh`) and step 3's dry
    run were run by Claude Code over SSH without `-it`, because the SSH channel had no terminal. Neither
    prompts. The apply, which prompts, ran with `-it` in the owner's own session.
@@ -284,8 +288,6 @@ that commit changed anything else is not known from these files.
 
 Steps 6 and 6b each need the owner's own go, after the owner has looked at step 5's result. Before
 them:
-- the owner says what the commit of 19:20:03 device CST changed, and a read-only `show system commit`
-  and `show system rollback compare 1 0` (numbers as the history then stands) can show it;
 - step 6's compare, made after the uninstall's two commits, uses rollback 7 for the pre-upgrade commit,
   not the plan's 6 (it is rollback 5 now), plus one for any other commit before then;
 - the owner's agent from step 3 has expired (2-hour lifetime) or is stopped; step 6 starts a new one.
