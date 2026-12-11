@@ -1,0 +1,5 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 6 read after the uninstall, 09-log-listening.txt.
+# desk UTC 2026-12-11T03:58:04Z
+# cmd: file show /var/db/jwicket/jwicket.log | match "listening on" | no-more
+
+# exit 0

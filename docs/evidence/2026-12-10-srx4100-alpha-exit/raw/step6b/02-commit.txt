@@ -1,0 +1,65 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 6b: the commit confirmed 5 and the checks before confirming.
+# desk UTC 2026-12-11T04:01:06Z
+jwicket@LAB_HOSTNAME> configure exclusive 
+warning: uncommitted changes will be discarded on exit
+Entering configuration mode
+
+[edit]
+jwicket@LAB_HOSTNAME# run show system commit | match "^[0-1] " | no-more 
+0   2026-12-10 22:30:32 CST by jwicket via netconf
+1   2026-12-10 22:30:30 CST by jwicket via netconf commit confirmed, rollback in 5mins
+
+[edit]
+jwicket@LAB_HOSTNAME# delete system login user ACCOUNT_TEMP 
+
+[edit]
+jwicket@LAB_HOSTNAME# show | compare | no-more 
+[edit system login]
+-    user ACCOUNT_TEMP {
+-        full-name "Temporary Q-LOAD-03 account, remove after the run";
+-        uid 2022;
+-        class CLASS_RW;
+-    }
+
+[edit]
+jwicket@LAB_HOSTNAME# commit confirmed 5 comment "Alpha Exit step 6b: remove earlier residue" 
+commit confirmed will be automatically rolled back in 5 minutes unless confirmed
+commit complete
+
+# commit confirmed will be rolled back in 5 minutes
+[edit]
+jwicket@LAB_HOSTNAME# run show configuration system scripts | display set | no-more 
+set system scripts language python3
+
+# commit confirmed will be rolled back in 5 minutes
+[edit]
+jwicket@LAB_HOSTNAME# run show configuration system extensions | display set | no-more 
+set system extensions extension-service application
+
+# commit confirmed will be rolled back in 5 minutes
+[edit]
+jwicket@LAB_HOSTNAME# run show configuration system login | display set | match "class|<ACCOUNT_TEMP prefix>" | no-more 
+set system login class CLASS_RW permissions configure
+set system login class CLASS_RW permissions security-control
+set system login class CLASS_RW permissions view
+set system login class CLASS_RW permissions view-configuration
+set system login user ADMIN_C class super-user
+set system login user ADMIN_A class super-user
+set system login user jwicket class super-user
+set system login user ACCOUNT_RO class read-only
+set system login user ACCOUNT_ROOT class super-user
+set system login user ACCOUNT_RW class CLASS_RW
+set system login user ACCOUNT_RO2 class read-only
+set system login user ACCOUNT_ROOT2 class super-user
+set system login user ACCOUNT_RW2 class CLASS_RW
+set system login user ADMIN_B class super-user
+
+# commit confirmed will be rolled back in 5 minutes
+[edit]
+jwicket@LAB_HOSTNAME# exit 
+Exiting configuration mode
+
+# commit confirmed will be rolled back in 5 minutes
+jwicket@LAB_HOSTNAME> exit 
+
+# exit 0

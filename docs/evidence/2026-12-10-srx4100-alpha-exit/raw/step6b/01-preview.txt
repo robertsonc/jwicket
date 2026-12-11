@@ -1,0 +1,38 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 6b: the deletion previewed and discarded (rollback 0) before the commit, as jwicket by key at the CLI.
+# desk UTC 2026-12-11T04:01:00Z
+jwicket@LAB_HOSTNAME> show system commit | match "^[0-3] " | no-more 
+0   2026-12-10 22:30:32 CST by jwicket via netconf
+1   2026-12-10 22:30:30 CST by jwicket via netconf commit confirmed, rollback in 5mins
+2   2026-12-10 19:20:06 CST by ADMIN_C via cli
+3   2026-12-10 18:57:35 CST by jwicket via netconf
+
+jwicket@LAB_HOSTNAME> configure exclusive 
+warning: uncommitted changes will be discarded on exit
+Entering configuration mode
+
+[edit]
+jwicket@LAB_HOSTNAME# delete system login user ACCOUNT_TEMP 
+
+[edit]
+jwicket@LAB_HOSTNAME# show | compare | no-more 
+[edit system login]
+-    user ACCOUNT_TEMP {
+-        full-name "Temporary Q-LOAD-03 account, remove after the run";
+-        uid 2022;
+-        class CLASS_RW;
+-    }
+
+[edit]
+jwicket@LAB_HOSTNAME# rollback 0 
+load complete
+
+[edit]
+jwicket@LAB_HOSTNAME# show | compare | no-more 
+
+[edit]
+jwicket@LAB_HOSTNAME# exit 
+Exiting configuration mode
+
+jwicket@LAB_HOSTNAME> exit 
+
+# exit 0
