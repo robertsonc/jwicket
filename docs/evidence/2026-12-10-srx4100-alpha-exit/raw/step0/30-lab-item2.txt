@@ -1,0 +1,51 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 0 (pre-flight) read, 30-lab-item2.txt.
+### lab UTC 2026-12-10T23:12:48Z host LAB_SERVER
+### ls -l ~/jwicket-qa/state
+total 8
+-rw------- 1 ADMIN_C ADMIN_C 3759 Dec  8 02:22 ad029fffd5430090491044a42b17e2475b78f56d4b2d55bb97e456de3751f96d.journal.json
+-rw------- 1 ADMIN_C ADMIN_C 2622 Dec  8 02:22 ad029fffd5430090491044a42b17e2475b78f56d4b2d55bb97e456de3751f96d.json
+### sha256sum of receipt files
+1bee331c2c15cd435ffe466000c019650c86ea831d87348625d8944b8d3bb917  ~/jwicket-qa/state/ad029fffd5430090491044a42b17e2475b78f56d4b2d55bb97e456de3751f96d.journal.json
+faeccb84f1fa0770ebd89719ab8db636e1eed9edb10c26cc3e3ea224313bdbee  ~/jwicket-qa/state/ad029fffd5430090491044a42b17e2475b78f56d4b2d55bb97e456de3751f96d.json
+### known_hosts: line count and key types
+1
+<redacted> ssh-ed25519
+### docker image inspect jwicket-install:0.1.0.dev6 (Id, Created, RepoTags)
+sha256:a2b7a92c19eb16d8ebf6a54cb66d5f26970998f6d51b10a923c48e4c5e6e3bfe 2026-12-08T02:20:28.001583978Z [jwicket-install:0.1.0.dev6]
+inspect exit 0
+### agent: ssh-agent -a ~/jwicket-qa/agent/agent.sock -t 2h (no -c)
+agent pid 1828935 sock ~/jwicket-qa/agent/agent.sock
+Identity added: ~/jwicket-qa/id_ed25519 (jwicket-qa-m3)
+ssh-add exit 0
+256 SHA256:<redacted> jwicket-qa-m3 (ED25519)
+### docker run --rm (no -it: no tty on this ssh session) jwicket-install:0.1.0.dev6 status --host LAB_MGMT_IP --user jwicket
+### start lab UTC 2026-12-10T23:12:48Z
+Only the workstation installer (M1) and its container (M3) have run on a device: one lab SRX4100, owner-verified, not certified. The other methods have not run on any device. Every device step stays uncertified until lab test Q-INST-06 is certified.
+Host key SHA256:xpfD0CMrAB/QGHSFVdPHH+XgvHJ+UAMmq9w645ympwY (ssh-ed25519) verified on port(s) 22.
+Device: model srx4100, release 25.2R1-S1.4, serial SERIAL
+J-Wicket stanzas: jwicket.py, jwicket_probe.py, jwicket_selftest.py
+  /var/db/scripts/jet/jwicket.py: owner jwicket, mode 0644, sha256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+  /var/db/scripts/jet/jwicket_selftest.py: owner jwicket, mode 0644, sha256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+  /var/db/scripts/jet/jwicket_probe.py: owner jwicket, mode 0644, sha256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+Workstation receipt: bundle 0.1.0.dev6; device receipt (advisory): bundle 0.1.0.dev6
+Commit history and the workstation receipt disagree about what this installer added.
+Process: 16726
+  log: 2026-12-10 23:45:33,266 INFO jwicket.web DESK_IP "GET /api/session HTTP/1.1" 200 -
+  log: 2026-12-10 23:45:35,337 INFO jwicket.web LAB_SERVER_IP "GET /api/sessions?scope=root&rows=none HTTP/1.1" 200 -
+  log: 2026-12-10 23:45:39,204 INFO jwicket.web LAB_SERVER_IP "GET /api/logs?source=report&type=session-deny&count=50 HTTP/1.1" 200 -
+  log: 2026-12-10 23:45:39,977 INFO jwicket.web LAB_SERVER_IP "GET /api/health HTTP/1.1" 200 -
+  log: 2026-12-10 23:45:50,923 INFO jwicket.web LAB_SERVER_IP "GET /api/health HTTP/1.1" 200 -
+  log: 2026-12-10 23:45:55,301 INFO jwicket.web LAB_SERVER_IP "GET /api/logs?source=report&type=session-deny&count=50 HTTP/1.1" 200 -
+  log: 2026-12-10 23:46:02,058 INFO jwicket.web LAB_SERVER_IP "GET /api/health HTTP/1.1" 200 -
+  log: 2026-12-10 23:46:06,280 INFO jwicket.web LAB_SERVER_IP "GET /api/sessions?scope=root&rows=none HTTP/1.1" 200 -
+  log: 2026-12-10 23:46:11,543 INFO jwicket.web LAB_SERVER_IP "GET /api/logs?source=report&type=session-deny&count=50 HTTP/1.1" 200 -
+  log: 2026-12-10 23:46:13,036 INFO jwicket.web LAB_SERVER_IP "GET /api/health HTTP/1.1" 200 -
+  C8 pass: 200, version 0.1.0.dev6, over HTTPS with the pinned certificate
+J-Wicket 0.1.0.dev6 listens with TLS on LAB_MGMT_IP:9443 (routing instance mgmt_junos).
+Browse to https://LAB_MGMT_IP:9443/ from a host that reaches that address. The certificate is self-signed: accept it only if the browser shows this SHA-256 fingerprint: 95:94:63:78:69:74:4F:42:EA:D7:CB:7D:7C:D3:86:14:3B:51:ED:02:DB:7A:45:A6:98:6B:38:0E:43:0D:ED:B0
+### status exit 0, end lab UTC 2026-12-10T23:13:05Z
+unset SSH_AUTH_SOCK;
+unset SSH_AGENT_PID;
+echo Agent pid 1828935 killed;
+### agent stopped; socket present after: 0 entries
+ssh exit 0

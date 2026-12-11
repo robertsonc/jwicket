@@ -1,0 +1,13 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 2 (artifacts and image), C2a-lab-checks.txt.
+LAB_SERVER UTC 2026-12-10T23:12:38Z, in ~/jwicket-qa/build-dev7
+$ (cd build && sha256sum -c SHA256SUMS)
+jwicket_install-0.1.0.dev7-py3-none-any.whl: OK
+requirements-install.txt: OK
+exit 0
+$ sha256sum Dockerfile entrypoint.py .dockerignore
+7c5f2c1c984bb20f2bdb43ebf7fc22ef796ca3e575c70028de8edd4c7cb236f4  Dockerfile
+8d007ade582a76f5402c4573d33f82feab4a6c0c4aefb696abc11ceb5811e931  entrypoint.py
+de5bd71c15b38c32289e9ac54fb5fbae0efe7537977ab7e3ed405b2892117a73  .dockerignore
+Docker Engine 29.0.4
+$ docker build --tag jwicket-install:0.1.0.dev7 .  (log: ~/jwicket-qa/build-dev7.log)
+started

@@ -1,0 +1,16 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 1 (baseline) read, 07-file-list-jwicket.txt.
+# desk UTC 2026-12-11T00:18:34Z
+# cmd: file list detail /var/db/jwicket/
+
+/var/db/jwicket/:
+total blocks: 112
+-rw-------  1 jwicket wheel      3068 Dec 10 18:00 audit.jsonl
+-rw-------  1 jwicket wheel      2622 Dec 7  20:56 install-receipt.json
+-rw-------  1 jwicket wheel       545 Dec 7  18:50 jwicket.ini
+-rw-------  1 jwicket wheel     20012 Dec 10 18:00 jwicket.log
+-rw-------  1 jwicket wheel       303 Dec 7  20:55 probe-result.json
+-rw-------  1 jwicket wheel      1747 Dec 7  20:55 selftest-result.json
+-rw-r--r--  1 jwicket wheel      1078 Dec 7  18:50 tls.crt
+-rw-------  1 jwicket wheel      1704 Dec 7  18:50 tls.key
+total files: 8
+# exit 0

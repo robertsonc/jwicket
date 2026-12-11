@@ -1,0 +1,8 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 0 (pre-flight) read, 14-system-alarms.txt.
+# desk UTC 2026-12-10T23:11:32Z
+# cmd: show system alarms | no-more
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-08 11:23:11 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-08 11:23:11 CST  Minor  License for feature IDP-SIG(29) is about to expire
+# exit 0

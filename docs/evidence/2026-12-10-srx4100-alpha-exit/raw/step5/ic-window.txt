@@ -1,0 +1,305 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 5: show log interactive-commands | match "Dec 10 19:2[01]" (device time), the full window around the sign-in. Its first lines are a CLI commit by ADMIN_C at 19:20:03 device time.
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_CMDLINE_READ_LINE: User 'ADMIN_C', command 'commit and-quit '
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT: User 'ADMIN_C' requested 'commit' operation (comment: none)
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Obtaining lock for commit
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: updating commit revision
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: UI extensions feature is not configured
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: UI change-notification feature is not configured
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Started running translation script
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: No delta input for translation
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Finished running translation script
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: start loading commit script changes
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: no commit script changes
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: no transient commit script changes
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: finished loading commit script changes
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: No translation output from the scripts
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: building groups inheritance path proportional in candidate db
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: finished groups inheritance path
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: copying juniper.db to juniper.data+
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: finished copying juniper.db to juniper.data+
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: exporting juniper.conf+
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: expanding interface-ranges
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: finished expanding interface-ranges
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Sending constraint check command to evaluate constraints
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_CHILD_START: Starting child '/usr/sbin/mustd'
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/mustd', PID 55754, status 0
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: constraints passed in mustd - not checking constraints in propagation
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: setup foreign files
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: finish setup foreign files
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: start ffp propagate
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_CHILD_START: Starting child '/usr/sbin/ffp'
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: propagating foreign files
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: complete foreign files
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Collecting the result of ffp propagate(pid: 55760)
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/ffp', PID 55760, status 0
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: finish ffp propagate
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: dropping unchanged foreign files
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: daemons checking new configuration
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Spawning App-engine virtual machine management process to check new configuration
+Dec 10 19:20:03  LAB_HOSTNAME mgd[54891]: UI_CHILD_START: Starting child '/usr/sbin/sdk-vmmd'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Collecting status of App-engine virtual machine management process
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/sdk-vmmd', PID 55763, status 0
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: commit wrapup...
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: start ffp activate
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_CHILD_START: Starting child '/usr/sbin/ffp'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: start static foreign file activation
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/master.passwd'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/rc.conf.inc'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/login.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/group'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/pam.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/pam_radius.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/pam_tacplus.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/accounting_events.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/accounting_radius_servers.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/accounting_tacplus_servers.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/accounting_tacplus_options.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/pam_ldap.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/issue'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/sshd_conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/ssh_host_ca.pub'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/ssh_trusted_user_ca.pub'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/ssh_authorized_principals'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/certs'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/motd'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/max-db-size-cfg'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/subs-mgmt-cfg'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/vmm.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/db_ext-cfg'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/ephinst.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/enable_compact_json'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/motd.junos'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/na-grpcd.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/max-cli-sessions'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/etc/inband_ztp.conf'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/config/db_optimize-cfg'
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: executing foreign_commands
+Dec 10 19:20:04  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: executing ui_commit in rc.ui
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: finish static foreign file activation
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Collecting the result of ffp activate (pid: 55764)
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/ffp', PID 55764, status 0
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: finish ffp activate
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: db_groups_info_clear start
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: db_groups_info_clear done
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating '/var/run/db/juniper.data'
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: Rotate backup configs
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: activating /config/juniper.conf.gz
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: signaling 'Simple Network Management Protocol process', pid 8216, signal 31, status 0 with notification errors enabled
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: ssync begins
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: ssync ends
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: notifying daemons of new configuration
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress:  notifying none(0)
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: cannot signal 'None process', signal 1, no pid
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress:  notifying aaasd(87)
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: signaling 'AAA Service Daemon', pid 8309, signal 1, status 0 with notification errors enabled
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress:  notifying sdk-vmmd(131)
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: signaling 'App-engine virtual machine management process', pid 8212, signal 1, status 0 with notification errors enabled
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: ssync begins
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: ssync ends
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: mgd tracing: disabled
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: New database revision 're0-1796952003-281' and old database revision 're0-1796950654-280'
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_CONFIGURATION_REVISION_UPDATED: New database revision 're0-1796952003-281' and old database revision 're0-1796950654-280'
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_COMMENT:  : none
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: commit complete
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_COMPLETED:  : commit complete
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: signaling 'Web management gatekeeper process', pid 8283, signal 31, status 0 with notification errors disabled
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_COMMIT_PROGRESS: Commit operation in progress: signaling 'Alarm control process', pid 8213, signal 30, status 0 with notification errors enabled
+Dec 10 19:20:06  LAB_HOSTNAME mgd[54891]: UI_DBASE_LOGOUT_EVENT: User 'ADMIN_C' exiting configuration mode
+Dec 10 19:20:08  LAB_HOSTNAME mgd[54891]: UI_CMDLINE_READ_LINE: User 'ADMIN_C', command 'exit '
+Dec 10 19:20:08  LAB_HOSTNAME mgd[54891]: UI_LOGOUT_EVENT: User 'ADMIN_C' logout
+Dec 10 19:20:23  LAB_HOSTNAME mgd[56517]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RO' assigned to class 'j-read-only'
+Dec 10 19:20:23  LAB_HOSTNAME mgd[56517]: UI_LOGIN_EVENT: User 'ACCOUNT_RO' login, class 'j-read-only' [56517], ssh-connection '127.0.0.1 58844 127.0.0.1 830', client-mode 'cli'
+Dec 10 19:20:23  LAB_HOSTNAME mgd[56517]: UI_CMDLINE_READ_LINE: User 'ACCOUNT_RO', command 'xml-mode netconf need-trailer '
+Dec 10 19:20:23  LAB_HOSTNAME mgd[56517]: UI_LOGOUT_EVENT: User 'ACCOUNT_RO' logout
+Dec 10 19:20:23  LAB_HOSTNAME mgd[56516]: UI_AUTH_EVENT: Authenticated user 'ACCOUNT_RO' assigned to class 'j-read-only'
+Dec 10 19:20:23  LAB_HOSTNAME mgd[56516]: UI_LOGIN_EVENT: User 'ACCOUNT_RO' login, class 'j-read-only' [56516], ssh-connection '127.0.0.1 58844 127.0.0.1 830', client-mode 'netconf'
+Dec 10 19:20:26  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-software-information'
+Dec 10 19:20:26  LAB_HOSTNAME mgd[56516]: UI_CHILD_START: Starting child '/usr/libexec/ui/package-info'
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CHILD_STATUS: Cleanup child '/usr/libexec/ui/package-info', PID 56541, status 0
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'applications' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'logical-systems' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'applications' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'tenants' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'applications' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'system' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'services' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'services' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'chassis' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'applications' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-chassis-cluster-status'
+Dec 10 19:20:31  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-route-engine-information'
+Dec 10 19:20:31  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-performance-summary-information'
+Dec 10 19:20:31  LAB_HOSTNAME mgd[56516]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec 10 19:20:31  LAB_HOSTNAME mgd[56516]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 56727, status 0
+Dec 10 19:20:34  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information level=summary'
+Dec 10 19:20:34  LAB_HOSTNAME mgd[56516]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec 10 19:20:34  LAB_HOSTNAME mgd[56516]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 56756, status 0
+Dec 10 19:20:37  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp level=summary'
+Dec 10 19:20:37  LAB_HOSTNAME mgd[56516]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec 10 19:20:38  LAB_HOSTNAME mgd[56516]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 56786, status 0
+Dec 10 19:20:38  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp'
+Dec 10 19:20:38  LAB_HOSTNAME mgd[56516]: UI_CHILD_START: Starting child '/usr/sbin/uspinfo'
+Dec 10 19:20:38  LAB_HOSTNAME mgd[56516]: UI_CHILD_STATUS: Cleanup child '/usr/sbin/uspinfo', PID 56789, status 0
+Dec 10 19:20:39  LAB_HOSTNAME mgd[16623]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-commit-revision-information level=detail'
+Dec 10 19:20:41  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-software-information'
+Dec 10 19:20:41  LAB_HOSTNAME mgd[56516]: UI_CHILD_START: Starting child '/usr/libexec/ui/package-info'
+Dec 10 19:20:42  LAB_HOSTNAME mgd[56516]: UI_CHILD_STATUS: Cleanup child '/usr/libexec/ui/package-info', PID 56815, status 0
+Dec 10 19:20:42  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec 10 19:20:42  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'system' is denied
+Dec 10 19:20:42  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec 10 19:20:45  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'close-session'
+Dec 10 19:20:45  LAB_HOSTNAME mgd[56516]: UI_LOGOUT_EVENT: User 'ACCOUNT_RO' logout
+Dec 10 19:20:49  LAB_HOSTNAME mgd[16663]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-chassis-inventory'
+Dec 10 19:20:50  LAB_HOSTNAME mgd[16441]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-software-information'
+Dec 10 19:20:50  LAB_HOSTNAME mgd[16441]: UI_CHILD_START: Starting child '/usr/libexec/ui/package-info'
+Dec 10 19:20:51  LAB_HOSTNAME mgd[16441]: UI_CHILD_STATUS: Cleanup child '/usr/libexec/ui/package-info', PID 57029, status 0
+Dec 10 19:20:51  LAB_HOSTNAME mgd[16642]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-interface-information'
+Dec 10 19:20:51  LAB_HOSTNAME mgd[16642]: UI_CHILD_START: Starting child '/sbin/ifinfo'
+Dec 10 19:20:52  LAB_HOSTNAME mgd[16642]: UI_CHILD_STATUS: Cleanup child '/sbin/ifinfo', PID 57221, status 0
+Dec 10 19:20:53  LAB_HOSTNAME mgd[16623]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-software-information'
+Dec 10 19:20:53  LAB_HOSTNAME mgd[16623]: UI_CHILD_START: Starting child '/usr/libexec/ui/package-info'
+Dec 10 19:20:53  LAB_HOSTNAME mgd[16623]: UI_CHILD_STATUS: Cleanup child '/usr/libexec/ui/package-info', PID 57264, status 0
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16663]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-license-summary-information'
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16441]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-system-information'
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16642]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-instance-information verbosity_level=detail instance-name=master'
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16623]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-isis-overview-information instance=master'
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16663]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-system-uptime-information'
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16663]: UI_CHILD_START: Starting child '/usr/libexec/ui/ntpsync'
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16663]: UI_CHILD_STATUS: Cleanup child '/usr/libexec/ui/ntpsync', PID 57463, status 0
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16663]: UI_CHILD_START: Starting child '/usr/libexec/ui/uptime'
+Dec 10 19:20:54  LAB_HOSTNAME mgd[16663]: UI_CHILD_STATUS: Cleanup child '/usr/libexec/ui/uptime', PID 57472, status 0
+Dec 10 19:20:55  LAB_HOSTNAME mgd[16441]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-commit-revision-information level=detail'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57485]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57485]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57485], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57485]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'xml-mode netconf need-trailer '
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57485]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57484]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57484]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57484], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'netconf'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57484]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=/bin/sh -c 'mkdir -p /var/tmp/ems-device-config; chmod 777 /var/tmp/ems-device-config 2>/dev/null || true; rm -rf /var/tmp/ems-device-config/.staging-* /var/tmp/ems-device-config/.final-old-*; mkdir -p /var/tmp/ems-device-config/.staging-1796950034339246919; chmod 777 /var/tmp/ems-device-config/.staging-1796950034339246919''
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57484]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57484]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57499, status 0
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57484]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=cli -c 'show configuration | display xml | save /var/tmp/ems-device-config/.staging-1796950034339246919/config.xml''
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57484]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57513]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57513]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57513], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:55  LAB_HOSTNAME mgd[57513]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'show configuration | display xml | save /var/tmp/ems-device-config/.staging-1796950034339246919/config.xml '
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57513]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57484]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57506, status 0
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57484]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=cli -c 'show configuration | display set | save /var/tmp/ems-device-config/.staging-1796950034339246919/config.set''
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57484]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57523]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57523]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57523], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57523]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'show configuration | display set | save /var/tmp/ems-device-config/.staging-1796950034339246919/config.set '
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57523]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57484]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57520, status 0
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57484]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=cli -c 'show configuration | save /var/tmp/ems-device-config/.staging-1796950034339246919/config.native''
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57484]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57529]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57529]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57529], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57529]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'show configuration | save /var/tmp/ems-device-config/.staging-1796950034339246919/config.native '
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57529]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57484]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57526, status 0
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57484]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57531]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57531]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57531], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57531]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'xml-mode netconf need-trailer '
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57531]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57530]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:56  LAB_HOSTNAME mgd[57530]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57530], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'netconf'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57530]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=test -s /var/tmp/ems-device-config/.staging-1796950034339246919/config.xml && test -s /var/tmp/ems-device-config/.staging-1796950034339246919/config.set && test -s /var/tmp/ems-device-config/.staging-1796950034339246919/config.native && echo 'VALIDATION_OK' || echo 'VALIDATION_FAILED: one or more raw config files are empty''
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57530]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57530]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57540, status 0
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57530]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57552]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57552]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57552], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57552]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'xml-mode netconf need-trailer '
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57552]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57547]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57547]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57547], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'netconf'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57547]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=cli -c 'file compress file /var/tmp/ems-device-config/.staging-1796950034339246919/config.xml''
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57547]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57560]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57560]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57560], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57547]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57557, status 0
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57560]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'file compress file /var/tmp/ems-device-config/.staging-1796950034339246919/config.xml '
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57560]: UI_CHILD_START: Starting child '/usr/bin/gzip'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57560]: UI_CHILD_STATUS: Cleanup child '/usr/bin/gzip', PID 57561, status 0
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57560]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57547]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=cli -c 'file compress file /var/tmp/ems-device-config/.staging-1796950034339246919/config.set''
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57547]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57565]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57565]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57565], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57547]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57562, status 0
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57565]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'file compress file /var/tmp/ems-device-config/.staging-1796950034339246919/config.set '
+Dec 10 19:20:57  LAB_HOSTNAME mgd[57565]: UI_CHILD_START: Starting child '/usr/bin/gzip'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57565]: UI_CHILD_STATUS: Cleanup child '/usr/bin/gzip', PID 57566, status 0
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57565]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57547]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=cli -c 'file compress file /var/tmp/ems-device-config/.staging-1796950034339246919/config.native''
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57547]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57576]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57576]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57576], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57576]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'file compress file /var/tmp/ems-device-config/.staging-1796950034339246919/config.native '
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57576]: UI_CHILD_START: Starting child '/usr/bin/gzip'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57547]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57573, status 0
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57576]: UI_CHILD_STATUS: Cleanup child '/usr/bin/gzip', PID 57577, status 0
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57576]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57547]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57579]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57579]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57579], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57579]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'xml-mode netconf need-trailer '
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57579]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57578]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57578]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57578], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'netconf'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57578]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=test -s /var/tmp/ems-device-config/.staging-1796950034339246919/config.xml.gz && test -s /var/tmp/ems-device-config/.staging-1796950034339246919/config.set.gz && test -s /var/tmp/ems-device-config/.staging-1796950034339246919/config.native.gz && echo 'VALIDATION_OK' || echo 'VALIDATION_FAILED: one or more compressed config files are missing or empty''
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57578]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:58  LAB_HOSTNAME mgd[57578]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57584, status 0
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57578]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57596]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57596]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57596], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57596]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'xml-mode netconf need-trailer '
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57596]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57595]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57595]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57595], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'netconf'
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57595]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=rm -rf /var/tmp/ems-device-config/final.tmp && mkdir -p /var/tmp/ems-device-config/final.tmp && chmod 777 /var/tmp/ems-device-config/final.tmp && mv /var/tmp/ems-device-config/.staging-1796950034339246919/config.xml.gz /var/tmp/ems-device-config/.staging-1796950034339246919/config.set.gz /var/tmp/ems-device-config/.staging-1796950034339246919/config.native.gz /var/tmp/ems-device-config/final.tmp/ && (rm -rf /var/tmp/ems-device-config/final || mv /var/tmp/ems-device-config/final /var/tmp/ems-device-config/.final-old-1796950038176606475) && mv /var/tmp/ems-device-config/final.tmp /var/tmp/ems-device-config/final && echo 'COMMIT_OK' || (rm -rf /var/tmp/ems-device-config/final.tmp && echo 'COMMIT_FAILED: atomic commit to final directory failed')'
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57595]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57595]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57603, status 0
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57595]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57615]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57615]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57615], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'cli'
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57615]: UI_CMDLINE_READ_LINE: User 'ADMIN_B', command 'xml-mode netconf need-trailer '
+Dec 10 19:20:59  LAB_HOSTNAME mgd[57615]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:21:00  LAB_HOSTNAME mgd[57614]: UI_AUTH_EVENT: Authenticated user 'ADMIN_B' assigned to class 'j-super-user'
+Dec 10 19:21:00  LAB_HOSTNAME mgd[57614]: UI_LOGIN_EVENT: User 'ADMIN_B' login, class 'j-super-user' [57614], ssh-connection 'MANAGER_IP 7804 DEVICE_MANAGER_SRC_IP 56835', client-mode 'netconf'
+Dec 10 19:21:00  LAB_HOSTNAME mgd[57614]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'request-shell-execute command=rm -rf /var/tmp/ems-device-config/.staging-1796950034339246919 /var/tmp/ems-device-config/final.tmp'
+Dec 10 19:21:00  LAB_HOSTNAME mgd[57614]: UI_CHILD_START: Starting child '/bin/csh'
+Dec 10 19:21:00  LAB_HOSTNAME mgd[57614]: UI_CHILD_STATUS: Cleanup child '/bin/csh', PID 57622, status 0
+Dec 10 19:21:00  LAB_HOSTNAME mgd[57614]: UI_LOGOUT_EVENT: User 'ADMIN_B' logout
+Dec 10 19:21:02  LAB_HOSTNAME mgd[16679]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-pki-local-certificate level=detail'
+Dec 10 19:21:02  LAB_HOSTNAME mgd[16642]: UI_NETCONF_CMD: User 'ADMIN_B' used NETCONF client to run command 'get-pki-ca-certificate level=detail'
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57844]: UI_AUTH_EVENT: Authenticated user 'jwicket' assigned to class 'j-super-user'
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57844]: UI_LOGIN_EVENT: User 'jwicket' login, class 'j-super-user' [57844], ssh-connection 'DESK_IP 54292 LAB_MGMT_IP 22', client-mode 'cli'
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57844]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'file show /var/db/jwicket/audit.jsonl | match ACCOUNT_RO | no-more '
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57844]: UI_LOGOUT_EVENT: User 'jwicket' logout
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57858]: UI_AUTH_EVENT: Authenticated user 'jwicket' assigned to class 'j-super-user'
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57858]: UI_LOGIN_EVENT: User 'jwicket' login, class 'j-super-user' [57858], ssh-connection 'DESK_IP 54295 LAB_MGMT_IP 22', client-mode 'cli'
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57858]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'show log messages | match ACCOUNT_RO | no-more '
+Dec 10 19:21:22  LAB_HOSTNAME mgd[57858]: UI_LOGOUT_EVENT: User 'jwicket' logout
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57872]: UI_AUTH_EVENT: Authenticated user 'jwicket' assigned to class 'j-super-user'
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57872]: UI_LOGIN_EVENT: User 'jwicket' login, class 'j-super-user' [57872], ssh-connection 'DESK_IP 54299 LAB_MGMT_IP 22', client-mode 'cli'
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57872]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'show log interactive-commands | match ACCOUNT_RO | no-more '
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57872]: UI_LOGOUT_EVENT: User 'jwicket' logout
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57886]: UI_AUTH_EVENT: Authenticated user 'jwicket' assigned to class 'j-super-user'
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57886]: UI_LOGIN_EVENT: User 'jwicket' login, class 'j-super-user' [57886], ssh-connection 'DESK_IP 54302 LAB_MGMT_IP 22', client-mode 'cli'
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57886]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'show system users | no-more '
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57886]: UI_CHILD_START: Starting child '/usr/libexec/ui/show-users'
+Dec 10 19:21:24  LAB_HOSTNAME mgd[57886]: UI_CHILD_STATUS: Cleanup child '/usr/libexec/ui/show-users', PID 57887, status 0
+Dec 10 19:21:24  LAB_HOSTNAME mgd[57886]: UI_LOGOUT_EVENT: User 'jwicket' logout
+Dec 10 19:21:33  LAB_HOSTNAME mgd[57995]: UI_AUTH_EVENT: Authenticated user 'jwicket' assigned to class 'j-super-user'
+Dec 10 19:21:33  LAB_HOSTNAME mgd[57995]: UI_LOGIN_EVENT: User 'jwicket' login, class 'j-super-user' [57995], ssh-connection 'DESK_IP 54324 LAB_MGMT_IP 22', client-mode 'cli'
+Dec 10 19:21:33  LAB_HOSTNAME mgd[57995]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'show log interactive-commands | match "Dec 10 19:2[01]" | no-more '

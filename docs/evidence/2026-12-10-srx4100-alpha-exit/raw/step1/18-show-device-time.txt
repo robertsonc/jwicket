@@ -1,0 +1,10 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 1 (baseline) read, 18-show-device-time.txt.
+# desk UTC 2026-12-11T00:18:41Z
+# cmd: show system uptime | no-more
+Current time: 2026-12-10 18:52:23 CST
+Time Source:  LOCAL CLOCK 
+System booted: 2026-01-02 16:03:43 CST (48w6d 02:48 ago)
+Protocols started: 2026-01-02 16:05:22 CST (48w6d 02:47 ago)
+Last configured: 2026-12-08 11:22:33 CST (2d 07:29 ago) by jwicket
+ 6:52PM  up 342 days,  2:49, 2 users, load averages: 1.65, 1.81, 1.88
+# exit 0

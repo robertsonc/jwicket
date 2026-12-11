@@ -1,0 +1,28 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 2 (artifacts and image), C1-context.txt.
+desk UTC 2026-12-10T23:11:59Z
+$ git checkout --detach v0.1.0.dev7
+HEAD is now at 19f9587 Prepare J-Wicket v0.1.0.dev7 lab prerelease (#121)
+exit 0
+HEAD 19f958714d5004b5d77da0a274315b8d299fe474
+$ make container-context TAG=v0.1.0.dev7 REPO=robertsonc/jwicket
+rm -rf deploy/container/build
+SCRATCH/instvenv2/bin/python tools/release_record.py fetch --tag 'v0.1.0.dev7' --repo 'robertsonc/jwicket' --verify 'attestation' \
+		--out-dir deploy/container/build  
+v0.1.0.dev7: SHA256SUMS and every asset verified by immutable-release attestation (gh release verify-asset: jwicket.py, jwicket-install-op.py, jwicket_install-0.1.0.dev7-py3-none-any.whl, requirements-install.txt, SHA256SUMS)
+deploy/container/build: jwicket_install-0.1.0.dev7-py3-none-any.whl, requirements-install.txt and SHA256SUMS
+exit 0
+total 1792
+drwxr-xr-x  5 ADMIN_C  wheel     160 Dec 10 17:12 .
+drwxr-xr-x  7 ADMIN_C  wheel     224 Dec 10 17:12 ..
+-rw-r--r--  1 ADMIN_C  wheel     201 Dec 10 17:12 SHA256SUMS
+-rw-r--r--  1 ADMIN_C  wheel  830308 Dec 10 17:12 jwicket_install-0.1.0.dev7-py3-none-any.whl
+-rw-r--r--  1 ADMIN_C  wheel   79477 Dec 10 17:12 requirements-install.txt
+$ cat build/SHA256SUMS
+35c02a75413f5da5bf4ea33baa5a1ff3443b1a369c965cacd42dc45d8e0ac447  jwicket_install-0.1.0.dev7-py3-none-any.whl
+0f89337bc37294d5f578566018aa24797a0295f7abb46aa9b80b7ab6a6dc6d43  requirements-install.txt
+$ compare with release SHA256SUMS lines
+build/SHA256SUMS equals the wheel and requirements lines of the release SHA256SUMS
+$ shasum -a 256 Dockerfile entrypoint.py .dockerignore (checkout)
+7c5f2c1c984bb20f2bdb43ebf7fc22ef796ca3e575c70028de8edd4c7cb236f4  Dockerfile
+8d007ade582a76f5402c4573d33f82feab4a6c0c4aefb696abc11ceb5811e931  entrypoint.py
+de5bd71c15b38c32289e9ac54fb5fbae0efe7537977ab7e3ed405b2892117a73  .dockerignore

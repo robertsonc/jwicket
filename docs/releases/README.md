@@ -21,8 +21,9 @@ An **Alpha Exit record** is a different file: what one candidate tag did on one 
 owner's [Alpha Exit](../governance.md#alpha-exit) decision. It is copied from
 [`alpha-exit-template.md`](alpha-exit-template.md) after a run of a written plan, such as the
 [SRX4100 Alpha Exit plan](../test-plans/srx4100-alpha-exit.md), and named `<tag>.alpha-exit.md`. It
-passes no gate and marks no matrix cell, and the candidate stays lab only and unsupported. No record
-from the template exists yet. The owner's first Alpha Exit decision, for `v0.1.0.dev6` on a
+passes no gate and marks no matrix cell, and the candidate stays lab only and unsupported. The
+first record from the template, [`v0.1.0.dev7.alpha-exit.md`](v0.1.0.dev7.alpha-exit.md), is
+incomplete: its run is paused after step 5, and it records no decision. The owner's first Alpha Exit decision, for `v0.1.0.dev6` on a
 standalone disposable vSRX, was recorded without it
 ([decision](https://github.com/robertsonc/jwicket/blob/main/docs/evidence/2026-12-09-dev6-standalone-alpha-decision.md));
 it authorizes no hardware SRX.

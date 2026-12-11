@@ -1,0 +1,21 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 0 (pre-flight) read, 13-chassis-hardware.txt.
+# desk UTC 2026-12-10T23:11:32Z
+# cmd: show chassis hardware | no-more
+Hardware inventory:
+Item             Version  Part number  Serial number     Description
+Chassis                                SERIAL      SRX4100
+Midplane         REV 01   650-071676   SERIAL       SRX4100
+Routing Engine 0          BUILTIN      BUILTIN           SRX Routing Engine
+FPC 0                     BUILTIN      BUILTIN           FEB
+  PIC 0                   BUILTIN      BUILTIN           8x10G-SFP
+    Xcvr 0                NON-JNPR     SERIAL           DUAL-SFP+-SR/SFP-SX
+    Xcvr 1                NON-JNPR     SERIAL           DUAL-SFP+-SR/SFP-SX
+    Xcvr 2                NON-JNPR     SERIAL           DUAL-SFP+-SR/SFP-SX
+    Xcvr 3                NON-JNPR     SERIAL           DUAL-SFP+-SR/SFP-SX
+Power Supply 0   REV 04   740-041741   SERIAL       JPSU-650W-AC-AFO
+Power Supply 1   REV 04   740-041741   SERIAL       JPSU-650W-AC-AFO
+Fan Tray 0                                               SRX4100 0, Front to Back Airflow - AFO
+Fan Tray 1                                               SRX4100 1, Front to Back Airflow - AFO
+Fan Tray 2                                               SRX4100 2, Front to Back Airflow - AFO
+Fan Tray 3                                               SRX4100 3, Front to Back Airflow - AFO
+# exit 0

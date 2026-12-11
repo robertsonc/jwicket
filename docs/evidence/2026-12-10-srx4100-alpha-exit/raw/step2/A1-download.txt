@@ -1,0 +1,13 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 2 (artifacts and image), A1-download.txt.
+desk UTC 2026-12-10T23:11:18Z
+$ gh --version
+gh version 2.97.0 (2026-07-31)
+https://github.com/cli/cli/releases/tag/v2.97.0
+$ gh release download
+exit 0
+total 8832
+-rw-r--r--  1 ADMIN_C  wheel      366 Dec 10 17:11 SHA256SUMS
+-rw-r--r--  1 ADMIN_C  wheel   718969 Dec 10 17:11 jwicket-install-op.py
+-rw-r--r--  1 ADMIN_C  wheel  2881637 Dec 10 17:11 jwicket.py
+-rw-r--r--  1 ADMIN_C  wheel   830308 Dec 10 17:11 jwicket_install-0.1.0.dev7-py3-none-any.whl
+-rw-r--r--  1 ADMIN_C  wheel    79477 Dec 10 17:11 requirements-install.txt

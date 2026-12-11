@@ -1,0 +1,8 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 1 (baseline) read, 15-system-users.txt.
+# desk UTC 2026-12-11T00:18:39Z
+# cmd: show system users | no-more
+ 6:52PM  up 342 days,  2:49, 2 users, load averages: 1.65, 1.81, 1.88
+USER     TTY      FROM                              LOGIN@  IDLE WHAT
+root     u0       -                                05Jan26 17days cli           
+ADMIN_A    pts/0    DESK_IP                      25Nov26 14days -cli (cli)    
+# exit 0

@@ -1,0 +1,118 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 2 (artifacts and image), C2-build.txt.
+$ docker build --tag jwicket-install:0.1.0.dev7 .  (in ~/jwicket-qa/build-dev7; log ~/jwicket-qa/build-dev7.log)
+#0 building with "default" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 5.68kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+#2 DONE 0.4s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 427B done
+#3 DONE 0.0s
+
+#4 [internal] load build context
+#4 transferring context: 926.68kB 0.0s done
+#4 DONE 0.0s
+
+#5 [build 1/4] FROM docker.io/library/python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+#5 CACHED
+
+#6 [build 2/4] COPY build/SHA256SUMS build/requirements-install.txt /tmp/build/
+#6 DONE 0.0s
+
+#7 [build 3/4] COPY build/jwicket_install-*-py3-none-any.whl /tmp/build/
+#7 DONE 0.0s
+
+#8 [build 4/4] RUN set -eu;     cd /tmp/build;     wheel_pattern='[0-9a-f]{64}  jwicket_install-[0-9]+\.[0-9]+\.[0-9]+(\.dev[0-9]+)?-py3-none-any\.whl';     test "$(wc -l < SHA256SUMS)" -eq 2;     grep -Eqx '[0-9a-f]{64}  requirements-install\.txt' SHA256SUMS;     test "$(grep -Ecx "$wheel_pattern" SHA256SUMS)" -eq 1;     set -- jwicket_install-*-py3-none-any.whl;     test "$#" -eq 1;     sha256sum --check --strict SHA256SUMS;     line="$(grep -Ex "$wheel_pattern" SHA256SUMS)";     test "${line#*  }" = "$1";     printf '/tmp/build/%s --hash=sha256:%s\n' "$1" "${line%%  *}" > /tmp/wheel-requirement.txt;     python -m venv /opt/jwicket-install;     /opt/jwicket-install/bin/python -m pip install --no-cache-dir --disable-pip-version-check --no-input         --require-hashes --only-binary=:all: -r /tmp/build/requirements-install.txt;     /opt/jwicket-install/bin/python -m pip install --no-cache-dir --disable-pip-version-check --no-input         --require-hashes --no-deps --no-index -r /tmp/wheel-requirement.txt;     /opt/jwicket-install/bin/python -m pip check;     test -f /opt/jwicket-install/bin/jwicket-install
+#8 0.245 jwicket_install-0.1.0.dev7-py3-none-any.whl: OK
+#8 0.245 requirements-install.txt: OK
+#8 7.194 Ignoring cffi: markers 'python_full_version < "3.10" and platform_python_implementation != "PyPy"' don't match your environment
+#8 7.195 Ignoring cryptography: markers 'platform_machine == "x86_64" and sys_platform == "darwin"' don't match your environment
+#8 7.196 Ignoring pycparser: markers 'python_full_version < "3.10" and implementation_name != "PyPy" and platform_python_implementation != "PyPy"' don't match your environment
+#8 7.197 Ignoring pycparser: markers 'python_full_version == "3.10.*" and implementation_name != "PyPy" and platform_python_implementation != "PyPy"' don't match your environment
+#8 7.197 Ignoring pyyaml: markers 'python_full_version < "3.10"' don't match your environment
+#8 7.198 Ignoring typing-extensions: markers 'python_full_version < "3.11"' don't match your environment
+#8 7.347 Collecting bcrypt==5.0.0 (from -r /tmp/build/requirements-install.txt (line 31))
+#8 7.413   Downloading bcrypt-5.0.0-cp39-abi3-manylinux_2_34_x86_64.whl (278 kB)
+#8 7.687 Collecting cffi==2.1.1 (from -r /tmp/build/requirements-install.txt (line 184))
+#8 7.693   Downloading cffi-2.1.1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (221 kB)
+#8 8.193 Collecting cryptography==50.0.2 (from -r /tmp/build/requirements-install.txt (line 341))
+#8 8.200   Downloading cryptography-50.0.2-cp311-abi3-manylinux_2_34_x86_64.whl (4.8 MB)
+#8 8.990      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.8/4.8 MB 6.0 MB/s eta 0:00:00
+#8 9.044 Collecting invoke==3.0.3 (from -r /tmp/build/requirements-install.txt (line 404))
+#8 9.050   Downloading invoke-3.0.3-py3-none-any.whl (160 kB)
+#8 9.100 Collecting jinja2==3.1.6 (from -r /tmp/build/requirements-install.txt (line 408))
+#8 9.107   Downloading jinja2-3.1.6-py3-none-any.whl (134 kB)
+#8 9.183 Collecting junos-eznc==2.8.3 (from -r /tmp/build/requirements-install.txt (line 412))
+#8 9.191   Downloading junos_eznc-2.8.3-py2.py3-none-any.whl (217 kB)
+#8 9.759 Collecting lxml==6.1.3 (from -r /tmp/build/requirements-install.txt (line 416))
+#8 9.767   Downloading lxml-6.1.3-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl (5.2 MB)
+#8 10.64      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.2/5.2 MB 6.0 MB/s eta 0:00:00
+#8 10.82 Collecting markupsafe==3.0.4 (from -r /tmp/build/requirements-install.txt (line 596))
+#8 10.83   Downloading markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (22 kB)
+#8 10.87 Collecting ncclient==0.7.1 (from -r /tmp/build/requirements-install.txt (line 749))
+#8 10.88   Downloading ncclient-0.7.1-py3-none-any.whl (94 kB)
+#8 10.94 Collecting paramiko==5.1.0 (from -r /tmp/build/requirements-install.txt (line 753))
+#8 10.95   Downloading paramiko-5.1.0-py3-none-any.whl (211 kB)
+#8 11.00 Collecting pycparser==3.12 (from -r /tmp/build/requirements-install.txt (line 768))
+#8 11.00   Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+#8 11.04 Collecting pynacl==1.6.2 (from -r /tmp/build/requirements-install.txt (line 772))
+#8 11.04   Downloading pynacl-1.6.2-cp38-abi3-manylinux_2_34_x86_64.whl (1.4 MB)
+#8 11.27      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 1.4/1.4 MB 6.1 MB/s eta 0:00:00
+#8 11.32 Collecting pyparsing==3.3.3 (from -r /tmp/build/requirements-install.txt (line 799))
+#8 11.33   Downloading pyparsing-3.3.3-py3-none-any.whl (126 kB)
+#8 11.36 Collecting pyserial==3.5 (from -r /tmp/build/requirements-install.txt (line 803))
+#8 11.37   Downloading pyserial-3.5-py2.py3-none-any.whl (90 kB)
+#8 11.46 Collecting pyyaml==6.0.4 (from -r /tmp/build/requirements-install.txt (line 884))
+#8 11.47   Downloading pyyaml-6.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (849 kB)
+#8 11.61      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 849.2/849.2 kB 6.1 MB/s eta 0:00:00
+#8 11.67 Collecting scp==0.16.2 (from -r /tmp/build/requirements-install.txt (line 963))
+#8 11.68   Downloading scp-0.16.2-py2.py3-none-any.whl (9.0 kB)
+#8 11.69 Collecting six==1.17.0 (from -r /tmp/build/requirements-install.txt (line 969))
+#8 11.70   Downloading six-1.17.0-py2.py3-none-any.whl (11 kB)
+#8 11.75 Collecting transitions==0.9.3 (from -r /tmp/build/requirements-install.txt (line 975))
+#8 11.76   Downloading transitions-0.9.3-py2.py3-none-any.whl (112 kB)
+#8 11.83 Collecting yamlloader==1.6.0 (from -r /tmp/build/requirements-install.txt (line 983))
+#8 11.84   Downloading yamlloader-1.6.0-py3-none-any.whl (7.8 kB)
+#8 12.03 Installing collected packages: pyserial, six, pyyaml, pyparsing, pycparser, markupsafe, lxml, invoke, bcrypt, yamlloader, transitions, jinja2, cffi, pynacl, cryptography, paramiko, scp, ncclient, junos-eznc
+#8 14.63 Successfully installed bcrypt-5.0.0 cffi-2.1.1 cryptography-50.0.2 invoke-3.0.3 jinja2-3.1.6 junos-eznc-2.8.3 lxml-6.1.3 markupsafe-3.0.4 ncclient-0.7.1 paramiko-5.1.0 pycparser-3.12 pynacl-1.6.2 pyparsing-3.3.3 pyserial-3.5 pyyaml-6.0.4 scp-0.16.2 six-1.17.0 transitions-0.9.3 yamlloader-1.6.0
+#8 15.47 Processing ./jwicket_install-0.1.0.dev7-py3-none-any.whl (from -r /tmp/wheel-requirement.txt (line 1))
+#8 15.48 Installing collected packages: jwicket-install
+#8 15.84 Successfully installed jwicket-install-0.1.0.dev7
+#8 16.42 No broken requirements found.
+#8 DONE 16.6s
+
+#9 [stage-1 2/5] RUN set -eu;     groupadd --system --gid 10001 app;     useradd --system --uid 10001 --gid 10001 --home-dir /home/app --no-create-home --shell /usr/sbin/nologin app;     install -d -m 0755 -o 10001 -g 10001 /home/app /home/app/.ssh;     install -d -m 0700 -o 10001 -g 10001 /state
+#9 CACHED
+
+#10 [stage-1 3/5] COPY --from=build /opt/jwicket-install /opt/jwicket-install
+#10 DONE 0.6s
+
+#11 [stage-1 4/5] COPY entrypoint.py /opt/jwicket/entrypoint.py
+#11 DONE 0.0s
+
+#12 [stage-1 5/5] WORKDIR /home/app
+#12 DONE 0.0s
+
+#13 exporting to image
+#13 exporting layers
+#13 exporting layers 0.8s done
+#13 writing image sha256:c6d396752d267826503e9b5c79278fbe9f4bacfdc75aecfa6ca47cb62b5c9562 done
+#13 naming to docker.io/library/jwicket-install:0.1.0.dev7 done
+#13 DONE 0.9s
+build exit 0
+2026-12-10T23:12:58Z
+LAB_SERVER UTC 2026-12-10T23:13:08Z
+$ docker image inspect --format '{{.Id}}' jwicket-install:0.1.0.dev7
+sha256:c6d396752d267826503e9b5c79278fbe9f4bacfdc75aecfa6ca47cb62b5c9562
+image sha256:c6d396752d267826503e9b5c79278fbe9f4bacfdc75aecfa6ca47cb62b5c9562 user 10001:10001 env [PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305 PYTHON_VERSION=3.12.16 PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c HOME=/home/app USER=app LOGNAME=app]
+$ docker image ls jwicket-install
+IMAGE                                     ID             DISK USAGE   CONTENT SIZE   EXTRA
+jwicket-install:0.1.0.dev5                7042d870b9ea        178MB             0B        
+jwicket-install:0.1.0.dev5-main-0e2e949   33e1b5043d70        178MB             0B        
+jwicket-install:0.1.0.dev6                a2b7a92c19eb        178MB             0B        
+jwicket-install:0.1.0.dev7                c6d396752d26        179MB             0B        
+WARNING: This output is designed for human readability. For machine-readable output, please use --format.

@@ -1,0 +1,12 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 1 (baseline) read, 03-cfg-system-extensions.txt.
+# desk UTC 2026-12-11T00:18:32Z
+# cmd: show configuration system extensions | display set | no-more
+set system extensions extension-service application file jwicket.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket.py daemonize
+set system extensions extension-service application file jwicket.py respawn-on-normal-exit
+set system extensions extension-service application file jwicket.py username jwicket
+set system extensions extension-service application file jwicket_probe.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket_probe.py username jwicket
+set system extensions extension-service application file jwicket_selftest.py checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959
+set system extensions extension-service application file jwicket_selftest.py username jwicket
+# exit 0

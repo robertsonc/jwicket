@@ -1,0 +1,56 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 3, after the apply, as jwicket: sections separated by '===': show system commit (first entries); show configuration | compare rollback 4; show extension-service status jwicket.py, twice; the start lines; file list /var/db/jwicket; the three jwicket*.py files; show system alarms; the manager's connection (port 7804).
+0   2026-12-10 18:57:35 CST by jwicket via netconf
+    jwicket 0.1.0.dev7 sha256:696093ae4298 runtime confirmed
+1   2026-12-10 18:56:45 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev7 sha256:696093ae4298 runtime lab-install
+2   2026-12-10 18:56:39 CST by jwicket via netconf
+    jwicket 0.1.0.dev7 sha256:696093ae4298 diagnostics confirmed
+3   2026-12-10 18:56:34 CST by jwicket via netconf commit confirmed, rollback in 5mins
+    jwicket 0.1.0.dev7 sha256:696093ae4298 diagnostics lab-install
+4   2026-12-08 11:22:33 CST by jwicket via cli
+    jwicket: confirm on-box security log report
+5   2026-12-08 11:21:32 CST by jwicket via cli commit confirmed, rollback in 5mins
+    jwicket: on-box security log report for report-entry parsing (finding 1)
+6   2026-12-08 07:33:27 CST by jwicket via cli
+    Q-LOAD-03: temporary account ACCOUNT_TEMP, no password set here
+===
+[edit system extensions extension-service application file jwicket.py]
+-       checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
++       checksum sha-256 696093ae4298838cee7a6bca623440bbb64bb6e03dbf7934c2d560c04cf3aff2;
+[edit system extensions extension-service application file jwicket_probe.py]
+-       checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
++       checksum sha-256 696093ae4298838cee7a6bca623440bbb64bb6e03dbf7934c2d560c04cf3aff2;
+[edit system extensions extension-service application file jwicket_selftest.py]
+-       checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
++       checksum sha-256 696093ae4298838cee7a6bca623440bbb64bb6e03dbf7934c2d560c04cf3aff2;
+===
+Extension service application details:
+Name : jwicket
+Process-id: 42573
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+Process-id: 42573
+===
+2026-12-08 00:50:30,663 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev5 payload=335c6ab81117a315
+2026-12-08 02:55:42,953 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev6 payload=de3e45d37e359dd3
+2026-12-11 00:56:58,366 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev7 payload=89ae3d36fd0953d5
+
+/var/db/jwicket/:
+audit.jsonl
+install-receipt.json
+jwicket.ini
+jwicket.log
+probe-result.json
+selftest-result.json
+tls.crt
+tls.key
+-rw-r--r--  1 jwicket wheel   2881637 Dec 10 18:56 jwicket.py
+-rw-r--r--  1 jwicket wheel   2881637 Dec 10 18:56 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2881637 Dec 10 18:56 jwicket_selftest.py
+2 alarms currently active
+Alarm time               Class  Description
+2026-12-10 18:58:25 CST  Minor  License for feature Juniper AV(331) is about to expire
+2026-12-10 18:58:25 CST  Minor  License for feature IDP-SIG(29) is about to expire
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.56835                            MANAGER_IP.7804                            ESTABLISHED
+fffff80019780300 stream      0      0        0 fffff80019780400        0        0
+fffff80019780400 stream      0      0        0 fffff80019780300        0        0

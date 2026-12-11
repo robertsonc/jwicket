@@ -1,0 +1,17 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 5: ls of the run directory on the lab server, then signin-matrix.jsonl as tools/lab/signin_matrix.py (tag commit, sha256 9f7e3336b3dd643a92e765f1585314ffcfe8af4c5cb6795ffbf5cb36992027df) wrote it, then the ssh-agent process still running from step 3.
+total 24
+-rw-rw-r-- 1 ADMIN_C ADMIN_C  2248 Dec 11 00:47 signin-matrix.jsonl
+-rw------- 1 ADMIN_C ADMIN_C 16649 Dec 11 00:38 signin_matrix.py
+{"authenticated": false, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "ro", "step": "session-before", "time": "2026-12-11T00:46:40Z"}
+{"authenticated": true, "credential": "password", "http": 200, "method": "POST", "path": "/api/login", "role": "ro", "step": "login", "time": "2026-12-11T00:46:42Z"}
+{"authenticated": true, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "ro", "step": "session-after-login", "time": "2026-12-11T00:46:42Z"}
+{"http": 200, "method": "GET", "panels": {"clock": "denied", "config": "denied", "device": "ok", "ha": "ok", "management": "denied"}, "path": "/api/inventory?scope=root", "role": "ro", "step": "inventory", "time": "2026-12-11T00:46:47Z"}
+{"http": 200, "method": "GET", "panels": {"route_engine": "ok", "route_engine.engines[]": "OK:1", "spu": "ok"}, "path": "/api/health", "role": "ro", "step": "health", "time": "2026-12-11T00:46:50Z"}
+{"http": 200, "method": "GET", "panels": {"sessions": "not-requested", "summary": "ok"}, "path": "/api/sessions?rows=none", "role": "ro", "step": "sessions-summary", "time": "2026-12-11T00:46:54Z"}
+{"http": 200, "method": "GET", "panels": {"sessions": "ok", "summary": "ok"}, "path": "/api/sessions?proto=tcp&dport=22&limit=20", "role": "ro", "step": "sessions-list", "time": "2026-12-11T00:46:57Z"}
+{"http": 200, "method": "GET", "panels": {"sources": "denied"}, "path": "/api/logs/sources", "role": "ro", "step": "log-sources", "time": "2026-12-11T00:47:01Z"}
+{"http": 200, "method": "GET", "panels": {"log": "denied"}, "path": "/api/logs?source=file:messages&lines=20", "role": "ro", "step": "log-messages", "time": "2026-12-11T00:47:04Z"}
+{"authenticated": false, "http": 200, "method": "POST", "path": "/api/logout", "role": "ro", "step": "logout", "time": "2026-12-11T00:47:04Z"}
+{"authenticated": false, "credential": "password", "http": 200, "method": "GET", "path": "/api/session", "role": "ro", "step": "session-after-logout", "time": "2026-12-11T00:47:04Z"}
+{"error": "You signed out in another tab or window.", "http": 401, "method": "GET", "path": "/api/inventory?scope=root", "reason": "signed-out", "role": "ro", "step": "old-cookie-read", "time": "2026-12-11T00:47:04Z"}
+1915816 ssh-agent -s -a ~/jwicket-qa/agent/agent.sock -t 2h
