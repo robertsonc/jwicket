@@ -17,7 +17,7 @@ the owner's account `ADMIN_C` committed from a CLI session (`commit and-quit`, n
 `show system rollback compare 1 0` afterwards shows that it changed one thing only: the
 `encrypted-password` of the restricted operator `ACCOUNT_RO` (`raw/step5/owner-commit-compare.txt`).
 Asked whether it was only to set that password for step 5, the owner wrote in chat on 2026-12-11:
-"Yes because I removed the jwicket-env file earlier!!" Deleting that plain-text file (precondition 7)
+"Yes, because I removed the jwicket-env file earlier." Deleting that plain-text file (precondition 7)
 also deleted the only copy of the account's password, so the owner set a new one before signing in.
 The plan's rules allow no commit by other means from step 1 until step 6 ends; this one was not
 stopped for at the time. It does not change step 5's result, and it moves step 6's rollback
@@ -54,11 +54,13 @@ numbers by one. See [Deviations](#deviations-from-the-plan), item 1, and [Before
 
 ## Preconditions
 
+The owner's words in chat are quoted with obvious typos and punctuation corrected.
+
 | # | Precondition | As held |
 | --- | --- | --- |
 | 1 | The owner's decision row | [Governance D28](../../governance.md#25-decisions-pending), in the owner's words: "D28: upgrade dev6 to v0.1.0.dev7 by M3 from the lab server, testers: me". Merged in #123 (`5459b03`) at 00:18:24 (GitHub's merge time). With the owner's 2026-12-09 answer, "Upgrade", it names the tag, the method (an upgrade of the running dev6 by M3 from the lab server) and the tester (the owner). The platform, release and access profile are those of the plan the row links |
 | 2 | The release record on `main` | `docs/releases/v0.1.0.dev7.sha256sums`, merged in #122 at 00:18:11, before step 1 (00:18:31). Byte-identical to the release page's `SHA256SUMS` (`raw/step2/A5-cmp-record.txt`, 00:18:25) |
-| 3 | The owner's go | After step 0's summary and residue list, the owner answered one question that asked to merge #122 and #123, accept the residue decisions as recommended, and give the go for step 1 and then the step 3 upgrade with the owner typing at the installer's prompts: "It is my browser session. Yes I approve". "It is my browser session" identified the client on the lab server that was polling J-Wicket (the owner's tablet browser, through a proxy on the lab server). Given before 00:18:11, when #122 merged; the exact time is not in the saved files. The go for step 4: "Yes, run step 4 and set up step 5", after step 3 and before 00:37:19 |
+| 3 | The owner's go | After step 0's summary and residue list, the owner answered one question that asked to merge #122 and #123, accept the residue decisions as recommended, and give the go for step 1 and then the step 3 upgrade with the owner typing at the installer's prompts: "It is my browser session. Yes, I approve". "It is my browser session" identified the client on the lab server that was polling J-Wicket (the owner's tablet browser, through a proxy on the lab server). Given before 00:18:11, when #122 merged; the exact time is not in the saved files. The go for step 4: "Yes, run step 4 and set up step 5", after step 3 and before 00:37:19 |
 | 4 | The owner types every password, the host name and `lab only` | The owner ran step 3's apply in the owner's own SSH session on the lab server and typed the host name and `lab only` (`raw/step3/C4-apply.txt`); no password was asked. The owner typed `ACCOUNT_RO`'s password at step 5's prompt. Nothing was piped to the installer |
 | 5 | Step 0's snapshot, with every residue item decided | Taken 23:11 to 23:13 on 2026-12-10 (`raw/step0/`); the owner's decisions are in [Step 0](#step-0-pre-flight-snapshot) |
 | 6 | The restricted operator exists before step 0 | `ACCOUNT_RO`, class `read-only`, created on 2026-12-07 (commits 26/25 of `raw/step0/01`) |
