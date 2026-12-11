@@ -1,0 +1,40 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 4: before, the restart typed at the CLI as jwicket by key, and after (two status reads 30 s apart, the start lines, file list /var/db/jwicket).
+# desk UTC 2026-12-11T00:37:19Z BEFORE
+Extension service application details:
+Name : jwicket
+Process-id: 42573
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+2026-12-08 00:50:30,663 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev5 payload=335c6ab81117a315
+2026-12-08 02:55:42,953 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev6 payload=de3e45d37e359dd3
+2026-12-11 00:56:58,366 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev7 payload=89ae3d36fd0953d5
+# desk UTC 2026-12-11T00:37:20Z RESTART
+Extension-service application 'jwicket.py' with pid: 42573 exited with return: -1
+Extension-service application restarted successfully
+# exit 0
+# desk UTC 2026-12-11T00:37:35Z AFTER 1
+Extension service application details:
+Name : jwicket
+Process-id: 51104
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+# desk UTC 2026-12-11T00:38:06Z AFTER 2 (+30s)
+Extension service application details:
+Name : jwicket
+Process-id: 51104
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+2026-12-08 00:50:30,663 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev5 payload=335c6ab81117a315
+2026-12-08 02:55:42,953 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev6 payload=de3e45d37e359dd3
+2026-12-11 00:56:58,366 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev7 payload=89ae3d36fd0953d5
+2026-12-11 01:11:02,881 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev7 payload=89ae3d36fd0953d5
+
+/var/db/jwicket/:
+audit.jsonl
+install-receipt.json
+jwicket.ini
+jwicket.log
+probe-result.json
+selftest-result.json
+tls.crt
+tls.key

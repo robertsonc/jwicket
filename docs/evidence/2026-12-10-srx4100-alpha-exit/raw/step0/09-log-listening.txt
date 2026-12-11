@@ -1,0 +1,6 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 0 (pre-flight) read, 09-log-listening.txt.
+# desk UTC 2026-12-10T23:11:29Z
+# cmd: file show /var/db/jwicket/jwicket.log | match "listening on" | no-more
+2026-12-08 00:50:30,663 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev5 payload=335c6ab81117a315
+2026-12-08 02:55:42,953 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev6 payload=de3e45d37e359dd3
+# exit 0

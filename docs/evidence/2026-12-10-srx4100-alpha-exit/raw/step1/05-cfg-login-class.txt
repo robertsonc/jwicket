@@ -1,0 +1,19 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 1 (baseline) read, 05-cfg-login-class.txt.
+# desk UTC 2026-12-11T00:18:33Z
+# cmd: show configuration system login | display set | match class | no-more
+set system login class CLASS_RW permissions configure
+set system login class CLASS_RW permissions security-control
+set system login class CLASS_RW permissions view
+set system login class CLASS_RW permissions view-configuration
+set system login user ADMIN_C class super-user
+set system login user ADMIN_A class super-user
+set system login user jwicket class super-user
+set system login user ACCOUNT_RO class read-only
+set system login user ACCOUNT_ROOT class super-user
+set system login user ACCOUNT_RW class CLASS_RW
+set system login user ACCOUNT_TEMP class CLASS_RW
+set system login user ACCOUNT_RO2 class read-only
+set system login user ACCOUNT_ROOT2 class super-user
+set system login user ACCOUNT_RW2 class CLASS_RW
+set system login user ADMIN_B class super-user
+# exit 0

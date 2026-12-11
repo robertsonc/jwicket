@@ -1,0 +1,4 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 3, after the apply: GET /api/session from the desk with the certificate as the only trust anchor.
+{"authenticated":false,"credential":"password","backend":"netconf","fixture":false,"version":"0.1.0.dev7","build":"89ae3d36fd0953d5"}
+
+HTTP 200 verify=0

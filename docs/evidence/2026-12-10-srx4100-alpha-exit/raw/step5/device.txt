@@ -1,0 +1,39 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 5, afterwards, as jwicket: J-Wicket's audit lines for the account; show log messages | match <account> (===MSG); show log interactive-commands | match <account> (===IC); show system users (===USERS).
+{"backend": "netconf", "event": "login", "source": "LAB_SERVER_IP", "ts": "2026-12-11T01:20:23Z", "user": "ACCOUNT_RO"}
+{"config": "denied", "event": "read_inventory", "policies": 0, "scope": "root", "source": "LAB_SERVER_IP", "ts": "2026-12-11T01:20:27Z", "user": "ACCOUNT_RO"}
+{"event": "read_health", "route_engine": "ok", "source": "LAB_SERVER_IP", "spu": "ok", "ts": "2026-12-11T01:20:31Z", "user": "ACCOUNT_RO"}
+{"event": "read_sessions", "filters": "summary-only", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-11T01:20:34Z", "user": "ACCOUNT_RO"}
+{"event": "read_sessions", "filters": "destination-port=22 protocol=tcp", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-11T01:20:38Z", "user": "ACCOUNT_RO"}
+{"event": "logout", "source": "LAB_SERVER_IP", "ts": "2026-12-11T01:20:45Z", "user": "ACCOUNT_RO"}
+===MSG
+Dec  7 14:30:52  LAB_HOSTNAME sshd[10853]: Accepted password for ACCOUNT_RO from LAB_SERVER_IP port 42198 ssh2
+Dec  7 14:30:54  LAB_HOSTNAME sshd[11182]: Accepted password for ACCOUNT_ROOT from LAB_SERVER_IP port 42222 ssh2
+Dec  7 14:56:26  LAB_HOSTNAME sshd[24058]: Accepted password for ACCOUNT_RO from 127.0.0.1 port 49920 ssh2
+Dec  7 14:57:19  LAB_HOSTNAME sshd[25108]: Accepted password for ACCOUNT_ROOT from 127.0.0.1 port 58258 ssh2
+Dec 10 19:20:23  LAB_HOSTNAME sshd[56505]: Accepted password for ACCOUNT_RO from 127.0.0.1 port 58844 ssh2
+===IC
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'services' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'chassis' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'applications' is denied
+Dec 10 19:20:27  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-chassis-cluster-status'
+Dec 10 19:20:31  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-route-engine-information'
+Dec 10 19:20:31  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-performance-summary-information'
+Dec 10 19:20:34  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information level=summary'
+Dec 10 19:20:37  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp level=summary'
+Dec 10 19:20:38  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-flow-session-information destination-port=22 protocol=tcp'
+Dec 10 19:20:41  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-software-information'
+Dec 10 19:20:42  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'get-configuration database="committed" inherit="inherit" groups="groups"'
+Dec 10 19:20:42  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'system' is denied
+Dec 10 19:20:42  LAB_HOSTNAME mgd[56516]: UI_CMDLINE_DENIED: User 'ACCOUNT_RO', command 'security' is denied
+Dec 10 19:20:45  LAB_HOSTNAME mgd[56516]: UI_NETCONF_CMD: User 'ACCOUNT_RO' used NETCONF client to run command 'close-session'
+Dec 10 19:20:45  LAB_HOSTNAME mgd[56516]: UI_LOGOUT_EVENT: User 'ACCOUNT_RO' logout
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57844]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'file show /var/db/jwicket/audit.jsonl | match ACCOUNT_RO | no-more '
+Dec 10 19:21:21  LAB_HOSTNAME mgd[57858]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'show log messages | match ACCOUNT_RO | no-more '
+Dec 10 19:21:23  LAB_HOSTNAME mgd[57872]: UI_CMDLINE_READ_LINE: User 'jwicket', command 'show log interactive-commands | match ACCOUNT_RO | no-more '
+===USERS
+ 7:21PM  up 342 days,  3:18, 2 users, load averages: 1.55, 1.90, 2.01
+USER     TTY      FROM                              LOGIN@  IDLE WHAT
+root     u0       -                                05Jan26 17days cli           
+ADMIN_A    pts/0    DESK_IP                      25Nov26 14days -cli (cli)    

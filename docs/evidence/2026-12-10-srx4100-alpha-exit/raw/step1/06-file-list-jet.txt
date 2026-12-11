@@ -1,0 +1,16 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 1 (baseline) read, 06-file-list-jet.txt.
+# desk UTC 2026-12-11T00:18:34Z
+# cmd: file list detail /var/db/scripts/jet/
+
+/var/db/scripts/jet/:
+total blocks: 16536
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 bps_device_monitor.py@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/bps_device_monitor.py
+lrwxr-xr-x  1 root  wheel         68 Oct 29  2025 inband_ztp_script.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/inband_ztp_script.pyc
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2784896 Dec 7  20:55 jwicket_selftest.py
+lrwxr-xr-x  1 root  wheel         62 Sep 19  2022 nc_grpc_app.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app.pyc
+lrwxr-xr-x  1 root  wheel         66 Sep 19  2022 nc_grpc_app_lib.pyc@ -> /packages/mnt/junos-runtime/var/db/scripts/jet/nc_grpc_app_lib.pyc
+drwxrws--x  2 root  wheel        512 Dec 28  2020 server-extension/
+total files: 7
+# exit 0

@@ -1,0 +1,50 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 2 (artifacts and image), A2-verify.txt.
+desk UTC 2026-12-10T23:11:20Z
+$ gh release verify v0.1.0.dev7
+Resolved tag v0.1.0.dev7 to sha1:19f958714d5004b5d77da0a274315b8d299fe474
+Loaded attestation from GitHub API
+✓ Release v0.1.0.dev7 verified!
+
+Assets
+jwicket-install-op.py	sha256:9f6d7ee5d674e3973efad9fc33e60f5869815ad3b3da6f5d96289cb462152dff
+jwicket.py	sha256:696093ae4298838cee7a6bca623440bbb64bb6e03dbf7934c2d560c04cf3aff2
+jwicket_install-0.1.0.dev7-py3-none-any.whl	sha256:35c02a75413f5da5bf4ea33baa5a1ff3443b1a369c965cacd42dc45d8e0ac447
+requirements-install.txt	sha256:0f89337bc37294d5f578566018aa24797a0295f7abb46aa9b80b7ab6a6dc6d43
+SHA256SUMS	sha256:d8bb43c621f55456c5e26f6fe7f8402207cfd788d10f025301b648da36ef24bd
+
+exit 0
+$ gh release verify-asset v0.1.0.dev7 jwicket.py
+Calculated digest for jwicket.py: sha256:696093ae4298838cee7a6bca623440bbb64bb6e03dbf7934c2d560c04cf3aff2
+Resolved tag v0.1.0.dev7 to sha1:19f958714d5004b5d77da0a274315b8d299fe474
+Loaded attestation from GitHub API
+
+✓ Verification succeeded! jwicket.py is present in release v0.1.0.dev7
+exit 0
+$ gh release verify-asset v0.1.0.dev7 jwicket-install-op.py
+Calculated digest for jwicket-install-op.py: sha256:9f6d7ee5d674e3973efad9fc33e60f5869815ad3b3da6f5d96289cb462152dff
+Resolved tag v0.1.0.dev7 to sha1:19f958714d5004b5d77da0a274315b8d299fe474
+Loaded attestation from GitHub API
+
+✓ Verification succeeded! jwicket-install-op.py is present in release v0.1.0.dev7
+exit 0
+$ gh release verify-asset v0.1.0.dev7 jwicket_install-0.1.0.dev7-py3-none-any.whl
+Calculated digest for jwicket_install-0.1.0.dev7-py3-none-any.whl: sha256:35c02a75413f5da5bf4ea33baa5a1ff3443b1a369c965cacd42dc45d8e0ac447
+Resolved tag v0.1.0.dev7 to sha1:19f958714d5004b5d77da0a274315b8d299fe474
+Loaded attestation from GitHub API
+
+✓ Verification succeeded! jwicket_install-0.1.0.dev7-py3-none-any.whl is present in release v0.1.0.dev7
+exit 0
+$ gh release verify-asset v0.1.0.dev7 requirements-install.txt
+Calculated digest for requirements-install.txt: sha256:0f89337bc37294d5f578566018aa24797a0295f7abb46aa9b80b7ab6a6dc6d43
+Resolved tag v0.1.0.dev7 to sha1:19f958714d5004b5d77da0a274315b8d299fe474
+Loaded attestation from GitHub API
+
+✓ Verification succeeded! requirements-install.txt is present in release v0.1.0.dev7
+exit 0
+$ gh release verify-asset v0.1.0.dev7 SHA256SUMS
+Calculated digest for SHA256SUMS: sha256:d8bb43c621f55456c5e26f6fe7f8402207cfd788d10f025301b648da36ef24bd
+Resolved tag v0.1.0.dev7 to sha1:19f958714d5004b5d77da0a274315b8d299fe474
+Loaded attestation from GitHub API
+
+✓ Verification succeeded! SHA256SUMS is present in release v0.1.0.dev7
+exit 0

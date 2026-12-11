@@ -1,0 +1,24 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 0 (pre-flight) read, 21-api-session.txt.
+# desk UTC 2026-12-10T23:11:52Z
+# curl --cacert tls.crt (only trust anchor, --capath /dev/null) https://LAB_MGMT_IP:9443/api/session
+HTTP/1.0 200 OK
+Server: jwicket
+Date: Thu, 10 Dec 2026 23:45:33 GMT
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: no-referrer
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Resource-Policy: same-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), payment=()
+Cache-Control: no-store
+Strict-Transport-Security: max-age=31536000
+Content-Type: application/json
+Content-Length: 134
+
+
+# http_code=200 ssl_verify_result=0 time=0.019233s
+# exit 0
+# body:
+{"authenticated":false,"credential":"password","backend":"netconf","fixture":false,"version":"0.1.0.dev6","build":"de3e45d37e359dd3"}
+

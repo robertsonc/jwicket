@@ -1,0 +1,8 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. The desk's ping of the management address, once a second, from step 1 to the end of step 5 (summary of the saved output).
+started: desk UTC about 2026-12-11T00:18:31Z (ping.pid written); stopped: desk UTC about 2026-12-11T00:48:02Z (output last written)
+first line: PING LAB_MGMT_IP (LAB_MGMT_IP): 56 data bytes
+replies: 1761
+icmp_seq: 0 to 1760
+sequence gaps: 0
+lines other than replies and the header: 0
+last line: 64 bytes from LAB_MGMT_IP: icmp_seq=1760 ttl=64 time=10.894 ms

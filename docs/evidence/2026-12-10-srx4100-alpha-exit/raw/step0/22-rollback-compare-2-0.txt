@@ -1,0 +1,6 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 0 (pre-flight) read, 22-rollback-compare-2-0.txt.
+# desk UTC 2026-12-10T23:11:59Z
+# cmd: show system rollback compare 2 0 
+[edit security log]
++    report;
+# exit 0

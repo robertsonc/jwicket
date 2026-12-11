@@ -1,0 +1,19 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 1 (baseline) read, 04-cfg-system-services.txt: 4 lines withheld from the public record (an SSH login option, a legacy remote-login service and two DHCP server groups: lab settings J-Wicket does not use), as in the 2026-12-09 reads record. The outbound-SSH device-id is DEVICE_ID and its secret <redacted>.
+# desk UTC 2026-12-11T00:18:33Z
+# cmd: show configuration system services | display set | no-more
+set system services netconf ssh rate-limit 32
+set system services netconf rfc-compliant
+set system services ssh rate-limit 32
+set system services dns
+set system services web-management https system-generated-certificate
+set system services web-management https interface fxp0.0
+set system services web-management session session-limit 255
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net device-id DEVICE_ID
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net secret "<redacted>"
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net keep-alive retry 12
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net keep-alive timeout 5
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net services netconf
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net srx.sdcloud.juniperclouds.net port 7804
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net srx.sdcloud.juniperclouds.net retry 1000
+set system services outbound-ssh client EMS-srx.sdcloud.juniperclouds.net srx.sdcloud.juniperclouds.net timeout 60
+# exit 0

@@ -1,0 +1,9 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 0 (pre-flight) read, 08-ext-status-jwicket.txt.
+# desk UTC 2026-12-10T23:11:28Z
+# cmd: show extension-service status jwicket.py | no-more
+Extension service application details:
+Name : jwicket
+Process-id: 16726
+Stack-Segment-Size: 16777216B
+Data-Segment-Size: 34359738368B
+# exit 0

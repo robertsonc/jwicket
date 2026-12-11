@@ -1,0 +1,8 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 0 (pre-flight) read, 20-tls-crt-fingerprint.txt.
+sha256 Fingerprint=95:94:63:78:69:74:4F:42:EA:D7:CB:7D:7C:D3:86:14:3B:51:ED:02:DB:7A:45:A6:98:6B:38:0E:43:0D:ED:B0
+subject=CN=LAB_MGMT_IP
+issuer=CN=LAB_MGMT_IP
+notBefore=Dec  8 00:11:47 2026 GMT
+notAfter=Mar  8 00:16:47 2027 GMT
+X509v3 Subject Alternative Name: 
+    IP Address:LAB_MGMT_IP
