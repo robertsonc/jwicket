@@ -1,0 +1,37 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 6b: the confirming commit, the history and the compare with rollback 2.
+# desk UTC 2026-12-11T04:01:15Z
+# commit confirmed will be rolled back in 5 minutes
+jwicket@LAB_HOSTNAME> configure exclusive 
+warning: uncommitted changes will be discarded on exit
+Entering configuration mode
+
+# commit confirmed will be rolled back in 5 minutes
+[edit]
+jwicket@LAB_HOSTNAME# show | compare | no-more 
+
+# commit confirmed will be rolled back in 5 minutes
+[edit]
+jwicket@LAB_HOSTNAME# commit comment "Alpha Exit step 6b: remove earlier residue confirmed" 
+commit complete
+
+[edit]
+jwicket@LAB_HOSTNAME# exit 
+Exiting configuration mode
+
+jwicket@LAB_HOSTNAME> show system commit | match "^[0-3] " | no-more 
+0   2026-12-10 22:34:58 CST by jwicket via cli
+1   2026-12-10 22:34:51 CST by jwicket via cli commit confirmed, rollback in 5mins
+2   2026-12-10 22:30:32 CST by jwicket via netconf
+3   2026-12-10 22:30:30 CST by jwicket via netconf commit confirmed, rollback in 5mins
+
+jwicket@LAB_HOSTNAME> show configuration | compare rollback 2 | no-more 
+[edit system login]
+-    user ACCOUNT_TEMP {
+-        full-name "Temporary Q-LOAD-03 account, remove after the run";
+-        uid 2022;
+-        class CLASS_RW;
+-    }
+
+jwicket@LAB_HOSTNAME> exit 
+
+# exit 0

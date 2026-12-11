@@ -1,0 +1,10 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 6 read after the uninstall, 18-show-device-time.txt.
+# desk UTC 2026-12-11T03:58:10Z
+# cmd: show system uptime | no-more
+Current time: 2026-12-10 22:31:52 CST
+Time Source:  LOCAL CLOCK 
+System booted: 2026-01-02 16:03:43 CST (48w6d 06:28 ago)
+Protocols started: 2026-01-02 16:05:22 CST (48w6d 06:26 ago)
+Last configured: 2026-12-10 22:30:32 CST (00:01:20 ago) by jwicket
+10:31PM  up 342 days,  6:28, 2 users, load averages: 2.16, 2.04, 1.94
+# exit 0

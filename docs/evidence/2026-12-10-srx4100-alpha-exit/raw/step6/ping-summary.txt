@@ -1,0 +1,4 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 6: summary of the desk's ping to LAB_MGMT_IP, once a second, from before the dry run to after the reads (the reply lines are not filed).
+replies: 7829
+icmp_seq first: 0, last: 7828
+gaps: 0 []

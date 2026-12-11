@@ -1,0 +1,34 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 6b: diff of step 0's saved configuration with 'show configuration' after step 6b, made on the desk. Password hashes <redacted>.
+1c1
+< ## Last commit: 2026-12-08 11:22:33 CST by jwicket
+---
+> ## Last commit: 2026-12-10 22:34:58 CST by jwicket
+46c46
+<                 encrypted-password "<redacted>"; ## SECRET-DATA
+---
+>                 encrypted-password "<redacted>"; ## SECRET-DATA
+63,67d62
+<         user ACCOUNT_TEMP {
+<             full-name "Temporary Q-LOAD-03 account, remove after the run";
+<             uid 2022;
+<             class CLASS_RW;
+<         }
+168,183c163
+<             application {
+<                 file jwicket.py {
+<                     checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
+<                     daemonize;
+<                     respawn-on-normal-exit;
+<                     username jwicket;
+<                 }
+<                 file jwicket_probe.py {
+<                     checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
+<                     username jwicket;
+<                 }
+<                 file jwicket_selftest.py {
+<                     checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
+<                     username jwicket;
+<                 }
+<             }
+---
+>             application;

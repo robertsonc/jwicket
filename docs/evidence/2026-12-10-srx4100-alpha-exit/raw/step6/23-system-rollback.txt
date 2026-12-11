@@ -1,0 +1,22 @@
+# v0.1.0.dev7, commit 19f958714d5004b5d77da0a274315b8d299fe474, payload 89ae3d36fd0953d5. Step 6 read after the uninstall, 23-system-rollback.txt.
+# desk UTC 2026-12-11T03:58:20Z
+# cmd: show system rollback compare 7 0
+[edit system login user ACCOUNT_RO authentication]
+-     encrypted-password "<redacted>"; ## SECRET-DATA
++     encrypted-password "<redacted>"; ## SECRET-DATA
+[edit system extensions extension-service application]
+-      file jwicket.py {
+-          checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
+-          daemonize;
+-          respawn-on-normal-exit;
+-          username jwicket;
+-      }
+-      file jwicket_probe.py {
+-          checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
+-          username jwicket;
+-      }
+-      file jwicket_selftest.py {
+-          checksum sha-256 53f46d2a77764554834e75bdb35dbd0f36e6c35545145f6e39a17cb8779fb959;
+-          username jwicket;
+-      }
+# exit 0

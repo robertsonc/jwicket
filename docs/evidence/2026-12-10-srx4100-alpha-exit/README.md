@@ -1,14 +1,15 @@
-# SRX4100 Alpha Exit run for v0.1.0.dev7: upgrade from dev6 by M3, steps 0 to 5, 2026-12-10
+# SRX4100 Alpha Exit run for v0.1.0.dev7: upgrade from dev6 by M3, steps 0 to 6b, 2026-12-10
 
-**Status: paused after step 5. Incomplete. This record passes no gate and marks no gate or matrix
-cell.** The run follows the [SRX4100 Alpha Exit plan](../../test-plans/srx4100-alpha-exit.md) as on
-`main` at `5459b03`, the commit the owner's go named. Steps 0 to 5 ran. Step 4b (optional), step 6
-(uninstall and compare) and step 6b (residue clean-up) have **not** run, so the removal half of Alpha
-Exit has no evidence yet. `v0.1.0.dev7` stays installed on the lab SRX4100 (process 51104 at step 4's reads). Results
-are owner-verified ([ADR 0017](../../adr/0017-sole-maintainer-interim.md)) once the owner has checked
-them against the plan, never certified. No Alpha Exit decision is made or implied here: the owner
-decides after the run. The [Alpha Exit record](../../releases/v0.1.0.dev7.alpha-exit.md) is filled
-as far as these steps go.
+**Status: steps 0 to 6b ran; step 4b (optional) did not. This record passes no gate and marks no gate
+or matrix cell.** The run follows the [SRX4100 Alpha Exit plan](../../test-plans/srx4100-alpha-exit.md)
+as on `main` at `5459b03`, the commit the owner's go named. Steps 0 to 5 are recorded as first filed
+(#124). Step 6 removed J-Wicket by M3 and step 6b removed the temporary account `ACCOUNT_TEMP`, each on
+the owner's own go given in chat: "Go for step 6" and, after step 6's result, "Go". `v0.1.0.dev7` is no
+longer installed on the lab SRX4100. Results are owner-verified
+([ADR 0017](../../adr/0017-sole-maintainer-interim.md)) once the owner has checked them against the
+plan, never certified. No Alpha Exit decision is made or implied here: the owner decides after the run.
+The [Alpha Exit record](../../releases/v0.1.0.dev7.alpha-exit.md) is not changed by this update: its
+step 6 and 6b rows are filled once it settles (see [After step 6b](#after-step-6b)).
 
 **A commit by other means during the run, explained by the owner.** At 19:20:03 device time (about
 00:46:22 UTC on the desk), between step 4 and step 5 and about 18 s before step 5's tool signed in,
@@ -21,7 +22,7 @@ Asked whether it was only to set that password for step 5, the owner wrote in ch
 also deleted the only copy of the account's password, so the owner set a new one before signing in.
 The plan's rules allow no commit by other means from step 1 until step 6 ends; this one was not
 stopped for at the time. It does not change step 5's result, and it moves step 6's rollback
-numbers by one. See [Deviations](#deviations-from-the-plan), item 1, and [Before step 6](#before-step-6).
+numbers by one. See [Deviations](#deviations-from-the-plan), item 1, and [Step 6](#step-6-uninstall-by-m3-and-compare).
 
 ## Setup
 
@@ -77,12 +78,13 @@ The owner's words in chat are quoted with obvious typos and punctuation correcte
 | 4. Restart recovery | 00:37:19 to 00:38:17 | Met, except that the status run's C8 checks the version only; the build is shown by the new start line (finding 2) | `raw/step4/` |
 | 4b. Crash respawn (optional) | not run | not run | none |
 | 5. Restricted operator over verified TLS | tool 00:46:40 to 00:47:04; reads 00:47:43 to 00:47:53 | Its own **Pass** list met; the run rule against commits by other means was broken just before it (deviation 1) | `raw/step5/` |
-| 6. Uninstall and compare | not run | not run | none |
-| 6b. Residue clean-up | not run | not run | none |
+| 6. Uninstall and compare | dry run 01:47:02; apply 03:56:06 to 03:57:03; reads 03:58:00 to 03:58:20 | Met: the baseline is restored except the residue items step 0's review keeps (below) | `raw/step6/` |
+| 6b. Residue clean-up | 04:01:00 to 04:01:15 | Met: one confirmed commit removed `ACCOUNT_TEMP` only | `raw/step6b/` |
 
 A ping from the desk to the management address ran once a second from step 1 to the end of step 5:
 1761 replies, `icmp_seq` 0 to 1760 with no gap, none lost (`raw/ping-summary.txt`). The desk process
-was stopped after step 5. The manager's outbound-SSH connection was `ESTABLISHED` at steps 0, 1 and 3
+was stopped after step 5. A second one ran from step 6's dry run to step 6's reads: 7829 replies,
+`icmp_seq` 0 to 7828 with no gap (`raw/step6/ping-summary.txt`). The manager's outbound-SSH connection was `ESTABLISHED` at steps 0, 1 and 3
 (`raw/step0/16`, `raw/step1/16`, `raw/step3/C5-device-after.txt`). Only the two license alarms were
 active at steps 0, 1 and 3; after step 3's commits they were raised again at 18:58:25 device CST, as
 after every earlier commit.
@@ -232,6 +234,71 @@ Afterwards, as `jwicket` (`raw/step5/device.txt`, `raw/step5/ic-window.txt`):
 The account still signed in with the class `j-read-only` after the commit of deviation 1. Whether
 that commit changed anything else is not known from these files.
 
+### Step 6: Uninstall by M3 and compare
+
+Before the dry run the history was unchanged since step 5: entry 0 the owner's commit (19:20:06
+device CST), 1 to 4 the upgrade, 5 the pre-upgrade commit.
+
+- **Dry run** (`raw/step6/A1-uninstall-dry-run.txt`, exit 0), by Claude Code on the lab server with its
+  own one-key agent, stopped afterwards. The direction guard's line: "Commit history is not used to
+  decide what this installer added: history entry 0 is newer than this installer's last change to a
+  J-Wicket statement …". Refusals R-MODEL and R-MANAGED only, each overridden. One stage, `commit
+  confirmed 5`: delete the three `jwicket*.py` application entries, then the eight files in
+  `/var/db/jwicket` and the three in `/var/db/scripts/jet`. Two `Stays:` lines, both expected by the
+  plan: `language python3` (S1), "sources disagree" (the owner's commit is newer than the upgrade's),
+  and `netconf ssh` (S8), "present before install".
+- **Apply** (`raw/step6/A2-uninstall-apply.txt`, exit 0), run by the owner in the owner's own session
+  with a new one-key agent, told to stop the step 3 agent (process 1915816) first and the new one after;
+  no `ssh-agent` ran on the lab server afterwards (deviation 3 is closed). The owner typed `LAB_HOSTNAME` and `lab only`. The logs and the receipt were fetched to an
+  evidence directory under `/state` first. The stage was committed (22:30:30 device CST); Junos's own
+  `show | compare` showed only the three application entries, with dev7's checksum. C12, C10 and C11
+  passed; the stage was confirmed (22:30:32). C13: no J-Wicket process at two reads 10 s apart
+  ("invalid script name: jwicket.py" both times). The files were deleted. The uninstaller prints that
+  it leaves `/var/db/jwicket` itself, and names what it does not remove: hand-made lab accounts and
+  classes, the SSH forwarding statement if one was added, and the rollback history.
+- **After** (`raw/step6/01` to `25`), as `jwicket` by key:
+  - the uninstall's two commits are entries 0 and 1; the pre-upgrade commit is rollback 7, as
+    deviation 1 predicted;
+  - `show configuration | compare rollback 7` (`20`, and `show system rollback compare 7 0` in `23`)
+    shows the removal of dev6's three application entries (the pre-upgrade state), and the owner's
+    change of `ACCOUNT_RO`'s password hash (deviation 1). Nothing else;
+  - `/var/db/scripts/jet` holds no J-Wicket file (`06`); `/var/db/jwicket` holds no file (`07`);
+  - `show extension-service status jwicket.py` answers "invalid script name" (`08`) and `show
+    extension-service status all` lists nothing (`22`);
+  - 9443 refuses connections from the desk (`24`, curl exit 7) and from the lab server (`25`);
+  - veriexec is `loaded active enforce` (`10`); the manager's outbound-SSH connection is `ESTABLISHED`
+    (`16`); only the two license alarms, raised again after the commits (`14`).
+- **Compared with the baseline** (`raw/step6/A3-diff-step0-current.txt`): the diff of step 0's saved
+  configuration with the configuration after step 6 shows the `Last commit` line, `ACCOUNT_RO`'s
+  password hash, and the `application` container, which held dev6's three entries at step 0 and is now
+  empty (`application;`). By the plan's definition, the removal **restores the baseline except the
+  items of step 0's residue list that remain**:
+  - `set system scripts language python3` (R1): its `Stays:` line, "sources disagree";
+  - the empty `system extensions extension-service application` container (R2): known risk 2;
+  - `ACCOUNT_TEMP` (R3): the uninstaller's not-removed list (removed in step 6b);
+  - the lab class and accounts (R4), `jwicket` with its keys and `netconf ssh` (R5), and `security log
+    report` (R6): the not-removed list, the `netconf ssh` `Stays:` line, and the owner's decision.
+  `ACCOUNT_RO`'s password hash differs because of deviation 1; the account itself is residue item R4.
+
+### Step 6b: Remove the earlier residue
+
+By the owner's decisions at step 0, only `ACCOUNT_TEMP` (R3) is removed: R1 and R2 are kept, and
+`CLASS_RW` stays because `ACCOUNT_RW` and `ACCOUNT_RW2` still name it. So the commit has one line.
+
+- **Preview** (`raw/step6b/01-preview.txt`): no commit pending (entry 0 the uninstall's confirm);
+  `delete system login user ACCOUNT_TEMP`, then `show | compare` showed only that account's four lines;
+  discarded with `rollback 0`.
+- **Commit** (`raw/step6b/02-commit.txt`), in one `configure exclusive` session as `jwicket` by key:
+  the same `show | compare`, then `commit confirmed 5 comment "Alpha Exit step 6b: remove earlier
+  residue"` (22:34:51 device CST). The checks: `language python3` and the empty `application`
+  container present, `CLASS_RW` present, `ACCOUNT_TEMP` absent.
+- **Confirm** (`raw/step6b/03-confirm.txt`): an empty `show | compare`, then `commit comment "Alpha Exit
+  step 6b: remove earlier residue confirmed"` (22:34:58). `show configuration | compare rollback 2`
+  shows only the account's removal.
+- **Compared with the baseline** (`raw/step6b/04-diff-step0-current.txt`): as after step 6, plus the
+  account's removal. The differences kept are those of step 0's review, each with its reason above;
+  `ACCOUNT_TEMP` is no longer one of them.
+
 ## Deviations from the plan
 
 1. **A commit by other means between steps 4 and 5** (above). The plan's rule "No commit by other
@@ -271,6 +338,15 @@ that commit changed anything else is not known from these files.
     server instead; its size there, 16,649 bytes (`raw/step5/matrix.txt`), is the size of the file at
     that commit.
 
+11. **Step 6's rollback number** was 7, not the plan's 6, because of deviation 1, as predicted.
+12. **Two read commands mistyped.** At step 6, `show extension-service status | no-more` and `show
+    system rollback | no-more` were refused by the CLI as written; they were run again as `show
+    extension-service status all` and `show system rollback compare 7 0` (`raw/step6/22`, `23`).
+13. **Step 6b as separate SSH sessions.** The plan's CLI sequence ran in three sessions as `jwicket`
+    by key: a preview discarded with `rollback 0`, then the commit with its checks, then the confirm.
+    `configure exclusive` was used in each; the commit was pending between the second and third
+    sessions, 9 s apart.
+
 ## Findings
 
 1. **The upgrade restart works again on this device.** As in the dev6 upgrade, the checksum commit left
@@ -281,24 +357,27 @@ that commit changed anything else is not known from these files.
    **Pass** asks for "the same `version` and `build` as in step 3". Step 4's build is shown by the
    new start line's `payload=89ae3d36fd0953d5` instead.
 3. **The plan's header line numbers.** Step 2's `sed -n 4,6p jwicket.py` should be `sed -n 6,8p` for
-   the bundle header's version, source ref and payload. Not changed here, because steps 6 and 6b still
-   run under the plan as approved; a follow-up.
+   the bundle header's version, source ref and payload. Fixed in the plan once steps 6 and 6b had run.
 4. **No reference before J-Wicket survives** in the commit history (50 entries) on this device. Step 6
    can compare only with the pre-upgrade commit and J-Wicket's own lines.
+5. **The removal restores the pre-upgrade state on this device.** The uninstall removed every J-Wicket
+   statement and file it owned; with the reference absent (finding 4), the compare with the
+   pre-upgrade commit and with step 0's saved configuration is the evidence.
 
-## Before step 6
+## After step 6b
 
-Steps 6 and 6b each need the owner's own go, after the owner has looked at step 5's result. Before
-them:
-- step 6's compare, made after the uninstall's two commits, uses rollback 7 for the pre-upgrade commit,
-  not the plan's 6 (it is rollback 5 now), plus one for any other commit before then;
-- the owner's agent from step 3 has expired (2-hour lifetime) or is stopped; step 6 starts a new one.
+Left for the owner, none of it done or implied here:
+- check each step against the plan's **Pass** list and mark it owner-verified;
+- the Alpha Exit decision for `v0.1.0.dev7` on this setup;
+- the step 6 and 6b rows of the [Alpha Exit record](../../releases/v0.1.0.dev7.alpha-exit.md), which
+  an open pull request on that file also changes, and step 7's release notes.
+
+On the device: `/var/db/jwicket` stays, empty; root removes it with `rmdir /var/db/jwicket` if wanted.
 
 ## Not covered
 
 Everything in the plan's [Not covered](../../test-plans/srx4100-alpha-exit.md#not-covered) list, and
-here also: step 4b (crash respawn, optional), step 6 (removal compared with the baseline) and step 6b
-(residue clean-up), which have not run; and step 7's release notes, which wait for a complete record.
+here also: step 4b (crash respawn, optional), which did not run; and step 7's release notes.
 
 ## Files
 
@@ -314,9 +393,15 @@ first 16 hex.
 - `raw/step4/`: the restart and the `status` run.
 - `raw/step5/`: `signin-matrix.jsonl` with the run directory's listing, the device reads afterwards,
   and the full interactive-commands window.
+- `raw/step6/`: the uninstall dry run and apply (`A1`, `A2`), the diff with step 0's saved
+  configuration (`A3`), step 0's device reads again (`01` to `19`), the compare with rollback 7, the
+  extension-service and rollback reads and the two 9443 checks (`20`, `22` to `25`), and a ping
+  summary.
+- `raw/step6b/`: the preview, the commit, the confirm and the diff with step 0's saved configuration.
 - `raw/ping-summary.txt`: a summary of the desk's ping (the 1761 reply lines are not filed).
 
-Not filed: the receipt and journal (their paths and SHA-256 only), the full configuration and the
+Not filed: the receipt and journal (their paths and SHA-256 only), the logs and receipt step 6
+fetched to `/state`, the full configuration and the
 reference-less extracts kept on the desk, `tls.crt` itself (its fingerprint is in
 `raw/step0/20-tls-crt-fingerprint.txt`), keys, passwords, cookies and tokens. Withheld from filed
 reads: in `system services`, four lab lines J-Wicket does not use; in `show system connections`,

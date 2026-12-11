@@ -279,7 +279,7 @@ git -C <checkout> fetch --tags origin main
 git -C <checkout> show origin/main:docs/releases/<tag>.sha256sums | cmp - SHA256SUMS
 git -C <checkout> rev-parse '<tag>^{commit}'
 sha256sum -c SHA256SUMS
-sed -n 4,6p jwicket.py
+sed -n 6,8p jwicket.py
 ```
 
 `verify-asset` runs once for each of the five files. Then the container context, from the checkout at
