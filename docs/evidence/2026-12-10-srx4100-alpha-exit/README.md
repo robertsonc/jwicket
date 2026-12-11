@@ -4,7 +4,7 @@
 cell.** The run follows the [SRX4100 Alpha Exit plan](../../test-plans/srx4100-alpha-exit.md) as on
 `main` at `5459b03`, the commit the owner's go named. Steps 0 to 5 ran. Step 4b (optional), step 6
 (uninstall and compare) and step 6b (residue clean-up) have **not** run, so the removal half of Alpha
-Exit has no evidence yet. `v0.1.0.dev7` stays installed on the lab SRX4100, as process 51104. Results
+Exit has no evidence yet. `v0.1.0.dev7` stays installed on the lab SRX4100 (process 51104 at step 4's reads). Results
 are owner-verified ([ADR 0017](../../adr/0017-sole-maintainer-interim.md)) once the owner has checked
 them against the plan, never certified. No Alpha Exit decision is made or implied here: the owner
 decides after the run. The [Alpha Exit record](../../releases/v0.1.0.dev7.alpha-exit.md) is filled
@@ -36,7 +36,7 @@ stop made for it. See [Deviations](#deviations-from-the-plan), item 1, and
   commit `19f958714d5004b5d77da0a274315b8d299fe474`, `jwicket.py` SHA-256
   `696093ae4298838cee7a6bca623440bbb64bb6e03dbf7934c2d560c04cf3aff2`, payload SHA-256
   `89ae3d36fd0953d5147acae640adfd563a5497637d84d3524c34ee9a7b3b57b7`. Its
-  [release record](../../releases/v0.1.0.dev7.sha256sums) merged in #122 (`59a69e7`) at 00:18:10.
+  [release record](../../releases/v0.1.0.dev7.sha256sums) merged in #122 (`59a69e7`) at 00:18:11 (GitHub's merge time).
 - **Starting state:** `v0.1.0.dev6` as process 16726, installed by M3 in the
   [dev6 upgrade](../2026-12-07-srx4100-dev6-upgrade-m3/README.md), with its receipt in the QA sweep's
   state directory on the lab server.
@@ -48,15 +48,15 @@ stop made for it. See [Deviations](#deviations-from-the-plan), item 1, and
   `95:94:63:78:69:74:4F:42:EA:D7:CB:7D:7C:D3:86:14:3B:51:ED:02:DB:7A:45:A6:98:6B:38:0E:43:0D:ED:B0`
   (`raw/step0/20-tls-crt-fingerprint.txt`), pinned in every check.
 - **Restricted operator:** `ACCOUNT_RO`, a local account in the built-in `read-only` class, with a
-  password (`raw/step0/05`).
+  password (`raw/step0/05`, `raw/step0/23-jwicket-lines-redacted.txt`).
 
 ## Preconditions
 
 | # | Precondition | As held |
 | --- | --- | --- |
-| 1 | The owner's decision row | [Governance D28](../../governance.md#25-decisions-pending), in the owner's words: "D28: upgrade dev6 to v0.1.0.dev7 by M3 from the lab server, testers: me". Merged in #123 (`5459b03`) at 00:18:23. With the owner's 2026-12-09 answer, "Upgrade", it names the tag, the method (an upgrade of the running dev6 by M3 from the lab server) and the tester (the owner). The platform, release and access profile are those of the plan the row links |
-| 2 | The release record on `main` | `docs/releases/v0.1.0.dev7.sha256sums`, merged in #122 at 00:18:10, before step 1 (00:18:31). Byte-identical to the release page's `SHA256SUMS` (`raw/step2/A5-cmp-record.txt`, 00:18:25) |
-| 3 | The owner's go | After step 0's summary and residue list, the owner answered one question that asked to merge #122 and #123, accept the residue decisions as recommended, and give the go for step 1 and then the step 3 upgrade with the owner typing at the installer's prompts: "It is my browser session. Yes I approve". "It is my browser session" identified the client on the lab server that was polling J-Wicket (the owner's tablet browser, through a proxy on the lab server). Given before 00:18:10, when #122 merged; the exact time is not in the saved files. The go for step 4: "Yes, run step 4 and set up step 5", after step 3 and before 00:37:19 |
+| 1 | The owner's decision row | [Governance D28](../../governance.md#25-decisions-pending), in the owner's words: "D28: upgrade dev6 to v0.1.0.dev7 by M3 from the lab server, testers: me". Merged in #123 (`5459b03`) at 00:18:24 (GitHub's merge time). With the owner's 2026-12-09 answer, "Upgrade", it names the tag, the method (an upgrade of the running dev6 by M3 from the lab server) and the tester (the owner). The platform, release and access profile are those of the plan the row links |
+| 2 | The release record on `main` | `docs/releases/v0.1.0.dev7.sha256sums`, merged in #122 at 00:18:11, before step 1 (00:18:31). Byte-identical to the release page's `SHA256SUMS` (`raw/step2/A5-cmp-record.txt`, 00:18:25) |
+| 3 | The owner's go | After step 0's summary and residue list, the owner answered one question that asked to merge #122 and #123, accept the residue decisions as recommended, and give the go for step 1 and then the step 3 upgrade with the owner typing at the installer's prompts: "It is my browser session. Yes I approve". "It is my browser session" identified the client on the lab server that was polling J-Wicket (the owner's tablet browser, through a proxy on the lab server). Given before 00:18:11, when #122 merged; the exact time is not in the saved files. The go for step 4: "Yes, run step 4 and set up step 5", after step 3 and before 00:37:19 |
 | 4 | The owner types every password, the host name and `lab only` | The owner ran step 3's apply in the owner's own SSH session on the lab server and typed the host name and `lab only` (`raw/step3/C4-apply.txt`); no password was asked. The owner typed `ACCOUNT_RO`'s password at step 5's prompt. Nothing was piped to the installer |
 | 5 | Step 0's snapshot, with every residue item decided | Taken 23:11 to 23:13 on 2026-12-10 (`raw/step0/`); the owner's decisions are in [Step 0](#step-0-pre-flight-snapshot) |
 | 6 | The restricted operator exists before step 0 | `ACCOUNT_RO`, class `read-only`, created on 2026-12-07 (commits 26/25 of `raw/step0/01`) |
@@ -201,8 +201,8 @@ log report".
 
 `tools/lab/signin_matrix.py` at the tag commit (`19f9587`, SHA-256
 `9f7e3336b3dd643a92e765f1585314ffcfe8af4c5cb6795ffbf5cb36992027df`) was copied to the lab server as a
-single file, not a checkout. The owner ran it with `--roles ro --user ro=ACCOUNT_RO` and the pin from
-step 3, typed the password, and wrote "Done". `raw/step5/matrix.txt`:
+single file, not a checkout. The owner ran it for the `ro` role as `ACCOUNT_RO` with the pin from step 3
+(the command line itself is not in the saved files), typed the password, and wrote "Done". `raw/step5/matrix.txt`:
 
 - Sign-in: `POST /api/login` 200, then `/api/session` `authenticated: true`.
 - Allowed read: `/api/inventory?scope=root` 200 with the `device` panel `ok` (also `ha` `ok`; `clock`,
@@ -241,13 +241,16 @@ that commit changed anything else is not known from these files.
 3. **An agent left running.** The owner's one-key agent from step 3 (process 1915816, started with a
    2-hour lifetime) was not stopped right after the apply, as the rules ask; it was still running at
    the end of step 5 (`raw/step5/matrix.txt`, last line). Claude Code's own agents for step 0's
-   `status`, the dry run and step 4's `status` were stopped right after each.
+   `status` and step 4's `status` were stopped right after each (`raw/step0/30-lab-item2.txt`, "agent
+   stopped"; `raw/step4/status.txt`, last line). The dry run's file does not show its agent being
+   stopped.
 4. **Step 2 ran early.** Its desk and lab-server parts ran at 23:11 to 23:13 on 2026-12-10, beside step
    0 and before the go, when the release record was not yet on `main` (`raw/step2/A3-git-sums-header.txt`:
    "record not yet on main"). They are off the device. The `cmp` with the record was made at 00:18:25,
    after #122 merged and before step 1. Step 3 used those files and that image.
-5. **The plan's `sed -n 4,6p`** shows the version but not the source ref and payload, which follow
-   the license lines; lines 6 to 8 were read (finding 3).
+5. **The plan's `sed -n 4,6p`** shows the docstring's first line, a blank line and the version, but
+   not the source ref and payload on lines 7 and 8; `sed -n 4,8p` was run beside it
+   (`raw/step2/A4-sums-header.txt`; finding 3).
 6. **`shasum -a 256`** was used for `sha256sum` on the desk, which has no `sha256sum`.
 7. **A secret held briefly.** Step 1's saved `system services` read held the outbound-SSH client's
    secret until it was redacted, right after the read. Step 0's copy was redacted the same way. Neither
@@ -257,6 +260,10 @@ that commit changed anything else is not known from these files.
    manager's connection and `/api/session` after the apply.
 9. **A wrong host name instruction.** Claude Code first told the owner to type the management address
    at the host-name prompt. The owner asked, and typed the configured host name, `LAB_HOSTNAME`.
+10. **The sign-in tool as a single file.** The plan runs `tools/lab/signin_matrix.py` "from a checkout
+    at a recorded commit". Claude Code copied that one file, at the tag commit `19f9587`, to the lab
+    server instead; its size there, 16,649 bytes (`raw/step5/matrix.txt`), is the size of the file at
+    that commit.
 
 ## Findings
 
@@ -279,7 +286,8 @@ Steps 6 and 6b each need the owner's own go, after the owner has looked at step 
 them:
 - the owner says what the commit of 19:20:03 device CST changed, and a read-only `show system commit`
   and `show system rollback compare 1 0` (numbers as the history then stands) can show it;
-- step 6's compare uses rollback 5 for the pre-upgrade commit, plus one for every further commit;
+- step 6's compare, made after the uninstall's two commits, uses rollback 7 for the pre-upgrade commit,
+  not the plan's 6 (it is rollback 5 now), plus one for any other commit before then;
 - the owner's agent from step 3 has expired (2-hour lifetime) or is stopped; step 6 starts a new one.
 
 ## Not covered
