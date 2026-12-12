@@ -38,6 +38,14 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+### Changed
+
+- `jwicket-install open --help` no longer mentions an `ssh -L` line: `open` has printed none since the tunnel was withdrawn (governance D27).
+
+### Known limitations
+
+- The workstation installer has not run on Python 3.14, the Python of Ubuntu 26.04 (unknown). Every pin in `requirements-install.txt` has a hashed CPython 3.14 wheel for Linux x86_64 (checked with `pip download` on 2026-12-12).
+
 ## v0.1.0.dev7 (2026-12-10)
 
 ### Changed

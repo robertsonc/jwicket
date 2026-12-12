@@ -83,7 +83,7 @@ means tested only against fake devices so far.
 
 | Your computer | Your path | Status | What you need on it | Watch out for |
 | --- | --- | --- | --- | --- |
-| Linux | [M1](#m1-workstation-installer-jwicket-install), with `jwicket-install guide` | M1 has run; the guide has never run | Python 3.9.2 or later with `venv`, `curl` | The easiest path |
+| Linux | [M1](#m1-workstation-installer-jwicket-install), with `jwicket-install guide` | M1 has run; the guide has never run | Python 3.9.2 or later with `venv`, `curl`. On Ubuntu or Debian: `sudo apt install python3-venv curl` ([Ubuntu](#set-up-ubuntu-2404-in-wsl2)) | The easiest path. Ubuntu's own `python3` cannot make a virtual environment until `python3-venv` is installed (**inferred**, Debian packaging). Ubuntu 26.04's Python 3.14 is untested ([below](#python-314-and-ubuntu-2604)) |
 | macOS | M1, with `jwicket-install guide` | As Linux | Python 3.9.2 or later: the `python3` of Apple's command line tools (3.9.6) should qualify (**inferred**) | `shasum -a 256 -c` replaces `sha256sum -c`. [M3](#m3-container-image) is not advised: how Docker Desktop mounts the SSH agent is **unknown** |
 | Windows 10 or 11 with WSL2 | M1 inside WSL2 ([Ubuntu 24.04 setup](#set-up-ubuntu-2404-in-wsl2)), with `jwicket-install guide` | WSL2 path unverified on a device | Ubuntu 24.04, Python 3.12, `python3-venv`, `curl` | Run `ssh` and the installer inside WSL: it keeps its own `known_hosts`. A VPN or WSL's own network may not reach the management network (**inferred**): check `ssh <user>@<device>` from WSL first |
 | Windows 10 or 11 without WSL | [M4](#m4-on-box-op-script-run-locally), the on-box op script | **Never run** | An SSH client with `scp`: the OpenSSH client that Windows 10 and 11 include (`ssh`, `scp`, `ssh-keygen`), or PuTTY with `pscp`; and a browser | The most manual path: two shell sessions on the SRX and four paste units. M1 to M3 **do not run** on Windows itself (the installer checks its record files with `os.geteuid`, which Windows Python lacks, and stops). To use M1, install WSL2 (`wsl --install`, which needs administrator rights and a restart), then take the row above. For M4 from Windows, all **inferred** until a Windows run is recorded ([M4, unit 0](#m4-on-box-op-script-run-locally)): check `ssh -V`; before OpenSSH 9.0, `scp` may not know `-O`, so drop it; with PuTTY, use `pscp -scp`; paste one unit at a time and check the prompt; checksums are compared on the box with `file checksum sha-256`, so no Windows hashing tool is needed |
@@ -106,8 +106,8 @@ sudo apt install python3-venv curl
 python3 --version
 ```
 
-Expect [Python 3.12](https://documentation.ubuntu.com/release-notes/24.04/), within the quickstart's
-3.9.2–3.13 range. Use the Ubuntu shell for SSH and the installer, not PowerShell. After checking the
+Expect [Python 3.12](https://documentation.ubuntu.com/release-notes/24.04/), within the tested
+3.9.2–3.13 range. The same two packages are all a native Ubuntu 24.04 needs too. Use the Ubuntu shell for SSH and the installer, not PowerShell. After checking the
 device checklist below, verify that SSH from Ubuntu reaches the management address and that the
 device's host key matches your trusted reference. If SSH does not reach the device, fix the WSL
 or VPN route before running the installer.
@@ -546,9 +546,28 @@ curl -fsSL https://raw.githubusercontent.com/<owner>/<repo>/main/docs/releases/<
 sha256sum -c SHA256SUMS
 ```
 
-Without `gh`, `curl -fLO` each of the five per-tag URLs. The `verify-asset` line is P-A (repeat it
-for every file you use); the `cmp` line is P-C (no output means identical). One of the two is
-enough. On macOS, `shasum -a 256 -c SHA256SUMS` replaces `sha256sum -c`.
+The `verify-asset` line is P-A (repeat it for every file you use); the `cmp` line is P-C (no output
+means identical). One of the two is enough. On macOS, `shasum -a 256 -c SHA256SUMS` replaces
+`sha256sum -c`.
+
+Without `gh` and without a GitHub account, set `T` to the tag and `V` to the same tag without its
+leading `v` (the wheel's file name carries `V`), then, in an empty directory:
+
+```sh
+T=v0.1.0.dev7 V=0.1.0.dev7
+for f in jwicket.py jwicket-install-op.py "jwicket_install-$V-py3-none-any.whl" requirements-install.txt SHA256SUMS; do
+  curl -fLO "https://github.com/robertsonc/jwicket/releases/download/$T/$f"
+done
+curl -fsSL "https://raw.githubusercontent.com/robertsonc/jwicket/main/docs/releases/$T.sha256sums" | cmp - SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+The `cmp` line is P-C. Ubuntu's own `gh` package is older than 2.93.0 (2.45.0 in 24.04,
+[packages.ubuntu.com](https://packages.ubuntu.com/noble/gh)), so on Ubuntu this route is the one to
+take unless you install a current `gh` from GitHub. With dev7 on a fresh Ubuntu 24.04 workstation
+and no `gh`, these lines, the [one-time set-up](#one-time-set-up) and `jwicket-install fetch` passed
+on P-C, and `jwicket-install guide` ran up to its first contact with a device (no device was
+reached), on 2026-12-12.
 
 The workstation installer repeats these checks for `jwicket.py` itself whenever it downloads a
 bundle: it tries P-E (if you gave a hash), then P-A, P-B, P-C and P-D (with `--checkout` and
@@ -616,6 +635,16 @@ on Intel macOS) declares `>=3.9, !=3.9.0, !=3.9.1` and `paramiko` 5.1.0 `>=3.9` 
 practice: **CPython 3.9.2 or later**. The plan and the op script, which run on the SRX's own Python,
 need only 3.7.
 
+#### Python 3.14 and Ubuntu 26.04
+
+Ubuntu 26.04 ships Python 3.14 (**verified**,
+[Ubuntu 26.04 release notes](https://documentation.ubuntu.com/release-notes/26.04/summary-for-lts-users/)),
+above the 3.13 that `requirements-install.txt` was checked on. Every pin in it has a hashed CPython
+3.14 wheel for Linux x86_64 (`pip download --only-binary=:all: --python-version 3.14
+--require-hashes`, 2026-12-12), so the `--require-hashes` install should not need a compiler there
+(**inferred**). Whether the installer itself runs on 3.14 is **unknown**: no run is recorded. If it
+fails there, report the output; until then, a Python 3.12 or 3.13 is the tested choice.
+
 ### One-time set-up
 
 From a checked pre-release ([above](#get-a-pre-release-and-check-where-it-came-from)), in the
@@ -628,7 +657,8 @@ python3 -m venv ~/.local/share/jwicket-install
 export PATH="$HOME/.local/share/jwicket-install/bin:$PATH"
 ```
 
-`--require-hashes` installs exactly the dependency files whose SHA-256 the requirements file lists
+`<version>` is the tag without its leading `v`: for `v0.1.0.dev7`, the wheel is
+`jwicket_install-0.1.0.dev7-py3-none-any.whl`. `--require-hashes` installs exactly the dependency files whose SHA-256 the requirements file lists
 (`cryptography`, which makes the TLS certificate, among them); `--no-deps` then adds the installer
 without letting `pip` choose anything else. `pipx` and `uv tool install` cannot apply
 `--require-hashes` to the dependencies the same way (**inferred**), so they are not recommended. From
