@@ -2039,3 +2039,66 @@ text.fd-hit:hover {
     opacity: .42;
   }
 }
+
+/* Spec 009. Share the filter and polling controls with Table. */
+.sx-tools.zp-active > :not(.zp-switch) { display: none; }
+.sx-tools { flex-wrap: wrap; }
+.zp {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: var(--s4);
+  font-size: var(--fs-ui);
+}
+.sx-is-mobile .zp { flex: none; max-height: 80dvh; }
+.zp > * + * { margin-top: var(--s3); }
+.zp h2 { font-size: var(--fs-title); }
+.zp-tools, .zp-choices, .zp-note, .zp-rate {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.zp-tools select { width: auto; max-width: 100%; }
+.zp-note { color: var(--muted); font-size: var(--fs-meta); }
+.zp-matrix { width: 100%; border-spacing: 6px; }
+.zp-matrix th { text-align: left; overflow-wrap: anywhere; }
+.zp-matrix td { background: var(--sunken); text-align: center; color: var(--faint); border-radius: var(--radius-sm); }
+.zp-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--s3);
+  width: 100%;
+  min-width: 105px;
+  gap: var(--s1);
+  color: var(--text);
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-line);
+  border-radius: var(--radius-sm);
+}
+.zp-cell strong { font-size: var(--fs-title); color: var(--gold); }
+.zp-cell:hover { border-color: var(--gold); }
+.zp-choices { max-height: 116px; overflow: auto; padding: 3px; }
+.zp-choices b { min-width: 94px; }
+.zp-traffic { padding: var(--s3); background: var(--sunken); border-radius: var(--radius-sm); }
+.zp-traffic canvas { width: 100%; height: 64px; display: block; }
+.zp-rate { color: var(--teal); font-variant-numeric: tabular-nums; gap: var(--s4); }
+.zp-rate:last-child { color: var(--sky); }
+.zp-rate b { min-width: 95px; }
+.zp-row {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+  text-align: left;
+  font: var(--fs-data) var(--font-mono);
+  padding: var(--s2);
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+button.zp-row:hover { background: var(--hover); color: var(--gold); }
