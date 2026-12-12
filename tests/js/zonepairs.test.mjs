@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { SessionSamples, classify, project, totals, application, visual, PulseLane } from '../../src/jwicket/static/js/zonepairs.js';
+
+const zones = (from='trust', to='untrust') => ({from, to, fromAll:[from], toAll:[to]});
+function row(id=1,p=10,b=1000) {
+  return { id: String(id), session_id: String(id), start_time:'start1', duration: 10,
+    _zones:zones(), _role:null, _backup:false, policy:'web', application:'junos:SSL',
+    in:{src:'192.0.2.5',dst:'198.51.100.20',sport:40000,dport:443,proto:'tcp',packets:p,bytes:b},
+    out:{src:'198.51.100.20',dst:'192.0.2.5',sport:443,dport:40000,proto:'tcp',packets:p*2,bytes:b*2} };
+}
+
+function read(s, t, rows, options = {}) {
+  return s.observe({ scope: 'root', at: t * 1000, readAt: new Date(1700000000000 + t * 1000).toISOString(),
+    ttl: 10000, table: { rows, status: 'ok', truncated: false }, marked: rows, ...options });
+}
+
+test('measure forward and return separately over actual elapsed seconds', () => {
+  const s = new SessionSamples();
+  assert.equal(read(s, 0, [row()]).rates.get('1').in.pps, null);
+  const r = row(1, 1210, 2500);
+  r.out.packets = 8020;
+  const p = read(s, 4, [r]);
+  assert.deepEqual(p.rates.get('1').in, { pps: 300, bps: 3000 });
+  assert.deepEqual(p.rates.get('1').out, { pps: 2000, bps: 6000 });
+  assert.equal(read(s, 9, [r]).rates.get('1').in.pps, 0);
+});
+
+test('new, missing and reset counters do not change measured subtotals', () => {
+  const s = new SessionSamples();
+  read(s, 0, [row(), row(2, 5000), row(3)]);
+  const r = row(3, 5, 1500);
+  r.out.packets = null;
+  const p = read(s, 5, [row(1, 60), row(4, 9000), r]);
+  const t = totals(p.unique, p.rates);
+  assert.deepEqual(t.in, { pps: 10, ppsCount: 1, bps: 800, bpsCount: 2 });
+  assert.equal(t.out.ppsCount, 1);
+  assert.equal(read(s, 8, [row(2)]).rates.get('2').in.pps, null);
+});
+
+test('cached replies do not renew freshness and invalid reads clear continuity', () => {
+  const s = new SessionSamples();
+  const p = read(s, 0, [row()]);
+  assert.equal(read(s, 3, [row()], { readAt: new Date(1700000000000).toISOString() }), p);
+  assert.equal(s.deadline, 10000);
+  assert.equal(read(s, 11, [row()]).seconds, null);
+  for (const table of [{ status: 'ok', truncated: true, rows: [] }, { status: 'refused' }, { status: 'denied' }]) {
+    assert.equal(read(s, 12, [], { table }), null);
+    assert.equal(read(s, 13, [row()]).seconds, null);
+  }
+});
+
+test('scope, age, tuple, role and session reuse invalidate the baseline', () => {
+  for (const change of [{ start_time: 'later' }, { duration: 1 }, { _role: 'active' },
+    { location: 'other' }, { policy: 'other' }, { in: { ...row().in, sport: 3 } }]) {
+    const s = new SessionSamples();
+    read(s, 0, [row()]);
+    assert.equal(read(s, 4, [{ ...row(), ...change }]).rates.get('1').in.pps, null);
+    assert.equal(read(s, 5, [row()], { scope: 'changed' }).seconds, null);
+  }
+});
+
+test('ordered cells, diagonal, unknown zones and application evidence', () => {
+  const rows = [row(), { ...row(2), _zones: zones('untrust', 'trust') },
+    { ...row(3), _zones: zones('trust', 'trust') }, { ...row(4), _zones: null },
+    { ...row(5), _zones: { ...zones(), global: true } }, { ...row(6), _zones: { ...zones(), ambiguous: true } }];
+  const p = read(new SessionSamples(), 0, rows);
+  const shown = new Set(rows.map(r => r.id));
+  const m = project(p, shown, true);
+  assert.deepEqual([m.groups.size, m.mapped, m.unknown.length], [3, 3, 3]);
+  assert.equal(project(p, shown, false).unknown.length, 6);
+  shown.delete('1');
+  assert.equal(project(p, shown, true).filtered.length, 1);
+  assert.equal(application({ application: 'junos:UNKNOWN' }), null);
+  assert.equal(application(row()), 'junos:SSL');
+});
+
+test('withhold ambiguous primary copies, raw duplicates and missing IDs', () => {
+  const rows = [row(), { ...row(), id: 'backup', _backup: true }, row(2), { ...row(2), id: 'other' }, row(3)];
+  const c = classify([...rows, row(3), {}], rows);
+  assert.deepEqual([c.unique.length, c.backups.length, c.unresolved.length, c.duplicates.length, c.missing.length],
+    [1, 1, 2, 2, 1]);
+});
+test('visual transfer functions have fixed scales and bounded motion',()=>{
+  const low=visual({pps:1000,bps:12000000}), high=visual({pps:15000,bps:12000000});
+  assert.equal(low.width, high.width);
+  assert.equal(low.transitSeconds,high.transitSeconds);
+  assert.ok(low.pulsesPerSecond<high.pulsesPerSecond);
+  assert.equal(visual({pps:1e9,bps:1e12}).pulsesPerSecond,12);
+  assert.equal(visual({pps:0}).status,'idle');
+  assert.equal(visual({pps:null}).status,'unavailable');
+  assert.equal(visual({pps:500},false).pulsesPerSecond,0);
+});
+test('frame rate does not control density, pauses do not create bursts',()=>{
+  for (const fps of [20,60,120]){
+    const lane=new PulseLane(); const style=visual({pps:1000});
+    for(let i=0;i<fps*3.25;i++) lane.step(1/fps,style);
+    assert.equal(lane.ages.length,4);
+    assert.deepEqual(lane.step(1,style),[]);
+    lane.step(.5,style);
+    assert.deepEqual(lane.step(.01,visual({pps:0})),[]);
+  }
+});
+
+test('a missing counter does not stop the other wing and changing cadence preserves pps', () => {
+  const s = new SessionSamples();
+  read(s, 0, [row()]);
+  assert.equal(read(s, 2, [row(1, 30)]).rates.get('1').in.pps, 10);
+  const r = row(1, 80);
+  r.out.packets = undefined;
+  const m = read(s, 7, [r]).rates.get('1');
+  assert.equal(m.in.pps, 10);
+  assert.equal(m.out.pps, null);
+});

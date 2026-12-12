@@ -2,12 +2,12 @@
 
 | Field | Value |
 | --- | --- |
-| Status | **Draft** for owner review. Number proposed against `b70dc38`. |
+| Status | **Accepted** for implementation after owner merge of #128 and go-ahead on 2026-12-12. Qualification remains open. |
 | Parity priority | Beyond parity, extending [catalog N3](../catalog.md). No change to a J-Web ledger row. |
 | Gate | Proposed as optional work alongside G2. Inherits the G1 read and load constraints of [Spec 004](004-live-sessions-and-logs.md). No new gate. |
 | Decides scope | Project owner. Existing gate sign-offs stand. |
-| Code | None for this feature. Builds on [SessionsView](../../src/jwicket/static/js/views/sessions.js) and [FlowDiagram](../../src/jwicket/static/js/widgets/flowdiagram.js). |
-| Tests | None integrated. Section 14 lists proposed checks. |
+| Code | [Sampler](../../src/jwicket/static/js/zonepairs.js) and [pair view](../../src/jwicket/static/js/widgets/zonepairs.js). Builds on [SessionsView](../../src/jwicket/static/js/views/sessions.js) and [FlowDiagram](../../src/jwicket/static/js/widgets/flowdiagram.js). |
+| Tests | [Unit tests](../../tests/js/zonepairs.test.mjs). See section 14. |
 | Decisions it rests on | [0002](../adr/0002-junos-delegated-sign-in.md), [0004](../adr/0004-no-sample-data.md), [0007](../adr/0007-offline-capable-meaning.md), [0016](../adr/0016-reads-back-off-under-routing-engine-load.md). No new ADR proposed for this browser-only slice. |
 
 ## 1. Status
@@ -15,7 +15,7 @@
 | Part | State | Evidence |
 | --- | --- | --- |
 | Session input | Existing read path | Two recorded lists confirm the counter fields, as described in section 9. |
-| Pair view and animation | Proposed | The separate Flow Lab uses simulated data. It supplies the visual direction only. |
+| Pair view and animation | First implementation | Ordered matrix, host and application filters, session detail and two aggregate rate lanes. The overall topology remains deferred. |
 | On a device | Not run for this feature | No paired capture, device performance claim or qualification. |
 
 ## 2. Problem
@@ -34,7 +34,7 @@
 
 ## 4. Scope and non-scope
 
-Ship in three reviewable slices after acceptance.
+The implementation has three parts.
 
 1. **Zone pairs.** Keep Table as the initial view. Add a directional matrix and source/destination selectors. A cell and the equivalent selectors produce the same list. With two zones, opening one selects its peer for talking across zones. Preserve the diagonal for observed same-zone traffic.
 2. **Pair detail.** Expand source addresses into application groups, then destinations and exact session rows. Reuse session detail for policy and NAT. Preserve selection on return to the matrix. Add the overall topology as another entry point only after counts reconcile.
@@ -138,12 +138,12 @@ These are observed rates for listed sessions that survived two reads. Very short
 
 | ID | Requirement | Status |
 | --- | --- | --- |
-| UI-009-01 | Table, Zone pairs and pair detail share scope, read-as, device, release, role, source, fixture banner, read time, filters and pause state. | Open |
-| UI-009-02 | Matrix cells and selectors agree. Swap reverses initiation. Back restores selection and keyboard focus. | Open |
-| UI-009-03 | Every group drills through to contributing rows and existing session detail. Show unmapped, unidentified and partial-rate states separately. | Open |
-| UI-009-04 | Display direction, pps, Mbps, elapsed interval, counts, freshness and the compressed scale. Distinguish idle from unavailable. | Open |
-| UI-009-05 | Offer equivalent keyboard and table access, AA contrast in both themes, explicit direction labels and reduced motion. No required hover. | Open |
-| UI-009-06 | Match section 6 refusal, pressure, scope and recovery behavior. No client-side selector implies a device read was narrowed. | Open |
+| UI-009-01 | Table, Zone pairs and pair detail share scope, read-as, device, release, role, source, fixture banner, read time, filters and pause state. | Built, full browser acceptance pending |
+| UI-009-02 | Matrix cells and selectors agree. Swap reverses initiation. Back restores selection and keyboard focus. | Built, full browser acceptance pending |
+| UI-009-03 | Every group drills through to contributing rows and existing session detail. Show unmapped, unidentified and partial-rate states separately. | Built, full browser acceptance pending |
+| UI-009-04 | Display direction, pps, Mbps, elapsed interval, counts, freshness and the compressed scale. Distinguish idle from unavailable. | Built, full browser acceptance pending |
+| UI-009-05 | Offer equivalent keyboard and table access, AA contrast in both themes, explicit direction labels and reduced motion. No required hover. | Built, full browser acceptance pending |
+| UI-009-06 | Match section 6 refusal, pressure, scope and recovery behavior. No client-side selector implies a device read was narrowed. | Built, full browser acceptance pending |
 
 ## 13. Security considerations
 
@@ -151,13 +151,13 @@ Keep existing sign-in, session expiry and scoped reads. Treat every label as unt
 
 ## 14. Acceptance tests
 
-Proposed fixture additions include two successive counter snapshots, reused IDs, a missing wing, unresolved policy names, same-zone traffic and a cluster role transition. Keep synthetic inputs confined to tests and the development server. Test names below are proposed.
+Proposed fixture additions include two successive counter snapshots, reused IDs, a missing wing, unresolved policy names, same-zone traffic and a cluster role transition. Keep synthetic inputs confined to tests and the development server. The unit checks below use synthetic samples.
 
 | ID | Criterion | Evidence required | Status |
 | --- | --- | --- | --- |
-| AC-009-01 | Sum of pair counts plus Zone unknown equals eligible rows. Swapping source and destination never counts replies as new sessions. | `tests/js/zonepairs.test.mjs`, ordered pairs and attribution | Not met |
-| AC-009-02 | Reproduce 300 and 2,000 pps at four seconds. Changing poll intervals preserves a constant rate. Reject gaps, duplicates, reuse, resets and missing fields. | Same module, counter transitions | Not met |
-| AC-009-03 | Appearing and disappearing rows cannot inflate aggregate rates. Count unresolved copies separately. Backups never contribute, including with Show backups enabled. | Same module, churn and HA | Not met |
+| AC-009-01 | Sum of pair counts plus Zone unknown equals eligible rows. Swapping source and destination never counts replies as new sessions. | `tests/js/zonepairs.test.mjs`, ordered pairs and attribution | Met (unit) |
+| AC-009-02 | Reproduce 300 and 2,000 pps at four seconds. Changing poll intervals preserves a constant rate. Reject gaps, duplicates, reuse, resets and missing fields. | Same module, counter transitions | Met (unit) |
+| AC-009-03 | Appearing and disappearing rows cannot inflate aggregate rates. Count unresolved copies separately. Backups never contribute, including with Show backups enabled. | Same module, churn and HA | Met (unit) |
 | AC-009-04 | Equal Mbps gives equal width. Increasing pps increases density until the cap. Idle, stale and reduced-motion states have no moving pulses. | Same module, 20/60/120 Hz synthetic clocks and browser checks | Not met |
 | AC-009-05 | UI-009-01 through 06 pass with `branch`, `branch-edge`, `cluster-lsys`, `admin` and `auditor`. Check denied reads, 500/501 boundary, keyboard, screen reader, both themes, unsafe labels and clean console/CSP. | Browser against development server | Not met |
 | AC-009-06 | Same data-read count as Table under the same scope, time and load. No frames after teardown. Respect the Spec 004 browser work budget and measure frame cost separately. | Network trace, frame trace and routing-engine evidence | Not met |

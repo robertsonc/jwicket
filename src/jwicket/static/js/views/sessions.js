@@ -29,6 +29,7 @@
 
 import { csvCell, safeName } from '../format.js';
 import { Gauge } from '../widgets/gauge.js';
+import { ZonePairs } from '../widgets/zonepairs.js';
 import { Sparkline } from '../widgets/sparkline.js';
 import { FlowDiagram, flowModel } from '../widgets/flowdiagram.js';
 
@@ -693,8 +694,10 @@ export class SessionsView {
     this.offs = [
       ctx.store.on('inventory', () => this.onInventory()),
       ctx.store.on('scope', () => this.onScope()),
+      ctx.store.on('inventory-state', () => this.pairs.render()),
     ];
     this.listeners = [
+      ['visibilitychange', () => this.pairs.interrupt()],
       ['jwicket:toggle-live', () => this.togglePause()],
       ['jwicket:refresh', () => this.poll(true)],
       ['jwicket:density', () => this.fitRows()],
@@ -729,6 +732,7 @@ export class SessionsView {
 
   onScope() {
     if (this.dead) return;
+    this.pairs.reset();
     if (this.ctx.store.scope === 'root') {
       this.poll(true);
     } else {
@@ -751,6 +755,7 @@ export class SessionsView {
 
   destroy() {
     this.dead = true;
+    this.pairs.destroy();
     clearTimeout(this.timer);
     clearInterval(this.ageTimer);
     if (this.inflight) this.inflight.abort();
@@ -956,6 +961,7 @@ export class SessionsView {
     this.body = h('div', { class: 'sx-body' }, this.gridCard, this.facets);
 
     this.el.append(head, this.readProgress, this.strip, this.qbHost, this.notices, tools, this.body);
+    this.pairs = new ZonePairs(this);
 
     this.list = new RowWindow({
       container: this.scroller,
@@ -1495,6 +1501,7 @@ export class SessionsView {
   setIdle(idle) {
     if (this.dead || idle === this.idle) return;
     this.idle = idle;
+    this.pairs.interrupt();
     this.renderLive();
   }
 
@@ -1513,6 +1520,7 @@ export class SessionsView {
 
   togglePause() {
     this.paused = !this.paused;
+    this.pairs.interrupt();
     this.renderLive();
     this.ctx.ui.announce(this.paused ? 'Sessions paused.' : 'Sessions live.');
     if (this.paused) {
@@ -1534,6 +1542,7 @@ export class SessionsView {
   }
 
   resetDiff() {
+    this.pairs.reset();
     this.known.clear();
     this.ended.clear();
     this.prevIds = null;
@@ -1578,6 +1587,7 @@ export class SessionsView {
     const idx = this.ctx.store.policyIndex();
 
     if (table.status !== 'ok') {
+      this.pairs?.reset();
       this.current = [];
       this.ended.clear();
       this.prevIds = null;
@@ -1652,6 +1662,7 @@ export class SessionsView {
         for (const id of [...this.known.keys()].slice(0, this.known.size - MAX_TRACKED)) this.known.delete(id);
       }
       this.markBackups(rows);
+      this.pairs?.observe(data, rows);
       const added = rows.filter((r) => r._newAt === now).length;
       this.stats = reliable ? { added, ended: endedNow } : { added: null, ended: null };
       if (reliable && (added || endedNow)) {
@@ -1706,6 +1717,7 @@ export class SessionsView {
       fromText: txt(from),
       toText: txt(to),
       global: p.kind === 'global',
+      inactive: Boolean(p.inactive),
       ambiguous: Boolean(p.ambiguous),
       id: p.id,
     };
@@ -2151,6 +2163,7 @@ export class SessionsView {
   }
 
   renderAge() {
+    this.pairs?.expire();
     this.renderReadProgress();
     this.renderActiveOf();
     if (!this.payload) return;
@@ -2363,6 +2376,8 @@ export class SessionsView {
     // The first read got a 429: say what the skeleton waits for.
     this.waitNote.hidden = !(loading && this.limited);
     this.exportBtn.disabled = !this.rows.length;
+    if (this.failure || this.limited || this.serverError) this.pairs.interrupt();
+    else this.pairs.render();
   }
 
   /**
@@ -3026,6 +3041,7 @@ export class SessionsView {
   }
 
   onKey(e) {
+    if (this.pairs.active) return;
     if (this.dead || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target;
     if (t instanceof Element) {
