@@ -287,7 +287,7 @@ def build_parser() -> argparse.ArgumentParser:
     fetch.add_argument("--json", action="store_true")
 
     opener = commands.add_parser(
-        "open", allow_abbrev=False, help="how to reach J-Wicket: the URL and fingerprint, or the ssh -L line"
+        "open", allow_abbrev=False, help="how to reach J-Wicket: the URL and certificate fingerprint"
     )
     _target_args(opener)
     opener.add_argument("--daemon-port", type=int, default=None, help="J-Wicket's port (default: the install record's)")
