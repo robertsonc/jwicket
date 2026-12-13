@@ -469,3 +469,11 @@ test('readStamp: no previous time on a new source, completion in UTC, explicit f
   assert.equal(L.readStamp({ at, ok: true }), 'Last read 06:07:08 UTC');
   assert.equal(L.readStamp({ at, ok: false }), 'Read failed 06:07:08 UTC');
 });
+
+test('pollInterval: the scheduler and live controls use the current minimum without replacing the preference', () => {
+  assert.deepEqual(L.pollInterval(2, null), { minimum: 0, seconds: 2 });
+  assert.deepEqual(L.pollInterval(2, { min_interval_s: 5 }), { minimum: 5, seconds: 5 });
+  assert.deepEqual(L.pollInterval(2, { min_interval_s: 3.5 }), { minimum: 3.5, seconds: 3.5 });
+  assert.deepEqual(L.pollInterval(2, { min_interval_s: 1.5 }), { minimum: 1.5, seconds: 2 });
+  assert.deepEqual(L.pollInterval(30, { min_interval_s: 5 }), { minimum: 5, seconds: 30 });
+});

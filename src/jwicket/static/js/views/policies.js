@@ -236,6 +236,10 @@ export function provBadges(h, obj, { direct = true } = {}) {
   const out = [];
   const nodes = (s) => markNodes(h, s, []);
   if (obj.group) out.push(h('span', { class: 'pv-badge b-group', title: `Comes from configuration group ${plain(obj.group)}` }, 'group ', nodes(obj.group)));
+  const others = [...new Set(obj.groups || [])].filter((name) => name && name !== obj.group);
+  if (others.length) {
+    out.push(h('span', { class: 'pv-badge b-group', title: 'Groups contributing to parts of this object' }, 'contributing groups ', nodes(others.join(', '))));
+  }
   if ((obj.inherited || []).length) {
     out.push(h('span', { class: 'pv-badge b-inherit', title: `Partly inherited: ${plain(obj.inherited.join(', '))}` }, 'inherits ', nodes(obj.inherited.join(', '))));
   }
@@ -361,6 +365,24 @@ export function inventoryState(ctx, snap, what, retry, { deniedHint = null } = {
   }
   if (!snap.scope) {
     return stateCard({ status: 'failed', message: 'No inventory came back for this scope.', actions: again });
+  }
+  return null;
+}
+
+// A missing security subtree can mean a filtered configuration. Keep the
+// default action and evaluation order out of the view until we have evidence.
+export function policyState(ctx, snap, retry) {
+  const state = inventoryState(ctx, snap, 'security policies', retry);
+  if (state || !snap) return state;
+  const pol = snap.scope.policies || {};
+  if (pol.status !== 'ok') return ctx.dom.stateCard({ status: pol.status, message: pol.message });
+  if (snap.scope.security_present === false) {
+    return ctx.dom.stateCard({
+      status: 'info',
+      title: 'No security section in the configuration J-Wicket could read',
+      message: 'This scope may have no security configuration, or your Junos login class may hide it.',
+      hint: 'J-Wicket cannot verify the policies or default action for this scope.',
+    });
   }
   return null;
 }
@@ -1093,12 +1115,7 @@ class PoliciesView {
     this.loadingEl.hidden = true;
     this.renderSub();
     this.renderNotices();
-    const st = inventoryState(this.ctx, snap, 'security policies', () => this.load(true));
-    const pol = snap && snap.scope ? snap.scope.policies || {} : null;
-    let state = st;
-    if (!state && pol && pol.status !== 'ok') {
-      state = this.ctx.dom.stateCard({ status: pol.status, message: pol.message, hint: undefined });
-    }
+    const state = policyState(this.ctx, snap, () => this.load(true));
     const usable = !state;
     this.summaryBtn.hidden = !usable;
     this.explainBtn.hidden = !usable;

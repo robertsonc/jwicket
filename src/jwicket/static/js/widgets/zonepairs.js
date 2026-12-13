@@ -1,4 +1,4 @@
-import { SessionSamples, application, pairKey, project, totals, zoneIssue, visual, PulseLane } from '../zonepairs.js';
+import { SessionSamples, application, pairKey, project, totals, laneStatus, zoneIssue, visual, PulseLane } from '../zonepairs.js';
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const display = n => n == null ? '—' : n > 0 && n < .001 ? '<0.001' : number.format(n);
@@ -32,6 +32,7 @@ export class ZonePairs {
 
   reset() {
     this.from = this.to = '';
+    this.origin = this.restore = null;
     this.clearSelection();
     this.stop();
     this.samples.reset();
@@ -124,6 +125,7 @@ export class ZonePairs {
     const select = (side, title) => {
       const s = h('select', { class: 'input', 'aria-label': title, disabled: !zones.length,
         value: this[side], on: { change: e => {
+          this.origin = null;
           this[side] = e.target.value;
           if (zones.length === 2 && this[side] && !(this.from && this.to)) {
             this[side === 'from' ? 'to' : 'from'] = zones.find(z => z !== this[side]);
@@ -141,8 +143,10 @@ export class ZonePairs {
       this.src = this.app = undefined;
     }
     const back = this.button('back', '← Matrix', () => {
-      this.restore = pairKey(this.from, this.to);
-      this.from = this.to = '';
+      this.restore = this.origin?.key ?? pairKey(this.from, this.to);
+      this.from = this.origin?.from ?? '';
+      this.to = this.origin?.to ?? '';
+      this.origin = null;
       this.clearSelection();
     });
     const swap = this.button('swap', '⇄ Swap', () => {
@@ -173,12 +177,15 @@ export class ZonePairs {
     if (this.other) {
       nodes.push(this.button('return', '← Back', () => this.clearSelection()));
       const rows = this.other === 'unknown' ? model.unknown : excluded[this.other];
-      nodes.push(this.list(rows, this.other));
+      nodes.push(this.list(rows, this.other, valid));
     } else if (this.from && this.to) {
       const group = model.groups.get(pairKey(this.from, this.to));
       nodes.push(h('h2', {}, V(this.from), ' → ', V(this.to)));
       if (group) nodes.push(...this.detail(group.rows, sample));
-      else nodes.push(h('p', {}, 'No mapped sessions for this direction.'));
+      else {
+        this.stop();
+        nodes.push(h('p', {}, 'No mapped sessions for this direction.'));
+      }
     } else if (zones.length) {
       const axis = side => zones.filter(z => !this[side] || z === this[side]);
       const cols = axis('to'), rows = axis('from');
@@ -189,6 +196,7 @@ export class ZonePairs {
         const items = group.rows;
         const button = this.button(key, [h('strong', {}, items.length),
           h('span', {}, new Set(items.map(host)).size + ' hosts')], () => {
+          this.origin = { key, from: this.from, to: this.to };
           this.from = a;
           this.to = b;
           this.clearSelection();
@@ -240,25 +248,30 @@ export class ZonePairs {
       return h('div', { class: 'zp-choices' }, h('b', {}, title), chip(undefined, 'All', items.length),
         [...counts.keys()].sort().map(k => chip(k, k ?? fallback, counts.get(k))));
     };
+    const pending = rows.filter(r => sample.pending.has(String(r.id))).length;
     const sums = totals(rows, sample.rates);
     const styles = [visual(sums.in), visual(sums.out)];
     const lines = [sums.in, sums.out].map((m, i) => {
       const count = n => n === rows.length ? '' : ' (' + n + '/' + rows.length + ')';
       return h('div', { class: 'zp-rate' }, h('b', {}, i ? '← Reply' : 'Forward →'),
         h('span', {}, display(m.pps), ' pps', count(m.ppsCount)),
-        h('span', {}, display(m.bps == null ? null : m.bps / 1e6), ' Mbps', count(m.bpsCount)));
+        h('span', {}, display(m.bps == null ? null : m.bps / 1e6), ' Mbps', count(m.bpsCount)),
+        h('span', {}, laneStatus(m, rows.length, pending)));
     });
     const canvas = h('canvas', { 'aria-hidden': 'true' });
     this.draw(canvas, styles);
     return [choices('Hosts', 'src', all, host, 'Unknown host'),
       choices('Applications', 'app', hosts, application, 'Unidentified'),
       h('div', { class: 'zp-traffic' }, lines[0], canvas, lines[1]),
-      h('p', { class: 'zp-note' }, sample.seconds ? 'Sample ≈ ' + display(sample.seconds) + ' s' : 'Awaiting second sample',
+      h('p', { class: 'zp-note' }, pending + ' of ' + rows.length + ' awaiting a second sample',
+        sample.seconds ? ' · Sample ≈ ' + display(sample.seconds) + ' s' : '',
         ' · Width = Mbps · Pulse density = pps (compressed) · Fractions show contributors · — unavailable'),
       this.list(rows)];
   }
 
   draw(canvas, styles) {
+    // With both lanes idle there is no animation loop to clear prior pulses.
+    styles.forEach((s, i) => { if (!s.pulsesPerSecond) this.lanes[i].stop(); });
     const ctx = canvas.getContext('2d');
     let last, colors;
     canvas.height = 64;
@@ -295,7 +308,7 @@ export class ZonePairs {
     this.frame = requestAnimationFrame(paint);
   }
 
-  list(items, kind) {
+  list(items, kind, inventoryOK) {
     const { h, V } = this.view;
     const n = 25;
     this.page = Math.min(this.page, Math.max(0, Math.ceil(items.length / n) - 1));
@@ -311,7 +324,7 @@ export class ZonePairs {
         const a = r.in || {};
         const label = [V(a.src || '—'), ' → ', V(a.dst || '—'), ' · ', V(a.proto || '—'), ' ', V(a.dport ?? ''),
           ' · ', V(application(r) ?? 'Unidentified'), ' · ', V(r.policy || '—'), ' · #', V(r.id ?? '—')];
-        if (kind === 'unknown') label.push(' · ', zoneIssue(r._zones) || 'Inventory unavailable');
+        if (kind === 'unknown') label.push(' · ', inventoryOK ? zoneIssue(r._zones) : 'Policy inventory unavailable');
         if (kind && kind !== 'unknown') return h('div', { class: 'zp-row' }, label);
         const b = h('button', { type: 'button', class: 'zp-row', on: { click: () => this.view.openDetail(r.id) } }, label);
         b.focusKey = 'row' + r.id;

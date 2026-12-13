@@ -999,7 +999,7 @@ export class SessionsView {
         this.list.silentScroll = null;
         return;
       }
-      this.hideHover(false);
+      if (this.hover) this.hideHover(false);
     }, { passive: true });
     this.scroller.addEventListener('keydown', (e) => this.onGridKey(e));
     this.gridHead.addEventListener('click', (e) => this.onHeadClick(e));
@@ -1129,6 +1129,7 @@ export class SessionsView {
     if (key !== this.colKey || modeChanged) {
       this.colKey = key;
       this.cols = cols;
+      this.rowTemplate = this.emptyRow();
       const tpl = cols.map((c) => (c.fr ? `minmax(${widthOf(c)}px, ${c.fr}fr)` : `${widthOf(c)}px`)).join(' ');
       const min = cols.reduce((n, c) => n + widthOf(c), 0);
       this.grid.style.setProperty('--sx-cols', tpl);
@@ -2857,21 +2858,24 @@ export class SessionsView {
     if (cur) cur.tabIndex = 0;
   }
 
-  createRow(i) {
+  // The column layout is stable across scroll frames. Build its empty, accessible grid
+  // structure only when it changes. Never clone a live session, its focus or its values.
+  emptyRow() {
     const node = this.h('div', { class: 'sx-row', role: 'row' });
-    node._sigs = [];
-    node._cells = [];
     if (this.mobile) {
-      const cell = this.h('div', { class: 'sx-c sx-mcell', role: 'gridcell', 'aria-colindex': '1' });
-      node.append(cell);
-      node._cells.push(cell);
+      node.append(this.h('div', { class: 'sx-c sx-mcell', role: 'gridcell', 'aria-colindex': '1' }));
     } else {
       this.cols.forEach((c, ci) => {
-        const cell = this.h('div', { class: ['sx-c', `c-${c.id}`, c.num && 'num-col'], role: 'gridcell', 'aria-colindex': String(ci + 1) });
-        node.append(cell);
-        node._cells.push(cell);
+        node.append(this.h('div', { class: ['sx-c', `c-${c.id}`, c.num && 'num-col'], role: 'gridcell', 'aria-colindex': String(ci + 1) }));
       });
     }
+    return node;
+  }
+
+  createRow(i) {
+    const node = this.rowTemplate.cloneNode(true);
+    node._sigs = [];
+    node._cells = Array.from(node.children);
     this.patchRow(node, i, true);
     return node;
   }
@@ -2903,7 +2907,7 @@ export class SessionsView {
       if (node._sigs[0] !== sig) {
         node._sigs[0] = sig;
         const cell = node._cells[0];
-        const fk = focusKeyIn(cell);
+        const fk = created ? null : focusKeyIn(cell);
         cell.replaceChildren(...this.mobileCell(r));
         if (fk) refocus(cell, fk);
       }
@@ -2915,9 +2919,10 @@ export class SessionsView {
       if (node._sigs[ci] === sig) continue;
       node._sigs[ci] = sig;
       const cell = node._cells[ci];
-      const fk = focusKeyIn(cell);
+      const fk = created ? null : focusKeyIn(cell);
       const content = this.cellContent(c, r);
-      if (content) cell.replaceChildren(content);
+      if (created && content) cell.append(content);
+      else if (content) cell.replaceChildren(content);
       else cell.replaceChildren();
       if (fk) refocus(cell, fk);
     }

@@ -87,7 +87,7 @@ function item(fields) {
 
 const yesNo = (b) => (b ? ['yes', 'true'] : ['no', 'false']);
 // No group, nothing inherited, active: provenance says "direct", which a compact card leaves out.
-const isDirect = (o) => !o.group && !(o.inherited || []).length && !o.inactive;
+const isDirect = (o) => !o.group && !(o.groups || []).length && !(o.inherited || []).length && !o.inactive;
 const MD_MQ = '(min-width: 1280px)'; // Zones: list and detail side by side
 
 /** Every comment of an object: the one before it and those inside it (annotate). */
@@ -1404,8 +1404,7 @@ class ObjectsView {
                     'li',
                     { class: f.inactive ? 'is-off' : null },
                     this.token('iface', f.name, ['iface', f.inactive && 'is-struck'], f.inactive ? 'Deactivated: this interface is not bound to the zone (not in effect; inferred)' : null),
-                    f.inactive ? h('span', { class: 'pv-tag amber', title: 'Deactivated: this interface is not bound to the zone (not in effect; inferred)' }, 'deactivated') : null,
-                    f.group ? h('span', { class: 'pv-badge b-group' }, 'group ', this.v(f.group)) : null,
+                    provBadges(h, f, { direct: false }),
                     f.inactive ? null : this.ifaceOwn(f),
                   ),
                 ),
@@ -2057,7 +2056,7 @@ class ObjectsView {
           ),
           h('td', null, f.inactive ? h('span', { class: 'faint' }, '—') : this.ifaceHitCell(f, 'services')),
           h('td', null, f.inactive ? h('span', { class: 'faint' }, '—') : this.ifaceHitCell(f, 'protocols')),
-          h('td', null, f.group ? h('span', { class: 'pv-badge b-group' }, 'group ', this.v(f.group)) : hitProv(f)),
+          h('td', null, isDirect(f) ? hitProv(f) : h('div', { class: 'pv-badges' }, provBadges(h, f))),
         ),
       ),
     ];

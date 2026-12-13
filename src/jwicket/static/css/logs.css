@@ -156,6 +156,11 @@
   unicode-bidi: isolate;
 }
 
+.lg-iv > button[disabled] {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
 .lg-iv > button {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

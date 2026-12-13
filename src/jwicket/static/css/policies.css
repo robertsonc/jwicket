@@ -607,7 +607,7 @@
   border-radius: 50%;
   background: var(--gold-soft);
   border: 1px solid var(--gold-line);
-  color: var(--gold);
+  color: color-mix(in srgb, var(--gold) 70%, var(--text));
   font: 700 10.5px/1 var(--font-mono);
 }
 
@@ -933,7 +933,7 @@
 }
 
 .pv-mx-cell.off {
-  opacity: .62;
+  border-style: dashed;
 }
 
 .pv-mx-cell[aria-pressed="true"] {
@@ -1301,6 +1301,23 @@ button.pv-sec-then:hover {
   background: var(--hover);
 }
 
+/* The selection tint and action backgrounds reduce text contrast when stacked.
+   Keep the palette and strengthen the foreground instead of dimming whole rows. */
+.pv-row:hover,
+.pv-row[aria-selected="true"] {
+  --faint: var(--muted);
+}
+
+.pv-row .pill.permit,
+.pv-detail .pill.permit {
+  color: color-mix(in srgb, var(--permit) 70%, var(--text));
+}
+
+.pv-row .pill.deny,
+.pv-detail .pill.deny {
+  color: color-mix(in srgb, var(--deny) 70%, var(--text));
+}
+
 .pv-row[aria-selected="true"] {
   background: var(--gold-soft);
 }
@@ -1316,7 +1333,7 @@ button.pv-sec-then:hover {
 .pv-row.is-inactive .pv-name,
 .pv-row.is-inactive .pv-names,
 .pv-row.is-inactive .c-seq {
-  opacity: .55;
+  color: var(--muted);
 }
 
 .pv-row.is-inactive .pv-name {
@@ -1699,7 +1716,7 @@ button.pv-zone-link:hover {
 .pv-rule.is-permit { --tone: var(--permit); --tone-line: var(--permit-line); }
 .pv-rule.is-deny { --tone: var(--deny); --tone-line: var(--deny-line); }
 .pv-rule.is-reject { --tone: var(--reject); --tone-line: var(--reject-line); }
-.pv-rule.is-inactive { opacity: .7; }
+.pv-rule.is-inactive { border-style: dashed; }
 
 .pv-rule-end {
   display: flex;
@@ -3244,7 +3261,6 @@ button.pv-ord-name:hover {
 .ob-hit tr.is-off td,
 .pv-mini tr.is-off td {
   color: var(--muted);
-  opacity: .72;
 }
 
 /* host-inbound: "except" and the excluded entries; deactivated entries dashed and struck */
