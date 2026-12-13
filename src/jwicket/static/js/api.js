@@ -338,25 +338,6 @@ function finish(res, waited) {
 async function sendOnce(method, path, url, keys, body, opts, background, gen) {
   const signal = opts.signal || null;
   const gone = () => (signal && signal.aborted) || gen !== generation;
-  if (method === 'GET' && !opts.evenIfHidden) {
-    // Hidden and idle can alternate (a tab hidden, shown, then left alone): wait until neither holds.
-    while ((hidden() || idleNow) && !gone()) {
-      await whenVisible(signal);
-      await whenActive(signal);
-    }
-  }
-  // Wait out a Retry-After, then the endpoint's minimum gap. Concurrent callers queue behind each other.
-  for (;;) {
-    const gap = MIN_GAP_MS[path] || 0;
-    const due = Math.max(notBefore.get(keys.hold) || 0, gap ? (lastSent.get(keys.pace) || 0) + gap : 0);
-    const wait = due - Date.now();
-    if (wait <= 0) break;
-    await sleep(wait, signal);
-    if (gone()) break;
-  }
-  if (gone()) return ABORTED();
-  if (MIN_GAP_MS[path]) lastSent.set(keys.pace, Date.now());
-
   const headers = { Accept: 'application/json' };
   if (background) headers['X-JWicket-Background'] = '1';
   if (csrf) headers['X-CSRF-Token'] = csrf;
@@ -374,6 +355,22 @@ async function sendOnce(method, path, url, keys, body, opts, background, gen) {
     if (signal && onAbort) signal.removeEventListener('abort', onAbort);
   };
   for (let attempt = 1; ; attempt += 1) {
+    // A tab can become hidden or idle during pacing, Retry-After or a network
+    // retry. Check again after each wait, before reserving a send time.
+    while (!gone()) {
+      if (method === 'GET' && !opts.evenIfHidden && (hidden() || idleNow)) {
+        if (hidden()) await whenVisible(signal);
+        else await whenActive(signal);
+        continue;
+      }
+      const gap = MIN_GAP_MS[path] || 0;
+      const due = Math.max(notBefore.get(keys.hold) || 0, gap ? (lastSent.get(keys.pace) || 0) + gap : 0);
+      const wait = due - Date.now();
+      if (wait <= 0) break;
+      await sleep(wait, signal);
+    }
+    if (gone()) return ABORTED();
+    if (MIN_GAP_MS[path]) lastSent.set(keys.pace, Date.now());
     const ctl = new AbortController();
     let timedOut = false;
     onAbort = () => ctl.abort();

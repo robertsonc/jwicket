@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as pol from '../../src/jwicket/static/js/views/policies.js';
+import * as query from '../../src/jwicket/static/js/query.js';
 
 const ch = (cp) => String.fromCodePoint(cp);
 const UNSAFE = [
@@ -68,5 +69,57 @@ test('a command is offered only when the scope and every name are safe', () => {
   for (const [label, c] of UNSAFE) {
     assert.equal(showGlobal(`lsys:LS${c}A`, 'allow-web'), null, `scope, ${label}`);
     assert.equal(showGlobal('root', `allow${c}web`), null, `policy name, ${label}`);
+  }
+});
+
+// UI-001-07: examples must be derived from the rule, including when several
+// applications appear as a single destination-port/protocol pair in the UI.
+const address = (value) => ({ kind: 'address', leaves: [{ kind: 'prefix', value }] });
+const app = { name: 'web', protocol: 'tcp', destination_port: '8443', source_port: '45001' };
+const example = (leaves) => pol.flowExample({ resolved: { application: [{ kind: 'set', leaves }] } }, query);
+
+test('a fully specified rule fills the scoped match-policies command', () => {
+  const ex = pol.flowExample({ resolved: {
+    source: [address('2001:db8::1/128')],
+    destination: [address('2001:db8::2/128')],
+    application: [{ kind: 'application', leaves: [app] }],
+  } }, query);
+  const flow = 'from-zone trust to-zone dmz source-ip 2001:db8::1 destination-ip 2001:db8::2 source-port 45001 destination-port 8443 protocol tcp';
+  assert.equal(pol.matchPoliciesCli('lsys:LS A', 'trust', 'dmz', ex), 'show security match-policies logical-system "LS A" ' + flow);
+  assert.equal(pol.matchPoliciesCli('tenant:T1', 'trust', 'dmz', ex), 'show security match-policies tenant T1 ' + flow);
+  assert.equal(pol.matchPoliciesCli('root', 'trust\n', 'dmz', ex), null);
+});
+
+test('absent or conflicting source ports stay placeholders even when destination ports agree', () => {
+  assert.match(pol.matchPoliciesCli('root'), /source-port <source-port>/);
+  for (const source_port of [null, '0', '65536', '5000-5001', '45002']) {
+    const ex = example([app, { ...app, name: 'other', source_port }]);
+    assert.equal(ex.sport, null);
+    assert.match(pol.matchPoliciesCli('root', 'trust', 'dmz', ex), /source-port <source-port> destination-port 8443 protocol tcp$/);
+  }
+  assert.equal(example([app, { ...app, name: 'other' }]).sport, '45001');
+});
+
+test('catalog values, other protocols, terms and port ranges do not fill the command', () => {
+  const predefined = pol.flowExample({ resolved: { application: [{ kind: 'predefined', name: 'junos-https' }] } }, query);
+  assert.equal(predefined.candidates.ports[0].port, '443');
+  assert.equal(predefined.port, null);
+  for (const other of [{ protocol: 'icmp', destination_port: null }, { destination_port: '80-81' },
+    { destination_port: '65536' }, { protocol: 'udp' }, { terms: 1 }]) {
+    const ex = example([app, { ...app, name: 'other', ...other }]);
+    assert.deepEqual([ex.port, ex.proto, ex.sport], [null, null, null]);
+  }
+});
+
+test('only a resolved, included single host fills an IP placeholder', () => {
+  const host = address('192.0.2.10/32');
+  const check = (source, match = {}) => pol.flowExample({ resolved: { source, destination: [host] }, match }, query);
+  assert.equal(check([host]).src, '192.0.2.10');
+  assert.equal(check([host], { source_excluded: true }).src, null);
+  assert.equal(check([host], { destination_excluded: true }).dst, null);
+  for (const source of [[address('192.0.2.0/24')], [address('2001:db8::/64')], [address('192.0.2.999/32')],
+    [host, address('192.0.2.12/32')], [{ ...host, kind: 'set', truncated: true }],
+    [{ ...host, kind: 'set', unresolved: ['missing'] }]]) {
+    assert.equal(check(source).src, null);
   }
 });

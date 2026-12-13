@@ -33,13 +33,13 @@
   cursor: not-allowed;
 }
 
-/* ---- the strip: gauge, trend, counters, read time --------------------------------------------- */
+/* ---- the strip: gauge, trend, counters --------------------------------------------- */
 
 .sx-strip {
   position: relative;
   flex: none;
   display: grid;
-  grid-template-columns: auto minmax(160px, 1.2fr) auto auto;
+  grid-template-columns: auto minmax(160px, 1fr) auto;
   align-items: center;
   gap: var(--s3) var(--s5);
   padding: 8px var(--s4) 10px 10px;
@@ -175,13 +175,16 @@
   border-color: var(--sky-line);
 }
 
+.sx-heading,
 .sx-read {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-  min-width: 0;
-  text-align: right;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px var(--s3);
+}
+
+.sx-read {
+  column-gap: var(--s2);
 }
 
 .sx-read-t {
@@ -1540,6 +1543,7 @@
 /* Nothing on this view can be read (denied, unsupported, outside the root system): only the
  * explanation and its way out remain. Outside the root system no read runs, so no line is kept for
  * its progress. */
+.sx-offscope .sx-read,
 .sx-offscope .sx-read-progress,
 .sx-solo-hard .sx-strip,
 .sx-solo-hard .sx-qb,
@@ -1875,9 +1879,6 @@ text.fd-hit:hover {
 @media (max-width: 1280px) {
   .sx-strip {
     grid-template-columns: auto minmax(140px, 1fr) auto;
-  }
-  .sx-read {
-    display: none;
   }
 }
 

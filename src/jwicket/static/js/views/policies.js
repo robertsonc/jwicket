@@ -491,9 +491,7 @@ function policyFields(query, allZones) {
   return f;
 }
 
-export const EXAMPLE_SOURCE_PORT = '40000'; // an ordinary client (ephemeral) port; match-policies needs one
-
-const HOST_V4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const isPort = (s) => /^\d{1,5}$/.test(s) && Number(s) >= 1 && Number(s) <= 65535;
 
 /**
  * What the match-policies example can take from this policy, without guessing (BRIEF rule 8): a host
@@ -503,7 +501,7 @@ const HOST_V4 = /^\d{1,3}(\.\d{1,3}){3}$/;
  */
 export function flowExample(row, Q) {
   const res = row.resolved || {};
-  const side = (list) => {
+  const side = (list, excluded) => {
     const leaves = [];
     let any = false;
     let partial = false;
@@ -511,58 +509,52 @@ export function flowExample(row, Q) {
       if (item.kind === 'any') any = true;
       else if (item.kind === 'address' || item.kind === 'set') {
         leaves.push(...(item.leaves || []).map((l) => ({ ...l, via: item.name })));
-        if (item.truncated) partial = true;
+        if (item.truncated || item.unresolved?.length || !item.leaves?.length) partial = true;
       } else partial = true;
     }
     let host = null;
-    if (!any && !partial && leaves.length === 1 && leaves[0].kind === 'prefix') {
+    if (!excluded && !any && !partial && leaves.length === 1 && leaves[0].kind === 'prefix') {
       const v = String(leaves[0].value || '');
-      if (/^\d{1,3}(\.\d{1,3}){3}\/32$/.test(v)) host = v.slice(0, -3);
-      else if (/^[0-9a-f:]+\/128$/i.test(v)) host = v.slice(0, -4);
-      else if (HOST_V4.test(v)) host = v;
+      const net = /^[0-9a-f:.]+(?:\/\d+)?$/i.test(v) && Q?.parseNet?.(v);
+      if (net && net.lo === net.hi) host = v.split('/')[0];
     }
-    return { host, any, leaves, partial };
+    return { host, any, leaves, partial, excluded };
   };
-  const src = side(res.source);
-  const dst = side(res.destination);
+  const src = side(res.source, row.match?.source_excluded);
+  const dst = side(res.destination, row.match?.destination_excluded);
   const ports = Q && Q.policyPorts ? Q.policyPorts(row) : { any: false, pairs: [], unknown: [] };
   const uniq = new Map();
   for (const p of ports.pairs) uniq.set(`${p.protocol || '?'}/${p.port}`, p);
   const pairs = [...uniq.values()];
-  const single = !ports.any && !ports.unknown.length && pairs.length === 1 && /^\d+$/.test(pairs[0].port) && pairs[0].protocol ? pairs[0] : null;
-  // a source port the single application itself names, else an example client port
-  let sport = EXAMPLE_SOURCE_PORT;
-  let sportNamed = false;
-  if (single) {
-    for (const ref of res.application || []) {
-      for (const l of ref.leaves || []) {
-        if (l.name === single.name && /^\d+$/.test(String(l.source_port || ''))) {
-          sport = String(l.source_port);
-          sportNamed = true;
-        }
-      }
-    }
-  }
+  // policyPorts also lists catalog guesses and skips portless applications. A copied
+  // command needs explicit values across every leaf, including duplicate port pairs.
+  const refs = res.application || [];
+  const apps = refs.flatMap((ref) => ref.leaves || []);
+  const complete = refs.every((ref) => ref.leaves?.length && !ref.truncated && !ref.unresolved?.length)
+    && apps.every((app) => !app.terms && isPort(app.destination_port));
+  const single = complete && apps.length === ports.pairs.length && !ports.any && !ports.unknown.length
+    && pairs.length === 1 && pairs[0].protocol ? pairs[0] : null;
+  const source = apps[0]?.source_port;
+  const sport = single && isPort(source) && apps.every((app) => app.source_port === source) ? String(source) : null;
   return {
     src: src.host,
     dst: dst.host,
     proto: single ? single.protocol : null,
     port: single ? single.port : null,
     sport,
-    sportNamed,
     candidates: { src, dst, ports: pairs, anyPort: ports.any, unknownPorts: ports.unknown },
   };
 }
 
 /** The match-policies command for a zone pair, or null when a scope or zone name is unsafe (CRT-14). */
-function matchPoliciesCli(scopeId, from, to, ex = {}) {
+export function matchPoliciesCli(scopeId, from, to, ex = {}) {
   const sp = scopeParts(scopeId);
   const words = ['show security match-policies'];
   if (sp.kind === 'lsys') words.push('logical-system', cliWord(sp.name));
   if (sp.kind === 'tenant') words.push('tenant', cliWord(sp.name));
   words.push('from-zone', from ? cliWord(from) : '<from-zone>', 'to-zone', to ? cliWord(to) : '<to-zone>');
   words.push('source-ip', ex.src || '<source-ip>', 'destination-ip', ex.dst || '<destination-ip>');
-  words.push('source-port', ex.sport || EXAMPLE_SOURCE_PORT, 'destination-port', ex.port || '<destination-port>');
+  words.push('source-port', ex.sport || '<source-port>', 'destination-port', ex.port || '<destination-port>');
   words.push('protocol', ex.proto ? cliWord(ex.proto) : '<protocol>');
   return cliJoin(words);
 }
@@ -3083,11 +3075,17 @@ class PoliciesView {
       const shown = sd.leaves.slice(0, 4).map((l, i) => [i ? ', ' : null, h('span', { class: 'mono' }, this.v(l.value || l.name)), l.via && l.via !== l.value ? h('span', { class: 'faint' }, ' (', this.v(l.via), ')') : null]);
       return [shown, sd.leaves.length > 4 ? h('span', { class: 'faint' }, `, +${sd.leaves.length - 4} more`) : null, sd.partial ? h('span', { class: 'faint' }, ' (list incomplete)') : null];
     };
-    const within = (sd) => (sd.any ? hostList(sd) : [h('span', { class: 'muted' }, sd.leaves.length === 1 ? 'an address in ' : 'an address in one of '), hostList(sd)]);
+    const within = (sd) => {
+      if (sd.excluded) return [h('span', { class: 'muted' }, 'This policy excludes '), hostList(sd)];
+      if (sd.any) return hostList(sd);
+      if (!sd.leaves.length) return 'No address resolved.';
+      return [h('span', { class: 'muted' }, sd.leaves.length === 1 ? 'an address in ' : 'an address in one of '), hostList(sd)];
+    };
     if (!ex.src) rows.push(['source-ip', within(c.src)]);
     if (!ex.dst) rows.push(['destination-ip', within(c.dst)]);
+    if (!ex.sport) rows.push(['source-port', 'Enter the source port of the flow you want to test.']);
     if (!ex.port) {
-      const list = c.ports.slice(0, 6).map((p, i) => [i ? ', ' : null, h('span', { class: 'mono' }, this.v(`${p.port}${p.protocol ? `/${p.protocol}` : ''}`)), h('span', { class: 'faint' }, ' (', this.v(p.name), ')')]);
+      const list = c.ports.slice(0, 6).map((p, i) => [i ? ', ' : null, h('span', { class: 'mono' }, this.v(`${p.port}${p.protocol ? `/${p.protocol}` : ''}`)), h('span', { class: 'faint' }, ' (', this.v(p.name), p.predefined ? ', catalog)' : ')')]);
       const extra = [];
       if (c.ports.length > 6) extra.push(h('span', { class: 'faint' }, `, +${c.ports.length - 6} more`));
       if (c.anyPort) extra.push(h('span', { class: 'muted' }, `${c.ports.length ? '; ' : ''}any port (application any)`));
@@ -3169,7 +3167,6 @@ class PoliciesView {
         'p',
         { class: 'pv-small muted' },
         'Values are filled in only where this policy names exactly one host, or exactly one port and protocol. ',
-        ex.sportNamed ? `Source port ${ex.sport} is the one its application names. ` : `Source port ${ex.sport} is an example client port (Junos needs one). `,
         'Replace each <placeholder> with the flow you want to test.',
       ),
     );
@@ -3229,7 +3226,6 @@ class PoliciesView {
       });
       return h('div', { class: ['field', 'pv-ex-field', `pv-ex-f-${key}`] }, h('label', { for: `pv-ex-${key}` }, label), input, err);
     };
-    const isPort = (s) => /^\d{1,5}$/.test(s) && Number(s) >= 1 && Number(s) <= 65535;
     const protoSel = h(
       'select',
       { class: 'input pv-ex-select', id: 'pv-ex-proto', on: { change: () => { st.proto = protoSel.value; draw(); } } },
@@ -3242,7 +3238,7 @@ class PoliciesView {
       { class: 'pv-ex-form' },
       zoneSelect('from', 'From zone'),
       textField('src', 'Source IP', 'e.g. 10.10.3.4', (s) => isIp(this.Q, s)),
-      textField('sport', 'Source port', `e.g. ${EXAMPLE_SOURCE_PORT}`, isPort),
+      textField('sport', 'Source port', 'e.g. 40000', isPort),
       h('div', { class: 'field pv-ex-field pv-ex-f-proto' }, h('label', { for: 'pv-ex-proto' }, 'Protocol'), selectWrap(protoSel)),
       zoneSelect('to', 'To zone'),
       textField('dst', 'Destination IP', 'e.g. 198.51.100.20', (s) => isIp(this.Q, s)),
@@ -3267,7 +3263,7 @@ class PoliciesView {
       kids.push(
         h('h4', { class: 'pv-ex-h' }, 'Test the flow on the device'),
         cliBlock(this.ctx, matchPoliciesCli(scopeId, st.from, st.to, ex), 'Copy command', cliNames(scopeId, st.from, st.to)),
-        h('p', { class: 'pv-small muted' }, `Junos answers with the policy that matches. Fill in the fields above, or replace each <placeholder> in the command. ${ex.sport ? '' : `An empty source port uses ${EXAMPLE_SOURCE_PORT}, an example client port.`}`),
+        h('p', { class: 'pv-small muted' }, 'Junos answers with the policy that matches. Fill in the fields above, or replace each <placeholder> in the command.'),
       );
       const terms = [];
       if (st.from) terms.push(`from:${qvDevice(st.from)}`);

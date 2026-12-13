@@ -852,14 +852,23 @@ export class SessionsView {
     this.livePill = h('button', { class: 'live-pill', type: 'button', on: { click: () => this.togglePause() } });
     this.intervalSeg = h('div', { class: 'seg sx-every', role: 'group', 'aria-label': 'Poll interval' });
     this.refreshBtn = h('button', { class: 'btn', type: 'button', title: 'Read the session table now (r)', on: { click: () => this.poll(true) } }, icon('refresh'), h('span', { class: 'sx-hide-sm' }, 'Refresh'));
+    // Keep the read stamp with the title, even when the summary or the read-as line is hidden.
+    this.readTime = h('span', { class: 'sx-read-t num' }, DASH);
+    this.readAgo = h('span', { class: 'sx-read-ago' }, '');
+    const title = h(
+      'div',
+      { class: 'sx-heading' },
+      h('h1', { class: 'view-title' }, 'Sessions'),
+      h('div', { class: 'sx-read' }, h('span', { class: 'sx-cap' }, 'Last read'), this.readTime, this.readAgo),
+    );
     const head = h(
       'div',
       { class: 'view-head sx-head' },
-      h('div', { class: 'sx-titles' }, h('h1', { class: 'view-title' }, 'Sessions'), this.sub),
+      h('div', { class: 'sx-titles' }, title, this.sub),
       h('div', { class: 'view-actions sx-live' }, this.livePill, this.intervalSeg, this.refreshBtn),
     );
 
-    // strip: gauge, sessions per poll, new / ended / listed / shown, last read
+    // strip: gauge, sessions per poll, new / ended / listed / shown
     this.gauge = new Gauge({ size: 76, stroke: 7, label: 'Active sessions of the device maximum' });
     this.spark = new Sparkline({ height: 34, label: 'Matching sessions per poll' });
     this.activeNum = h('span', { class: 'sx-big num' }, DASH);
@@ -875,8 +884,6 @@ export class SessionsView {
     this.statListed = h('b', { class: 'num' }, DASH);
     // "137 listed", plus "· 60 shown" only when the browser-side filter keeps fewer rows.
     this.statShown = h('em', { class: 'sx-shown num', hidden: true }, '');
-    this.readTime = h('span', { class: 'sx-read-t num' }, DASH);
-    this.readAgo = h('span', { class: 'sx-read-ago' }, '');
     this.nextBar = h('i', { class: 'sx-next-i' });
     const stat = (cls, el, label, title, extra = null) => h('div', { class: ['sx-stat', cls], title }, h('span', { class: 'sx-stat-v' }, el, extra), h('span', { class: 'sx-stat-l' }, label));
     this.strip = h(
@@ -901,7 +908,6 @@ export class SessionsView {
         stat('down', this.statEnded, 'ended', 'Sessions in the previous poll that are gone now'),
         stat('listed', this.statListed, 'listed', LISTED_TITLE, this.statShown),
       ),
-      h('div', { class: 'sx-read' }, h('span', { class: 'sx-cap' }, 'Last read'), this.readTime, this.readAgo),
       h('div', { class: 'sx-next', 'aria-hidden': 'true' }, this.nextBar),
     );
 
@@ -1455,7 +1461,11 @@ export class SessionsView {
       } else {
         const recovered = Boolean(this.failure);
         this.failure = null;
-        if (key === this.deviceKey) this.apply(data, { recovered });
+        if (key === this.deviceKey) {
+          this.apply(data, { recovered });
+          // Use this reply's minimum and suggested interval for the very next poll.
+          wait = this.intervalS() * 1000;
+        }
         // A login class that may not list sessions, or a device that cannot, will not change by
         // asking again every few seconds (and each ask is a logged RPC): stop until the operator
         // refreshes. With device filters on, that answer may be about the filter: keep reading.
@@ -1913,12 +1923,10 @@ export class SessionsView {
     const meta = this.payload && this.payload.meta;
     const ra = (meta && meta.read_as) || {};
     const session = this.ctx.store.session || {};
-    const root = this.ctx.store.scope === 'root';
     // The session table is the root system's whatever scope the shell is on (Spec 004).
     this.ctx.dom.viewSub(this.sub, {
       host: dev ? dev.hostname : null,
       scope: this.ctx.ui.scopeLabel('root'),
-      readAt: root && meta ? meta.read_at : null,
       user: ra.user || session.user || '',
       backend: ra.backend || session.backend || null,
     });
@@ -2167,7 +2175,9 @@ export class SessionsView {
     this.renderReadProgress();
     this.renderActiveOf();
     if (!this.payload) return;
-    this.readTime.textContent = `${this.fmt.time(this.payload.meta && this.payload.meta.read_at)} UTC`;
+    const at = this.payload.meta && this.payload.meta.read_at;
+    this.readTime.textContent = at ? `${this.fmt.time(at)} UTC` : DASH;
+    this.readTime.title = at ? this.fmt.stamp(at) : '';
     let suffix = '';
     if (this.failure) {
       suffix = ` · ${this.failure.status === 'offline' ? 'no answer' : this.failure.status === 'count-unknown' ? 'count not read' : 'read failed'}`;
@@ -2695,8 +2705,15 @@ export class SessionsView {
    * (state, from session-state) never colours it; it is named in the label when the row has one.
    */
   statusOf(r) {
-    const cls = r._ended ? 'ended' : r._backup ? 'backup' : r._newAt && Date.now() - r._newAt < FLASH_MS * 2 ? 'new' : validOrUnknown(r.validity) ? 'ok' : 'warn';
-    const label = r._ended ? 'ended since the last poll' : r._backup ? `backup copy (${r._backupWhy})` : [r.validity || 'validity unknown', r.state && `HA state ${r.state}`, r.status].filter(Boolean).join(', ');
+    if (r._ended) return { cls: 'ended', label: 'ended since the last poll' };
+    const fresh = r._newAt && Date.now() - r._newAt < FLASH_MS * 2;
+    const cls = !validOrUnknown(r.validity) ? 'warn' : r._backup ? 'backup' : fresh ? 'new' : 'ok';
+    const label = [
+      r._backup && `backup copy (${r._backupWhy})`,
+      r.validity || 'validity unknown',
+      r.state && `HA state ${r.state}`,
+      r.status,
+    ].filter(Boolean).join(', ');
     return { cls, label };
   }
 

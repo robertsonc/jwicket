@@ -87,6 +87,37 @@ const AGES = [['15m', '15 min'], ['1h', '1 h'], ['24h', '24 h']];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+// UI-004-04: label the completion time of the last attempt, never the timestamp of a log line.
+export function readStamp(read) {
+  if (!read) return 'Last read \u2014';
+  return `${read.ok ? 'Last read' : 'Read failed'} ${clock(read.at)} UTC`;
+}
+
+/** UI-004-41: configuration caveats can coexist with readable history or an independent read error. */
+export function sourceCards(src, traffic, bufferDisabled = false) {
+  const cards = [];
+  if (src && src.kind === 'file') {
+    if (src.file.inactive) {
+      cards.push({ title: `${src.name} is deactivated`, message: 'Junos no longer writes to this file. Earlier lines may still be readable.' });
+    } else if (src.file.assumed) {
+      cards.push({ title: `${src.name} is an assumed default`, message: 'This file is absent from the syslog configuration. It may not exist on the device.' });
+    }
+  }
+  if (src && src.disabled) {
+    cards.push({ title: 'Security logging is disabled', message: 'The security log disable setting stops new security logs. Earlier records may still be readable.' });
+  } else if (src && src.kind === 'buffer' && bufferDisabled) {
+    cards.push({ title: 'Buffer logging is disabled', message: 'The device reports that it is no longer writing to this buffer. Earlier lines may still be readable.' });
+  }
+  // The unsupported card already gives the release-specific note.
+  if (src && src.kind === 'report' && src.supported !== false && src.note) {
+    cards.push({ title: 'On-box reporting', message: src.note });
+  }
+  if (traffic && traffic.effective_mode === null) {
+    cards.push({ title: 'Security log mode unknown', message: traffic.where || 'Check the effective mode with show security log on the device.' });
+  }
+  return cards;
+}
+
 /**
  * The Policies row id ("sel") for a policy named on a log line. A name used in several zone pairs
  * is resolved with the line's own zones (a global policy with no zones applies to any); null when
@@ -782,10 +813,14 @@ class LogsView {
       { class: 'btn icon', type: 'button', title: 'Read the source again from the start (r)', 'aria-label': 'Read again', on: { click: () => this.refresh(true) } },
       icon('refresh'),
     );
+    this.readEl = h('span', { class: 'lg-read num' }, readStamp(null));
     this.head = h(
       'header',
       { class: 'view-head lg-head' },
-      h('div', { class: 'lg-titles' }, h('h1', { class: 'view-title' }, 'Logs'), this.subEl),
+      h('div', { class: 'lg-titles' },
+        h('div', { class: 'lg-heading' }, h('h1', { class: 'view-title' }, 'Logs'), this.readEl),
+        this.subEl,
+      ),
       h('div', { class: 'view-actions lg-actions' }, this.livePill, this.ivSeg, this.exportWrap, refresh),
     );
     this.srcRow = h('div', { class: 'lg-srcrow' }, this.srcGroup, this.typeSel, this.whereBtn);
@@ -929,7 +964,8 @@ class LogsView {
     // Nothing could be read: the explanation sits under the header instead of inside an empty frame.
     this.blockEl = h('section', { class: 'lg-block', 'aria-label': 'Why there are no lines', hidden: true });
 
-    this.el.append(this.head, this.srcRow, this.blockEl, this.whereEl, this.queryEl, this.timeline, this.mainEl);
+    this.sourceInfo = h('div', { class: 'lg-source-info', role: 'status', hidden: true });
+    this.el.append(this.head, this.srcRow, this.sourceInfo, this.blockEl, this.whereEl, this.queryEl, this.timeline, this.mainEl);
 
     this.list = new LineList(this.scroller, { h, render: (row) => this.renderRow(row), onScroll: (programmatic) => this.onScroll(programmatic) });
     this.updatePaintKey();
@@ -1155,7 +1191,7 @@ class LogsView {
     }
     for (const d of src.databases || []) {
       if (d.id === 'report') {
-        const entry = { id: 'report', kind: 'report', name: d.name || 'On-box reporting', label: 'on-box report', meta: 'reporting database', types: (d.types || []).slice(), traffic: 'yes', badges: [], note: d.note || null, supported: d.supported !== false };
+        const entry = { id: 'report', kind: 'report', name: d.name || 'On-box reporting', label: 'on-box report', meta: 'reporting database', types: (d.types || []).slice(), traffic: 'yes', badges: [], note: d.note || null, supported: d.supported !== false, disabled: Boolean(d.disabled) };
         // The in-detail report queries came with Junos OS 23.1R1 (the server's note says which release runs).
         if (d.supported === false) {
           entry.btnLabel = 'on-box report \u00b7 needs Junos 23.1R1';
@@ -1322,9 +1358,16 @@ class LogsView {
     );
   }
 
+  renderSourceInfo(bufferDisabled = false) {
+    const cards = sourceCards(this.src, this.sources && this.sources.traffic, bufferDisabled);
+    this.sourceInfo.replaceChildren(...cards.map((card) => this.dom.stateCard({ ...card, status: 'info', compact: true })));
+    this.sourceInfo.hidden = !cards.length;
+  }
+
   switchSource(s, { keepRoute = false } = {}) {
     if (!s) {
       this.src = null;
+      this.renderSourceInfo();
       this.showState({ status: 'empty', title: 'No log source', message: 'The device reported no syslog file or log database.' });
       return;
     }
@@ -1395,7 +1438,10 @@ class LogsView {
     this.clockChecked = false;
     this.firstDone = false;
     this.limited = null;
-    this.disabledNoted = false;
+    // A new source or query must not inherit another read's time or stopped state.
+    this.lastRead = null;
+    this.bufferDisabled = false;
+    this.renderSourceInfo();
     this.resetRows();
     this.renderFollow();
     this.renderNotice();
@@ -1403,6 +1449,7 @@ class LogsView {
     this.showState({ status: 'loading', title: `Reading ${this.src.label}`, message: 'The first read returns the newest lines; then J-Wicket asks only for what is new.', skeleton: true });
     this.refilter();
     this.renderSub();
+    this.renderLive();
     this.poll(true);
   }
 
@@ -1701,13 +1748,10 @@ class LogsView {
         this.renderLive();
         return;
       }
-      // The reply's own flag, or `security log disable` in the configuration (the source's flag).
-      if ((log.disabled || src.disabled) && lines.length && !this.disabledNoted) {
-        this.disabledNoted = true;
-        // JUNOS-08: the documentation says only that the statement disables security logging; that the
-        // lines shown were written before it is J-Wicket's reading.
-        this.notice = { kind: 'info', text: 'Security logging is disabled (security log disable); J-Wicket reads the lines shown as written before that (inferred).' };
-        this.renderNotice();
+      // A buffer reply alone cannot establish that security logging is disabled device-wide.
+      if (this.bufferDisabled !== Boolean(log.disabled)) {
+        this.bufferDisabled = Boolean(log.disabled);
+        this.renderSourceInfo(this.bufferDisabled);
       }
     } else {
       items = lines.map((line) => ({ line: String(line), ev: null }));
@@ -4490,6 +4534,8 @@ class LogsView {
     const { h, put } = this.dom;
     const parts = [];
     const lr = this.lastRead;
+    const stamp = readStamp(lr);
+    if (this.readEl.textContent !== stamp) this.readEl.textContent = stamp;
     const L = this.limited;
     if (this.idle && !this.paused && this.liveCapable()) {
       // Reads wait in api.js while the shell's idle pause holds; "reading…" would be untrue.

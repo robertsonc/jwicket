@@ -104,3 +104,44 @@ test('sign-in expiry, rate limiting and abort keep their existing handling', asy
     assert.equal(view.limited?.reason, response.reason);
   }
 });
+
+test('the first reply sets the floor for the next poll, even with a shorter user interval', async () => {
+  for (const [every, wait] of [[undefined, 10000], [2, 8000], [30, 30000]]) {
+    const data = { meta: { min_interval_s: 8, suggested_interval_s: 10 }, sessions: { status: 'ok', rows: [] } };
+    const { view, scheduled } = pollFixture({ ok: true, status: 200, data });
+    view.payload = null;
+    view.prevIds = null;
+    view.current = [];
+    view.every = every;
+    await view.poll();
+    assert.deepEqual(scheduled, [wait]);
+  }
+});
+
+test('non-Valid sessions have an amber dot even on arrival or on a backup node', () => {
+  const { view } = pollFixture({});
+  const fresh = { _newAt: Date.now() };
+  const backup = { _backup: true, _backupWhy: 'reported' };
+  for (const row of [{}, fresh, backup]) {
+    const status = view.statusOf({ ...row, validity: 'Invalid' });
+    assert.equal(status.cls, 'warn');
+    assert.match(status.label, /Invalid/);
+  }
+  assert.equal(view.statusOf({ ...fresh, validity: 'Valid' }).cls, 'new');
+  assert.equal(view.statusOf(backup).cls, 'backup');
+  assert.equal(view.statusOf({ state: 'Backup' }).cls, 'ok');
+  assert.equal(view.statusOf({ _ended: true, validity: 'Invalid' }).cls, 'ended');
+});
+
+test('a disappeared session remains struck for exactly one complete poll', () => {
+  const { view } = pollFixture({});
+  view.ctx.ui.announce = () => {};
+  view.fmt = { plural: String, num: String };
+  const empty = { sessions: { status: 'ok', rows: [] } };
+  view.apply(empty);
+  assert.equal(view.stats.ended, 1);
+  assert.equal(view.statusOf(view.ended.get('fixture-session')).cls, 'ended');
+  view.apply(empty);
+  assert.equal(view.stats.ended, 0);
+  assert.equal(view.ended.size, 0);
+});

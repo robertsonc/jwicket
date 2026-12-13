@@ -150,3 +150,12 @@ test('where nothing else can be read, the line shows only while a read has progr
   assert.equal(sessionReadProgress(400, false, false, true), null);
   assert.deepEqual(sessionReadProgress(1_000, false, false, true), { text: 'Waiting for Sessions… refreshing.', elapsed: '1s elapsed', announce: false });
 });
+
+test('the last read stamp stays in the heading on small screens and on stopped reads', () => {
+  const css = readFileSync(new URL('../../src/jwicket/static/css/sessions.css', import.meta.url), 'utf8');
+  const js = readFileSync(new URL('../../src/jwicket/static/js/views/sessions.js', import.meta.url), 'utf8');
+  assert.match(js, /class: 'sx-heading'[^;]*class: 'sx-read'[^;]*this\.readTime/);
+  assert.doesNotMatch(css, /\.sx-read\s*\{[^}]*display:\s*none/);
+  // A previous root read must remain hidden when viewing a logical or tenant system.
+  assert.match(css, /\.sx-offscope \.sx-read,[^{]*\{\s*display: none;/);
+});

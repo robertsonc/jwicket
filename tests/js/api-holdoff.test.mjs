@@ -160,3 +160,27 @@ test('no answer: the texts name the TLS path, the source filter and jwicket-inst
   assert.equal(res.status, 0);
   assert.equal(res.data.error, api.messages.NETWORK_ERROR_TWICE);
 });
+
+for (const mode of ['pacing', 'Retry-After', 'network retry']) {
+  test(`UI-004-04: hiding during ${mode} defers the queued read until visible`, async (t) => {
+    const { api, calls } = await setup(t, (_, i) => {
+      if (!i && mode === 'Retry-After') return PRESSURE();
+      if (!i && mode === 'network retry') throw new Error('offline');
+      return reply(200);
+    });
+    const tab = new EventTarget();
+    globalThis.document = tab;
+    t.after(() => { delete globalThis.document; });
+    tab.visibilityState = 'visible';
+    if (mode !== 'network retry') await api.get('/api/sessions');
+    const pending = api.get('/api/sessions');
+    await advance(t, 500);
+    tab.visibilityState = 'hidden';
+    await advance(t, 31000, 500);
+    assert.equal(calls.length, 1);
+    tab.visibilityState = 'visible';
+    tab.dispatchEvent(new Event('visibilitychange'));
+    assert.ok((await pending).ok);
+    assert.equal(calls.length, 2);
+  });
+}
