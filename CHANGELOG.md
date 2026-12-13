@@ -38,6 +38,14 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+### Changed
+
+- **Sessions rates** (#140). The rate column, the detail panel's rate history and the export's `rate_kind` now compare each direction's byte counter between two fresh reads: a missing counter is shown as partial or unavailable, a counter that went down as a reset, each with no rate and a new baseline, and a reused read (same `meta.read_at`) leaves rates and history unchanged; a measured zero stays live and apart from the first read's lifetime average (verified with synthetic inputs in `tests/js/sessions-rates.test.mjs`, not on a device).
+
+### Known limitations
+
+- Whether a device ever omits one direction's session byte counters, or lowers them within one session, is unknown; the Sessions partial, unavailable and reset rate states were exercised with synthetic inputs only.
+
 ## v0.1.0.dev8 (2026-12-13)
 
 ### Changed
