@@ -435,3 +435,37 @@ test('trimming the window: a line that left it is new again when a read returns 
   assert.equal(w.seen.get('dup'), 1);
   assert.deepEqual(w.read(['dup', 'dup']), ['dup']);
 });
+
+// UI-004-41: a caveat about the source does not replace rows or a read error.
+test('sourceCards: inactive and assumed files, then an ordinary file', () => {
+  const file = { kind: 'file', name: 'traffic-old', file: { inactive: true } };
+  assert.match(L.sourceCards(file)[0].title, /traffic-old is deactivated/);
+  assert.match(L.sourceCards({ kind: 'file', name: 'messages', file: { assumed: true } })[0].title, /messages is an assumed default/);
+  assert.deepEqual(L.sourceCards({ kind: 'file', file: {} }, { effective_mode: 'event' }), []);
+});
+
+test('sourceCards: distinguish disabled logging from a disabled buffer and avoid duplicate cards', () => {
+  const buffer = { kind: 'buffer' };
+  assert.match(L.sourceCards(buffer, {}, true)[0].title, /Buffer logging/);
+  const cards = L.sourceCards({ ...buffer, disabled: true }, {}, true);
+  assert.equal(cards.length, 1);
+  assert.match(cards[0].title, /Security logging/);
+  assert.deepEqual(L.sourceCards(buffer, {}, false), []);
+});
+
+test('sourceCards: retain independent report and mode notes, leaving unsupported releases to the error card', () => {
+  const report = { kind: 'report', note: 'Model caveat', disabled: true };
+  const traffic = { effective_mode: null, where: 'Mode caveat' };
+  const cards = L.sourceCards(report, traffic);
+  assert.equal(cards.length, 3);
+  assert.deepEqual(cards.slice(1).map((card) => card.message), ['Model caveat', 'Mode caveat']);
+  assert.deepEqual(L.sourceCards({ ...report, supported: false, disabled: false }), []);
+  assert.match(L.sourceCards(null, { effective_mode: null })[0].message, /show security log/);
+});
+
+test('readStamp: no previous time on a new source, completion in UTC, explicit failure', () => {
+  const at = Date.UTC(2026, 11, 12, 6, 7, 8);
+  assert.equal(L.readStamp(null), 'Last read \u2014');
+  assert.equal(L.readStamp({ at, ok: true }), 'Last read 06:07:08 UTC');
+  assert.equal(L.readStamp({ at, ok: false }), 'Read failed 06:07:08 UTC');
+});
