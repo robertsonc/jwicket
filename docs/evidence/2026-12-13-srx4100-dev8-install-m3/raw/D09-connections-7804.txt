@@ -1,0 +1,5 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. Read after the install, 09-connections-7804.txt.
+# desk UTC 2026-12-13T23:24:57Z
+# cmd: show system connections | match 7804
+tcp4       0      0  DEVICE_MANAGER_SRC_IP.56835                            MANAGER_IP.7804                            ESTABLISHED
+# exit 0
