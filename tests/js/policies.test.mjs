@@ -76,3 +76,40 @@ test('object provenance distinguishes the primary group from contributing groups
   assert.equal(textOf(onlyParts), 'contributing groups partU+202EA');
   assert.equal(textOf(pol.provBadges(fakeH, {})), 'direct');
 });
+
+const pairs = [
+  { from: 'trust', to: 'dmz', idxs: [0, 1] },
+  { from: 'dmz', to: 'trust', idxs: [2] },
+];
+const rows = [
+  { seq: 1 }, { seq: 2, inactive: true }, { seq: 1 },
+  { seq: 1, from: [], to: [] },
+  { seq: 2, from: ['dmz'], to: ['trust'], inactive: true },
+  { seq: 3, from: ['outside'], to: [] },
+];
+const globals = [3, 4, 5];
+
+test('UI-001-03: local then applicable global rules in sequence, one inventory count per rule', () => {
+  const plan = pol.evaluationPaths(rows, pairs, globals, new Set(rows.keys()));
+  assert.deepEqual(plan.paths.map((p) => [...p.pair.idxs, ...p.globals]), [[0, 1, 3], [2, 3, 4]]);
+  assert.deepEqual(plan.remaining, [5]);
+  assert.deepEqual(plan.order, [0, 1, 3, 2, 4, 5]);
+});
+
+test('UI-001-03: filters and global-only inventories keep matching rules reachable', () => {
+  const plan = pol.evaluationPaths(rows, pairs, globals, new Set([2, 3]));
+  assert.equal(plan.paths.length, 1);
+  assert.deepEqual(plan.paths[0].globals, [3]);
+  assert.deepEqual(plan.order, [2, 3]);
+  assert.deepEqual(pol.evaluationPaths(rows, [], globals, new Set(globals)).remaining, globals);
+  assert.deepEqual(pol.evaluationPaths(rows, pairs, globals, new Set()).order, []);
+});
+
+test('UI-001-03: limit extra copies without silently truncating a path or losing inventory entries', () => {
+  const plan = pol.evaluationPaths(rows, pairs, globals, new Set(rows.keys()), 0);
+  assert.deepEqual(plan.paths[0].globals, [3]);
+  assert.equal(plan.paths[1].omitted, 2);
+  assert.deepEqual(plan.paths[1].globals, []);
+  assert.deepEqual(plan.remaining, [4, 5]);
+  assert.deepEqual(plan.order, [0, 1, 3, 2, 4, 5]);
+});

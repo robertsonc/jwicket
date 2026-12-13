@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionSamples, classify, project, totals, laneStatus, application, visual, PulseLane } from '../../src/jwicket/static/js/zonepairs.js';
+import { focusTarget } from '../../src/jwicket/static/js/widgets/zonepairs.js';
 
 const zones = (from='trust', to='untrust') => ({from, to, fromAll:[from], toAll:[to]});
 function row(id=1,p=10,b=1000) {
@@ -133,4 +134,26 @@ test('lane coverage distinguishes idle, pending, incomplete zero and unavailable
   assert.equal(status(missing, 'out'), 'Measured');
   const reused = read(samples, 12, [{ ...row(), start_time: 'different' }]);
   assert.equal(status(reused, 'in'), 'Awaiting second sample');
+});
+
+test('zone pair navigation retains an active control and never restores a disabled paging button', () => {
+  const control = (focusKey, disabled = false) => ({ focusKey, disabled });
+  const back = control('back'), prev = control('prev'), next = control('next', true);
+  const row1 = control('row1'), row2 = control('row2');
+  const controls = [back, prev, next, row1, row2];
+  assert.equal(focusTarget(controls, 'row2'), row2);
+  assert.equal(focusTarget(controls, 'row3'), row1);
+  assert.equal(focusTarget(controls, 'next'), prev);
+  next.disabled = false;
+  prev.disabled = true;
+  assert.equal(focusTarget(controls, 'prev'), next);
+  assert.equal(focusTarget([back, row1], 'next'), row1);
+  assert.equal(focusTarget([back], 'row1'), back);
+  assert.equal(focusTarget([prev], 'row1'), undefined);
+});
+
+test('matrix focus matches exact keys even when a zone name contains punctuation', () => {
+  const controls = [{ focusKey: 'from' }, { focusKey: '["dept:1","untrust"]' }];
+  assert.equal(focusTarget(controls, '["dept:1","untrust"]'), controls[1]);
+  assert.equal(focusTarget(controls, '["dept:1","stale"]'), controls[0]);
 });

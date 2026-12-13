@@ -769,6 +769,10 @@
   padding: 8px 10px 2px;
 }
 
+.pv-warn .policy-link {
+  color: color-mix(in srgb, var(--gold) 70%, var(--text));
+}
+
 .pv-warn > .pv-warn-hint {
   margin-bottom: 6px;
 }
@@ -1450,8 +1454,15 @@ button.pv-sec-then:hover {
   white-space: nowrap;
 }
 
+/* Control characters may appear inside another tinted badge or a selected row. */
+.pv-view .ctl-badge,
+.ob-view .ctl-badge,
+.pv-detail .ctl-badge {
+  color: color-mix(in srgb, var(--deny) 52%, var(--text));
+}
+
 .pv-tag.bad {
-  color: var(--deny);
+  color: color-mix(in srgb, var(--deny) 70%, var(--text));
   border-color: var(--deny-line);
   background: var(--deny-soft);
 }
@@ -1548,7 +1559,7 @@ mark.pv-hit {
 .pv-qmark[hidden] {
   display: none;
 }
-.pv-badge.b-warn { color: var(--amber); border-color: var(--amber-line); background: var(--amber-soft); font-weight: 600; }
+.pv-badge.b-warn { color: color-mix(in srgb, var(--amber) 70%, var(--text)); border-color: var(--amber-line); background: var(--amber-soft); font-weight: 600; }
 
 .pv-direct {
   color: var(--faint);
@@ -2706,7 +2717,7 @@ button.pv-ord-name:hover {
 }
 
 .ob-svc.wide {
-  color: var(--amber);
+  color: color-mix(in srgb, var(--amber) 70%, var(--text));
   border-color: var(--amber-line);
   background: var(--amber-soft);
   font-weight: 650;
@@ -3167,7 +3178,7 @@ button.pv-ord-name:hover {
 
 /* amber: written but deactivated, not in effect */
 .pv-tag.amber {
-  color: var(--amber);
+  color: color-mix(in srgb, var(--amber) 70%, var(--text));
   border-color: var(--amber-line);
   background: var(--amber-soft);
 }
@@ -3271,7 +3282,7 @@ button.pv-ord-name:hover {
 
 .ob-svc.is-except {
   border-color: var(--deny-line);
-  color: var(--deny);
+  color: color-mix(in srgb, var(--deny) 70%, var(--text));
   background: transparent;
   text-decoration: line-through;
   text-decoration-color: var(--deny-line);

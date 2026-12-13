@@ -4,6 +4,22 @@ const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const display = n => n == null ? '—' : n > 0 && n < .001 ? '<0.001' : number.format(n);
 const host = r => r.in?.src ?? null;
 
+// A poll can remove the focused session or disable a paging button.
+export function focusTarget(controls, key) {
+  const enabled = name => controls.find(b => b.focusKey === name && !b.disabled);
+  const same = enabled(key);
+  if (same) return same;
+  if (key === 'next' || key === 'prev') {
+    const opposite = enabled(key === 'next' ? 'prev' : 'next');
+    if (opposite) return opposite;
+  }
+  if (key.startsWith('row') || key === 'next' || key === 'prev') {
+    const row = controls.find(b => b.focusKey?.startsWith('row') && !b.disabled);
+    if (row) return row;
+  }
+  return controls.find(b => !b.disabled);
+}
+
 // Owned by SessionsView. Only the existing poll feeds this view.
 export class ZonePairs {
   constructor(view) {
@@ -86,6 +102,21 @@ export class ZonePairs {
     return b;
   }
 
+  // The original panel opener may have been replaced by a fresh poll.
+  restoreRow(id) {
+    if (this.el.hidden) return false;
+    this.focusControl('row' + id);
+    if (!this.el.contains(document.activeElement)) this.buttons[1].focus();
+    return true;
+  }
+
+  focusControl(key) {
+    const controls = [...this.el.querySelectorAll('button,select')];
+    const control = focusTarget(controls, key);
+    control?.focus({ preventScroll: true });
+    if (control?.matches(':focus-visible')) control.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
   render() {
     const v = this.view;
     const { h, V } = v;
@@ -110,7 +141,7 @@ export class ZonePairs {
         : 'Waiting for a fresh, complete session list.';
       return;
     }
-    const focus = document.activeElement?.focusKey;
+    const focus = this.el.contains(document.activeElement) ? document.activeElement.focusKey : null;
     const offsets = [...this.el.querySelectorAll('.zp-choices')].map(node => node.scrollTop);
     const store = v.ctx.store;
     const inventory = store.lastInventory?.scope;
@@ -161,6 +192,7 @@ export class ZonePairs {
         this.clearSelection();
         this.from = this.to = '';
         this.other = 'unknown';
+        this.restore = 'return';
       }));
     const nodes = [tools];
     const excluded = { filtered: model.filtered, backups: sample.backups, duplicates: sample.duplicates,
@@ -170,12 +202,16 @@ export class ZonePairs {
       if (list.length) info.append(this.button(key, list.length + ' ' + key, () => {
         this.clearSelection();
         this.other = key;
+        this.restore = 'return';
       }, 'btn sm ghost'));
     }
     nodes.push(info);
     if (!valid) nodes.push(h('p', {}, 'Policy inventory unavailable. Zone assignments are unknown.'));
     if (this.other) {
-      nodes.push(this.button('return', '← Back', () => this.clearSelection()));
+      nodes.push(this.button('return', '← Back', () => {
+        this.restore = this.other;
+        this.clearSelection();
+      }));
       const rows = this.other === 'unknown' ? model.unknown : excluded[this.other];
       nodes.push(this.list(rows, this.other, valid));
     } else if (this.from && this.to) {
@@ -192,17 +228,19 @@ export class ZonePairs {
       const cell = (a, b) => {
         const key = pairKey(a, b);
         const group = model.groups.get(key);
-        if (!group) return h('td', {}, '—');
+        if (!group) return h('td', {}, h('span', { 'aria-hidden': 'true' }, '—'),
+          h('span', { class: 'sr-only' }, 'No mapped sessions'));
         const items = group.rows;
+        const hosts = new Set(items.map(host)).size;
         const button = this.button(key, [h('strong', {}, items.length),
-          h('span', {}, new Set(items.map(host)).size + ' hosts')], () => {
+          h('span', {}, hosts + ' hosts')], () => {
           this.origin = { key, from: this.from, to: this.to };
           this.from = a;
           this.to = b;
           this.clearSelection();
           this.restore = 'back';
         }, 'zp-cell');
-        button.setAttribute('aria-label', v.P(a) + ' to ' + v.P(b) + ', ' + items.length + ' sessions');
+        button.setAttribute('aria-label', v.P(a) + ' to ' + v.P(b) + ', ' + items.length + ' sessions, ' + hosts + ' hosts');
         return h('td', {}, button);
       };
       nodes.push(h('p', {}, 'Initiating zone ↓   ·   Destination →   ·   Replies stay with the initiating session.'));
@@ -210,7 +248,7 @@ export class ZonePairs {
       if (rows.length * cols.length > 400) {
         nodes.push(h('p', {}, 'Choose a source or destination to narrow the matrix.'));
       } else {
-        nodes.push(h('table', { class: 'zp-matrix' },
+        nodes.push(h('table', { class: 'zp-matrix', 'aria-label': 'Sessions by initiating zone and destination zone' },
           h('thead', {}, h('tr', {}, h('th', {}, 'From / To'), cols.map(b => h('th', { scope: 'col' }, V(b))))),
           h('tbody', {}, rows.map(a => h('tr', {}, h('th', { scope: 'row' }, V(a)), cols.map(b => cell(a, b)))))));
       }
@@ -220,10 +258,7 @@ export class ZonePairs {
     this.el.querySelectorAll('.zp-choices').forEach((node, i) => { node.scrollTop = offsets[i] || 0; });
     const target = this.restore ?? focus;
     this.restore = null;
-    if (target) {
-      const controls = [...this.el.querySelectorAll('button,select')];
-      (controls.find(b => b.focusKey === target) || controls[0])?.focus({ preventScroll: true });
-    }
+    if (target) this.focusControl(target);
   }
 
   detail(all, sample) {
@@ -245,7 +280,7 @@ export class ZonePairs {
         return btn;
       };
       if (this[field] !== undefined && !counts.has(this[field])) counts.set(this[field], 0);
-      return h('div', { class: 'zp-choices' }, h('b', {}, title), chip(undefined, 'All', items.length),
+      return h('div', { class: 'zp-choices', role: 'group', 'aria-label': title }, h('b', {}, title), chip(undefined, 'All', items.length),
         [...counts.keys()].sort().map(k => chip(k, k ?? fallback, counts.get(k))));
     };
     const pending = rows.filter(r => sample.pending.has(String(r.id))).length;
@@ -253,16 +288,21 @@ export class ZonePairs {
     const styles = [visual(sums.in), visual(sums.out)];
     const lines = [sums.in, sums.out].map((m, i) => {
       const count = n => n === rows.length ? '' : ' (' + n + '/' + rows.length + ')';
-      return h('div', { class: 'zp-rate' }, h('b', {}, i ? '← Reply' : 'Forward →'),
-        h('span', {}, display(m.pps), ' pps', count(m.ppsCount)),
-        h('span', {}, display(m.bps == null ? null : m.bps / 1e6), ' Mbps', count(m.bpsCount)),
-        h('span', {}, laneStatus(m, rows.length, pending)));
+      const from = i ? this.to : this.from, to = i ? this.from : this.to;
+      return h('tr', { class: 'zp-rate' },
+        h('th', { scope: 'row' }, i ? 'Reply' : 'Forward', h('span', { class: 'sr-only' }, ' from ', V(from), ' to ', V(to))),
+        h('td', {}, display(m.pps), count(m.ppsCount)),
+        h('td', {}, display(m.bps == null ? null : m.bps / 1e6), count(m.bpsCount)),
+        h('td', {}, laneStatus(m, rows.length, pending)));
     });
     const canvas = h('canvas', { 'aria-hidden': 'true' });
     this.draw(canvas, styles);
     return [choices('Hosts', 'src', all, host, 'Unknown host'),
       choices('Applications', 'app', hosts, application, 'Unidentified'),
-      h('div', { class: 'zp-traffic' }, lines[0], canvas, lines[1]),
+      h('div', { class: 'zp-traffic' },
+        h('table', { 'aria-label': 'Measured traffic by direction' },
+          h('thead', {}, h('tr', {}, ['Direction', 'pps', 'Mbps', 'Status'].map(label => h('th', { scope: 'col' }, label)))),
+          h('tbody', {}, lines)), canvas),
       h('p', { class: 'zp-note' }, pending + ' of ' + rows.length + ' awaiting a second sample',
         sample.seconds ? ' · Sample ≈ ' + display(sample.seconds) + ' s' : '',
         ' · Width = Mbps · Pulse density = pps (compressed) · Fractions show contributors · — unavailable'),

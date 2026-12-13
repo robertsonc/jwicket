@@ -477,3 +477,55 @@ test('pollInterval: the scheduler and live controls use the current minimum with
   assert.deepEqual(L.pollInterval(2, { min_interval_s: 1.5 }), { minimum: 1.5, seconds: 2 });
   assert.deepEqual(L.pollInterval(30, { min_interval_s: 5 }), { minimum: 5, seconds: 30 });
 });
+
+// UI-004-05: links name content in its source, never the transient sequence number.
+test('lineKey: exact raw text, source and report type determine a fixed-size digest', async () => {
+  const file = { id: 'file:messages', kind: 'file' };
+  const line = '2026-12-12T09:39:22Z private example 🌍';
+  const key = await L.lineKey(file, line);
+  assert.match(key, /^[0-9a-f]{64}$/);
+  assert.equal(key, await L.lineKey({ ...file }, line));
+  assert.notEqual(key, await L.lineKey(file, line + ' '));
+  assert.notEqual(key, await L.lineKey({ ...file, id: 'file:other' }, line));
+  const report = { kind: 'report', id: 'report', reportType: 'session-all' };
+  assert.notEqual(await L.lineKey(report, line), await L.lineKey({ ...report, reportType: 'session-close' }, line));
+});
+
+test('findSelection: resolve across batches and sequence changes, refuse hidden, duplicate, rotated or stale hits', async () => {
+  const src = { kind: 'buffer', id: 'buffer' };
+  const visible = Array.from({ length: 76 }, (_, seq) => ({ seq, line: `line ${seq}` }));
+  const seen = new Map(visible.map(({ line }) => [line, 1]));
+  const row = visible[3];
+  const key = await L.lineKey(src, row.line);
+  const current = () => true;
+  assert.equal(await L.findSelection(key, src, visible, seen, current), row);
+  const moved = { ...row, seq: 99 };
+  assert.equal(await L.findSelection(key, src, [moved], seen, current), moved);
+  assert.equal(await L.findSelection(key, src, visible.slice(4), seen, current), null);
+  assert.equal(await L.findSelection(key, src, [{ ...row, marker: {} }], seen, current), null);
+  assert.equal(await L.findSelection(key, src, [{ seq: 3, line: 'line 7' }], seen, current), null);
+  assert.equal(await L.findSelection(key, src, [row], seen, () => false), null);
+  assert.equal(await L.findSelection('3', src, visible, seen, current), null);
+  const pending = L.findSelection(key, src, [row], seen, current);
+  seen.set(row.line, 2);
+  assert.equal(await pending, null);
+  assert.equal(await L.findSelection(key, src, [row], seen, current), null);
+});
+
+test('pairedClose: log evidence for a CREATE is independent of the Sessions poll and rejects id reuse', () => {
+  const flow = { src: '192.0.2.1', dst: '192.0.2.2', sport: 1111, dport: 53, protocol: 'udp', lsys: 'a' };
+  const start = { seq: 1, sid: 7, time: 50, fam: 'create', p: { flow, host: 'branch' } };
+  const end = { ...start, seq: 3, time: 60, fam: 'close' };
+  const intervening = { ...start, seq: 2 };
+  assert.equal(L.pairedClose(start, [start, { ...intervening, sid: 8 }, end]), end);
+  assert.equal(L.pairedClose(start, [start, intervening, end]), null);
+  assert.equal(L.pairedClose(start, [{ seq: 2, marker: { kind: 'reset' } }, end]), null);
+  for (const change of [{ sid: 8 }, { seq: 0 }, { time: 40 }, { p: { flow, host: 'other' } }]) {
+    assert.equal(L.pairedClose(start, [{ ...end, ...change }]), null);
+  }
+  for (const change of [{ src: '192.0.2.3' }, { sport: null }, { protocol: 'tcp' }, { lsys: 'b' }]) {
+    assert.equal(L.pairedClose(start, [{ ...end, p: { ...end.p, flow: { ...flow, ...change } } }]), null);
+  }
+  const partial = { ...start.p, flow: { ...flow, sport: null } };
+  assert.equal(L.pairedClose({ ...start, p: partial }, [{ ...end, p: partial }]), null);
+});

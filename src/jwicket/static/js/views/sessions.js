@@ -409,11 +409,14 @@ class RowWindow {
       }
     }
     const order = [...keys.entries()].sort((a, b) => a[1] - b[1]);
+    // Only a batch adding several rows can share repeated cell content. Drop the
+    // references as soon as this sync returns, even when the next poll has the same keys.
+    const batch = keys.size - this.nodes.size > 1 ? new Map() : null;
     const list = [];
     for (const [key, i] of order) {
       let node = this.nodes.get(key);
       if (!node) {
-        node = this.create(i);
+        node = this.create(i, batch);
         node.dataset.key = key;
         node.classList.add('vlist-row');
         node.style.height = `${this.rowHeight}px`;
@@ -974,7 +977,7 @@ export class SessionsView {
       rowHeight: this.rowHeight(),
       overscan: 6,
       keyOf: (i) => (this.rows[i] ? this.rows[i].id : `#${i}`),
-      create: (i) => this.createRow(i),
+      create: (i, batch) => this.createRow(i, batch),
       patch: (node, i) => this.patchRow(node, i),
       onWindow: (w) => this.chooseTabRow(w),
     });
@@ -2718,6 +2721,34 @@ export class SessionsView {
     return { cls, label };
   }
 
+  // These cells depend on a single value. Zone objects are shared by identity
+  // within one inventory. Use raw keys, never display strings or joined signatures.
+  // Only newly created, detached rows participate. Grid events are delegated.
+  batchContent(batch, c, r) {
+    let key;
+    switch (c.id) {
+      case 'policy': key = r.policy; break;
+      case 'app': key = r.application; break;
+      case 'proto': key = r.in?.proto; break;
+      case 'validity': key = r.validity; break;
+      case 'zones':
+        if (!r._zones) return this.cellContent(c, r); // tooltip names the policy
+        key = r._zones;
+        break;
+      default: return this.cellContent(c, r);
+    }
+    let cells = batch.get(c.id);
+    if (!cells) {
+      cells = new Map();
+      batch.set(c.id, cells);
+    }
+    const seen = cells.get(key);
+    if (seen) return seen.cloneNode(true);
+    const content = this.cellContent(c, r);
+    cells.set(key, content);
+    return content;
+  }
+
   cellContent(c, r) {
     const { h } = this;
     const fmt = this.fmt;
@@ -2872,16 +2903,16 @@ export class SessionsView {
     return node;
   }
 
-  createRow(i) {
+  createRow(i, batch) {
     const node = this.rowTemplate.cloneNode(true);
     node._sigs = [];
     node._cells = Array.from(node.children);
-    this.patchRow(node, i, true);
+    this.patchRow(node, i, true, batch);
     return node;
   }
 
   /** Bring a row node up to date for rows[i]: attributes, then only the cells whose signature changed. */
-  patchRow(node, i, created = false) {
+  patchRow(node, i, created = false, batch = null) {
     const r = this.rows[i];
     if (!r) return;
     const sel = this.selId === r.id;
@@ -2920,7 +2951,7 @@ export class SessionsView {
       node._sigs[ci] = sig;
       const cell = node._cells[ci];
       const fk = created ? null : focusKeyIn(cell);
-      const content = this.cellContent(c, r);
+      const content = batch ? this.batchContent(batch, c, r) : this.cellContent(c, r);
       if (created && content) cell.append(content);
       else if (content) cell.replaceChildren(content);
       else cell.replaceChildren();
@@ -3593,7 +3624,9 @@ export class SessionsView {
           // The shell has put focus back on the opener if it still exists; when the opener was the
           // row (or a value in it) and the table has moved on, the session's row takes it.
           const a = document.activeElement;
-          if (!a || a === document.body || !a.isConnected) {
+          // Chromium can still report the hidden panel title until this callback returns.
+          if (!a || a === document.body || !a.isConnected || a.closest('[hidden]')) {
+            if (this.pairs.active && this.pairs.restoreRow(closedId)) return;
             const node = this.list.nodeFor(closedId);
             if (node) node.focus({ preventScroll: true });
             else if (this.scroller.isConnected) this.scroller.focus({ preventScroll: true });
