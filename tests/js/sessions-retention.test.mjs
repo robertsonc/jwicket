@@ -145,3 +145,58 @@ test('a disappeared session remains struck for exactly one complete poll', () =>
   assert.equal(view.stats.ended, 0);
   assert.equal(view.ended.size, 0);
 });
+
+// Only the grid structure is cloned. Model the subset of the DOM used by emptyRow and
+// patchRow, leaving the rendering of cell values to the browser checks.
+function gridElement(tag, attrs) {
+  return {
+    attrs: { ...attrs }, dataset: {}, children: [],
+    append(child) { this.children.push(child); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute(key, value) { this.attrs[key] = value; },
+    cloneNode(deep) {
+      const copy = gridElement(tag, this.attrs);
+      if (deep) for (const child of this.children) copy.append(child.cloneNode(true));
+      return copy;
+    },
+  };
+}
+
+test('a shared empty row gives each session independent values, ARIA indices and Tab state', (t) => {
+  const { view } = pollFixture({});
+  view.h = gridElement;
+  view.cols = [{ id: 'id' }, { id: 'policy' }];
+  view.rows = [{ id: '1', policy: 'blue' }, { id: '2', policy: 'green' }];
+  view.cellContent = (column, row) => row[column.id];
+  view.selId = view.tabId = '1';
+  view.rowTemplate = view.emptyRow();
+  const first = view.createRow(0);
+  const second = view.createRow(1);
+  assert.deepEqual(second.children.map((cell) => cell.attrs['aria-colindex']), ['1', '2']);
+  assert.ok(second.children.every((cell) => cell.attrs.role === 'gridcell'));
+  assert.deepEqual([first.attrs['aria-rowindex'], second.attrs['aria-rowindex']], ['2', '3']);
+  assert.deepEqual([first.attrs['aria-selected'], second.attrs['aria-selected']], ['true', 'false']);
+  assert.deepEqual([first.tabIndex, second.tabIndex], [0, -1]);
+  assert.equal(first.dataset.id, '1');
+  assert.equal(second.dataset.id, '2');
+  assert.deepEqual(second.children[1].children, ['green']);
+  assert.ok(view.rowTemplate.children.every((cell) => !cell.children.length));
+
+  // A new poll patches one row without touching its neighbour or the template.
+  globalThis.document = { activeElement: null };
+  t.after(() => { delete globalThis.document; });
+  view.rows[0].policy = 'red';
+  view.patchRow(first, 0);
+  assert.deepEqual(first.children[1].children, ['red']);
+  assert.deepEqual(second.children[1].children, ['green']);
+  assert.deepEqual(view.rowTemplate.children[1].children, []);
+
+  view.mobile = true;
+  view.mobileSig = (r) => r.id;
+  view.mobileCell = (r) => [r.policy];
+  view.rowTemplate = view.emptyRow();
+  const phone = view.createRow(1);
+  assert.equal(phone.children.length, 1);
+  assert.equal(phone.children[0].attrs['aria-colindex'], '1');
+  assert.deepEqual(phone.children[0].children, ['green']);
+});

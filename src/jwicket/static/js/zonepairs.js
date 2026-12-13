@@ -45,8 +45,7 @@ function rate(before, now, seconds, factor) {
   return Number.isFinite(value) ? value : null;
 }
 
-function measure(prev, next, seconds) {
-  const ok = continuous(prev, next);
+function measure(prev, next, seconds, ok) {
   const data = {};
   for (const w of wings) {
     data[w] = {
@@ -107,12 +106,15 @@ export class SessionSamples {
     if (this.stamp === stamp) return this.sample;
     if (this.at !== null && (stamp < this.stamp || at <= this.at || at >= this.deadline)) this.reset();
     const seconds = this.at === null ? null : (at - this.at) / 1000;
-    const next = new Map(), rates = new Map();
+    const next = new Map(), rates = new Map(), pending = new Set();
     const sets = classify(table.rows, marked);
     for (const row of sets.unique) {
       const point = snap(row, stamp);
       const id = String(row.id);
-      rates.set(id, measure(this.last.get(id), point, seconds));
+      const prev = this.last.get(id);
+      const comparable = continuous(prev, point);
+      if (!comparable) pending.add(id);
+      rates.set(id, measure(prev, point, seconds, comparable));
       next.set(id, point);
     }
     this.last = next;
@@ -120,7 +122,7 @@ export class SessionSamples {
     this.at = at;
     this.stamp = stamp;
     this.deadline = at + ttl;
-    this.sample = { ...sets, seconds, rates };
+    this.sample = { ...sets, seconds, rates, pending };
     return this.sample;
   }
 }
@@ -161,6 +163,16 @@ export function totals(rows, rates) {
     }
   }
   return result;
+}
+
+// Coverage is local to the selected pair, host and application. A partial zero
+// cannot establish that all sessions were idle, even when one metric is complete.
+export function laneStatus(m, count, pending) {
+  if (!count) return 'No matching sessions';
+  if (pending === count) return 'Awaiting second sample';
+  if (!m.ppsCount && !m.bpsCount) return 'Counters unavailable';
+  if (m.ppsCount < count || m.bpsCount < count) return 'Partial rates';
+  return m.pps === 0 && m.bps === 0 ? 'Idle' : 'Measured';
 }
 
 // Fixed scales (Spec 009 section 6.4). One glint represents a visual pulse.

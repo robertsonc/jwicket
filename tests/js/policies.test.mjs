@@ -50,3 +50,29 @@ test('markNodes marks terms and badges controls, only through the given h (POL-U
   // No term, no control: the text as it is.
   assert.equal(textOf(pol.markNodes(fakeH, 'allow-web', [])), 'allow-web');
 });
+
+test('UI-001-13: distinguish hidden security configuration from an empty policy list', () => {
+  const ctx = { dom: { h: fakeH, stateCard: state => state } };
+  const scope = { policies: { status: 'ok', rows: [] } };
+  const snap = { config: { status: 'ok' }, scope };
+  assert.equal(pol.policyState(ctx, snap), null); // older snapshot
+  scope.security_present = true;
+  assert.equal(pol.policyState(ctx, snap), null);
+  scope.security_present = false;
+  const card = pol.policyState(ctx, snap);
+  assert.equal(card.status, 'info');
+  assert.match(card.message, /login class/);
+  assert.match(card.hint, /cannot verify/);
+  scope.policies = { status: 'unsupported', message: 'Policy read unavailable' };
+  assert.equal(pol.policyState(ctx, snap).message, 'Policy read unavailable');
+  snap.config = { status: 'denied', message: 'Read denied' };
+  assert.equal(pol.policyState(ctx, snap).status, 'denied');
+});
+
+test('object provenance distinguishes the primary group from contributing groups (UI-001-05)', () => {
+  const badges = pol.provBadges(fakeH, { group: 'base', groups: ['base', 'child', 'child'], inherited: ['name'] });
+  assert.deepEqual(badges.map((badge) => textOf([badge])), ['group base', 'contributing groups child', 'inherits name']);
+  const onlyParts = pol.provBadges(fakeH, { groups: ['part' + RLO + 'A'] });
+  assert.equal(textOf(onlyParts), 'contributing groups partU+202EA');
+  assert.equal(textOf(pol.provBadges(fakeH, {})), 'direct');
+});

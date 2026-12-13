@@ -87,6 +87,12 @@ const AGES = [['15m', '15 min'], ['1h', '1 h'], ['24h', '24 h']];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+// Keep the saved preference independent of the minimum in the latest reply (UI-004-04).
+export function pollInterval(preferred, meta) {
+  const minimum = Number(meta && meta.min_interval_s) || 0;
+  return { minimum, seconds: Math.max(preferred, minimum) };
+}
+
 // UI-004-04: label the completion time of the last attempt, never the timestamp of a log line.
 export function readStamp(read) {
   if (!read) return 'Last read \u2014';
@@ -1122,6 +1128,7 @@ class LogsView {
       this.failSources({ status: res.status === 0 ? 'offline' : res.internal ? 'internal' : 'failed', message: res.data.error || `The log sources could not be read (HTTP ${res.status}).` });
       return;
     }
+    this.meta = res.data.meta || null;
     this.ctx.ui.noteFixture(res.data.meta);
     if (res.data.meta && res.data.meta.read_as && res.data.meta.read_as.user) this.readAs = res.data.meta.read_as.user;
     if (res.data.meta && Number(res.data.meta.suggested_interval_s) && prefGet(PREF.interval) === null) {
@@ -1508,7 +1515,7 @@ class LogsView {
       this.renderLive();
       return;
     }
-    const wait = Math.max(seconds || 0, this.interval, (this.meta && Number(this.meta.min_interval_s)) || 0);
+    const wait = Math.max(seconds || 0, pollInterval(this.interval, this.meta).seconds);
     this.nextAt = Date.now() + wait * 1000;
     this.timers.poll = setTimeout(() => this.poll(false), wait * 1000);
     this.renderLive();
@@ -3583,7 +3590,7 @@ class LogsView {
   }
 
   setInterval(s) {
-    if (!INTERVALS.includes(s)) return;
+    if (!INTERVALS.includes(s) || s < pollInterval(this.interval, this.meta).minimum) return;
     this.interval = s;
     prefSet(PREF.interval, s);
     this.renderLive();
@@ -4473,6 +4480,7 @@ class LogsView {
 
   renderLive() {
     const { h, put } = this.dom;
+    const { minimum, seconds } = pollInterval(this.interval, this.meta);
     const can = this.src && !this.failed && this.liveCapable();
     const live = can && !this.paused;
     // The shell's idle pause: the tail is on, but reads wait for operator activity (SL-08).
@@ -4483,12 +4491,17 @@ class LogsView {
       this.livePill,
       h('span', { class: 'dot', 'aria-hidden': 'true' }),
       idle ? 'PAUSED' : live ? 'LIVE' : can ? 'PAUSED' : 'STOPPED',
-      h('span', { class: 'sub' }, idle ? 'idle' : live ? `${this.interval} s` : can ? 'space' : ''),
+      h('span', { class: 'sub' }, idle ? 'idle' : live ? `${seconds} s` : can ? 'space' : ''),
     );
     this.livePill.setAttribute('aria-pressed', live ? 'false' : 'true');
-    this.livePill.setAttribute('aria-label', idle ? IDLE_LABEL : live ? `Live: reading new lines every ${this.interval} s. Pause (space).` : can ? 'Paused. Resume the live tail (space).' : 'The live tail is stopped.');
+    this.livePill.setAttribute('aria-label', idle ? IDLE_LABEL : live ? `Live: reading new lines every ${seconds} s. Pause (space).` : can ? 'Paused. Resume the live tail (space).' : 'The live tail is stopped.');
     this.livePill.title = idle ? IDLE_LABEL : live ? 'Pause the live tail (space)' : can ? 'Resume the live tail (space)' : 'Nothing to tail';
-    for (const b of this.ivSeg.querySelectorAll('button')) b.setAttribute('aria-pressed', Number(b.dataset.s) === this.interval ? 'true' : 'false');
+    for (const b of this.ivSeg.querySelectorAll('button')) {
+      const s = Number(b.dataset.s);
+      b.disabled = s < minimum;
+      b.title = b.disabled ? `The device allows a read every ${minimum} s at most` : `Read every ${s} s`;
+      b.setAttribute('aria-pressed', s === seconds ? 'true' : 'false');
+    }
     this.ctx.ui.setLive('logs', Boolean(live));
   }
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SessionSamples, classify, project, totals, application, visual, PulseLane } from '../../src/jwicket/static/js/zonepairs.js';
+import { SessionSamples, classify, project, totals, laneStatus, application, visual, PulseLane } from '../../src/jwicket/static/js/zonepairs.js';
 
 const zones = (from='trust', to='untrust') => ({from, to, fromAll:[from], toAll:[to]});
 function row(id=1,p=10,b=1000) {
@@ -111,4 +111,26 @@ test('a missing counter does not stop the other wing and changing cadence preser
   const m = read(s, 7, [r]).rates.get('1');
   assert.equal(m.in.pps, 10);
   assert.equal(m.out.pps, null);
+});
+
+test('lane coverage distinguishes idle, pending, incomplete zero and unavailable counters', () => {
+  const samples = new SessionSamples();
+  const first = read(samples, 0, [row()]);
+  const status = (sample, wing, rows = sample.unique) => laneStatus(
+    totals(rows, sample.rates)[wing], rows.length,
+    rows.filter(r => sample.pending.has(String(r.id))).length);
+  assert.equal(status(first, 'in'), 'Awaiting second sample');
+  const mixed = read(samples, 4, [row(), row(2)]);
+  assert.equal(status(mixed, 'in'), 'Partial rates');
+  assert.equal(status(mixed, 'in', [mixed.unique[0]]), 'Idle');
+  assert.equal(status(mixed, 'in', [mixed.unique[1]]), 'Awaiting second sample');
+  assert.equal(status(mixed, 'in', []), 'No matching sessions');
+  const next = row(1, 20, 2000);
+  delete next.in.packets;
+  delete next.in.bytes;
+  const missing = read(samples, 8, [next]);
+  assert.equal(status(missing, 'in'), 'Counters unavailable');
+  assert.equal(status(missing, 'out'), 'Measured');
+  const reused = read(samples, 12, [{ ...row(), start_time: 'different' }]);
+  assert.equal(status(reused, 'in'), 'Awaiting second sample');
 });
