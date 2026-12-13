@@ -29,12 +29,12 @@ const wing = (bytes) => (bytes === undefined ? { packets: null, bytes: null } : 
  * One read of one session, `s` seconds after T0, received at the same moment (`readS` moves the
  * server's read time for a replayed read). With `pairs`, Zone pairs samples the same reply.
  */
-function read(view, s, inBytes, outBytes, { meta = {}, readS = s, pairs = null } = {}) {
+function read(view, s, inBytes, outBytes, { meta = {}, readS = s, pairs = null, dur = 60 + readS } = {}) {
   const data = {
     meta: { read_at: new Date(T0 + readS * 1000).toISOString(), ...meta },
     sessions: {
       status: 'ok', truncated: false,
-      rows: [{ id: '7', start_time: '2026-11-30T23:59:00Z', duration: 60 + readS, in: wing(inBytes), out: wing(outBytes) }],
+      rows: [{ id: '7', start_time: '2026-11-30T23:59:00Z', duration: dur, in: wing(inBytes), out: wing(outBytes) }],
     },
   };
   const realNow = Date.now;
@@ -115,6 +115,21 @@ test('a reused read (same read_at, meta.reused) leaves the history and the basel
   assert.deepEqual(hist(v), [20]);
   assert.equal(v.known.get('7').polls, polls);
   assert.deepEqual([read(v, 10, 300, 0).rate, hist(v)], [20, [20, 20]]); // over 5 s, not 3 s
+});
+
+test('a read time that goes back starts a new baseline instead of freezing the last live rate', () => {
+  const v = makeView();
+  read(v, 0, 100, 0);
+  assert.deepEqual([read(v, 5, 200, 0).rate, hist(v)], [20, [20]]);
+  // The device's clock is stepped back 4 s: the next read is stamped before the last one, while the
+  // session keeps ageing and its counters keep growing.
+  const back = read(v, 10, 400, 0, { readS: 1, dur: 70 });
+  assert.equal(back.kind, 'average'); // not the frozen 'live' 20, and no rate across the step
+  assert.equal(back.live, false);
+  assert.deepEqual(hist(v), [20]);
+  const after = read(v, 15, 500, 0, { readS: 6, dur: 75 });
+  assert.deepEqual([after.rate, after.live, after.kind], [20, true, 'live']); // measured again from the new baseline
+  assert.deepEqual(hist(v), [20, 20]);
 });
 
 test('a genuine measured zero stays live and distinct from the first-sample average', () => {
