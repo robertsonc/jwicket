@@ -848,10 +848,49 @@ test('sessionCopies: the device marks Backup, or zero counters beside traffic (i
   c = q.sessionCopies([node0(6), node1(6), { ...node1(6), id: 'node2:6', location: 'node2' }]);
   assert.deepEqual([...c.backups].sort(), ['node1:6', 'node2:6']);
   assert.equal(c.groups, 1);
-  // Counters as strings, nulls and missing wings.
-  c = q.sessionCopies([{ ...node0(7), in: { bytes: '10', packets: null }, out: null }, { ...node1(7), in: null, out: null }]);
+  // Counters as strings: a complete zero copy beside a busy one is still inferred.
+  c = q.sessionCopies([{ ...node0(7), in: { bytes: '10', packets: null }, out: null }, { ...node1(7), in: { bytes: '0', packets: '0' }, out: { bytes: 0, packets: 0 } }]);
   assert.deepEqual([...c.backups], ['node1:7']);
+  // Missing wings are not zero counters (#146): the copy stays a possible primary.
+  c = q.sessionCopies([{ ...node0(8), in: { bytes: '10', packets: null }, out: null }, { ...node1(8), in: null, out: null }]);
+  assert.deepEqual([...c.backups], []);
+  assert.equal(c.groups, 1);
   assert.deepEqual(q.sessionCopies(null), { backups: new Set(), why: new Map(), groups: 0 });
+});
+
+test('sessionCopies: missing or invalid counters are never inferred to be a backup (#146)', () => {
+  // The reproduction: no role on either row, nonzero counters on the first, null wings on the second.
+  let c = q.sessionCopies([node0(1), { ...node1(1), in: null, out: null }]);
+  assert.equal(c.backups.size, 0);
+  assert.equal(c.why.size, 0);
+  // An absent wing, a partial wing, and counters that are absent, blank, negative or not numbers.
+  for (const zeroish of [
+    { out: undefined },
+    { in: { bytes: 0 }, out: { bytes: 0, packets: 0 } },
+    { in: { bytes: 0, packets: null }, out: { bytes: 0, packets: 0 } },
+    { in: { bytes: '', packets: 0 }, out: { bytes: 0, packets: 0 } },
+    { in: { bytes: 'n/a', packets: 0 }, out: { bytes: 0, packets: 0 } },
+    { in: { bytes: -1, packets: 0 }, out: { bytes: 0, packets: 0 } },
+    { in: { bytes: false, packets: 0 }, out: { bytes: 0, packets: 0 } },
+  ]) {
+    const row = { ...node1(2), ...zeroish };
+    if ('out' in zeroish && zeroish.out === undefined) delete row.out;
+    c = q.sessionCopies([node0(2), row]);
+    assert.equal(c.backups.size, 0, JSON.stringify(zeroish));
+  }
+  // A complete, genuinely zero copy is still inferred beside a busy peer, even when a third copy
+  // has missing counters; that third copy stays visible.
+  c = q.sessionCopies([node0(3), node1(3), { ...node1(3), id: 'node2:3', location: 'node2', in: null }]);
+  assert.deepEqual([...c.backups], ['node1:3']);
+  // A busy row with partial counters is still busy.
+  c = q.sessionCopies([{ ...node0(4), in: { bytes: 5 }, out: null }, node1(4)]);
+  assert.deepEqual([...c.backups], ['node1:4']);
+  // Explicit roles win over counters, missing or not.
+  c = q.sessionCopies([{ ...node0(5), state: 'Active', in: null, out: null }, { ...node1(5), state: 'Backup', in: null, out: null }]);
+  assert.deepEqual([...c.backups], ['node1:5']);
+  assert.equal(c.why.get('node1:5'), 'the device marks this copy Backup');
+  c = q.sessionCopies([{ ...node0(6), state: 'Active' }, { ...node1(6), in: null, out: null }]);
+  assert.equal(c.backups.size, 0, 'a role on one copy: no inference');
 });
 
 test('policies: comment, dynapp, url, identity and profile keys; comments in free text', () => {

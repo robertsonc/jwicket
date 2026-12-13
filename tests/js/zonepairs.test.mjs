@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionSamples, classify, project, totals, laneStatus, application, visual, PulseLane } from '../../src/jwicket/static/js/zonepairs.js';
 import { focusTarget } from '../../src/jwicket/static/js/widgets/zonepairs.js';
+import { sessionCopies } from '../../src/jwicket/static/js/query.js';
 
 const zones = (from='trust', to='untrust') => ({from, to, fromAll:[from], toAll:[to]});
 function row(id=1,p=10,b=1000) {
@@ -81,6 +82,23 @@ test('withhold ambiguous primary copies, raw duplicates and missing IDs', () => 
   const c = classify([...rows, row(3), {}], rows);
   assert.deepEqual([c.unique.length, c.backups.length, c.unresolved.length, c.duplicates.length, c.missing.length],
     [1, 1, 2, 2, 1]);
+});
+test('a cluster copy with missing counters stays a possible primary: both copies unresolved (#146)', () => {
+  // Spec 009 section 6.2: without a role, a copy whose counters are missing is not a backup.
+  const busy = { ...row(7), id: 'node0:7', location: 'node0' };
+  const blank = { ...row(7), id: 'node1:7', location: 'node1', in: null, out: null };
+  const rows = [busy, blank];
+  const copies = sessionCopies(rows);
+  for (const r of rows) r._backup = copies.backups.has(r.id);
+  const c = classify(rows, rows);
+  assert.deepEqual([c.unique.length, c.backups.length, c.unresolved.length], [0, 0, 2]);
+  // A complete zero copy beside it is still the inferred backup.
+  const zero = { ...blank, in: { ...row().in, bytes: 0, packets: 0 }, out: { ...row().out, bytes: 0, packets: 0 } };
+  const marked = [{ ...busy }, zero];
+  const z = sessionCopies(marked);
+  for (const r of marked) r._backup = z.backups.has(r.id);
+  const d = classify(marked, marked);
+  assert.deepEqual([d.unique.length, d.backups.length, d.unresolved.length], [1, 1, 0]);
 });
 test('visual transfer functions have fixed scales and bounded motion',()=>{
   const low=visual({pps:1000,bps:12000000}), high=visual({pps:15000,bps:12000000});

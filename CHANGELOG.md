@@ -38,6 +38,14 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+### Changed
+
+- **Chassis-cluster backup copies** (`query.sessionCopies`): without a device role, a session copy is inferred to be a backup only when its byte and packet counters in both directions are all present and zero beside a copy with traffic; a copy with a missing or invalid counter stays visible in Sessions and Overview and Zone pairs counts the copies as unresolved (#146). Checked with synthetic unit tests only, not on a device (inferred).
+
+### Known limitations
+
+- The backup-copy inference for cluster sessions with missing counters is synthetic: no HA capture from a device has been recorded (unknown).
+
 ## v0.1.0.dev8 (2026-12-13)
 
 ### Changed
