@@ -1,0 +1,6 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. Read after the install, 11-api-session.txt.
+# desk UTC 2026-12-13T23:24:58Z
+{"authenticated":false,"credential":"password","backend":"netconf","fixture":false,"version":"0.1.0.dev8","build":"533f498608af0f1b"}
+
+http=200
+# exit 0

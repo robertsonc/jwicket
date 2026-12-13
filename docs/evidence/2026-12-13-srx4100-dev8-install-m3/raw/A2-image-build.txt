@@ -1,0 +1,10 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. The container context, made on the desk with 'make container-context TAG=v0.1.0.dev8 VERIFY=attestation' at the tag, copied to the lab server and built there.
+# desk UTC 2026-12-13T22:51:08Z
+jwicket_install-0.1.0.dev8-py3-none-any.whl: OK
+requirements-install.txt: OK
+7c5f2c1c984bb20f2bdb43ebf7fc22ef796ca3e575c70028de8edd4c7cb236f4  Dockerfile
+8d007ade582a76f5402c4573d33f82feab4a6c0c4aefb696abc11ceb5811e931  entrypoint.py
+sha256:1425415b495437e8c18a32a321ddd4a2956f01d1f6a210c0d8a0b6b8e2158be5
+sha256:1425415b495437e8c18a32a321ddd4a2956f01d1f6a210c0d8a0b6b8e2158be5 2026-12-13T22:51:27.485685649Z
+jwicket-install 0.1.0.dev8
+# exit 0

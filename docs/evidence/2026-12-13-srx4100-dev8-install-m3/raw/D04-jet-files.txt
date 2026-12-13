@@ -1,0 +1,7 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. Read after the install, 04-jet-files.txt.
+# desk UTC 2026-12-13T23:24:55Z
+# cmd: file list detail /var/db/scripts/jet/ | match jwicket
+-rw-r--r--  1 jwicket wheel   2948427 Dec 13 17:56 jwicket.py
+-rw-r--r--  1 jwicket wheel   2948427 Dec 13 17:56 jwicket_probe.py
+-rw-r--r--  1 jwicket wheel   2948427 Dec 13 17:56 jwicket_selftest.py
+# exit 0

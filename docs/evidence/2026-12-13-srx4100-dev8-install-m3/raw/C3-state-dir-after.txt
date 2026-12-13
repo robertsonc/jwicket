@@ -1,0 +1,7 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. The lab server's state directory after the apply, and the agent check (no ssh-agent listed).
+total 20
+drwx------  3 ADMIN_C ADMIN_C 4096 Dec 13 23:23 .
+drwx------ 14 ADMIN_C ADMIN_C 4096 Dec 13 23:22 ..
+-rw-------  1 ADMIN_C ADMIN_C 4009 Dec 13 23:23 ad029fffd5430090491044a42b17e2475b78f56d4b2d55bb97e456de3751f96d.journal.json
+-rw-------  1 ADMIN_C ADMIN_C 2622 Dec 13 23:23 ad029fffd5430090491044a42b17e2475b78f56d4b2d55bb97e456de3751f96d.json
+drwx------  2 ADMIN_C ADMIN_C 4096 Dec 11 03:56 evidence-ad029fffd543-20261211T035644Z

@@ -1,0 +1,52 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. The release checks on the desk, rerun at 23:26Z after the install to file their output (first run before #134, 22:49Z to 22:50Z, same commands, output not saved).
+# desk UTC 2026-12-13T23:26:22Z; gh version 2.97.0 (2026-07-31)
+# cmd: gh release view v0.1.0.dev8
+tag=v0.1.0.dev8 draft=false prerelease=true immutable=true published=2026-12-13T22:48:58Z
+# cmd: gh release verify v0.1.0.dev8
+Resolved tag v0.1.0.dev8 to sha1:a0a9ded7b9ac7b3fc9757f182ee4b819a5565560
+Loaded attestation from GitHub API
+✓ Release v0.1.0.dev8 verified!
+
+Assets
+jwicket-install-op.py	sha256:933ea2fbcf2f26bd63419deebdbddaf6dbd02167bd7d806461373b55f61b6807
+jwicket.py	sha256:22097f6e03a51e56fc4bb9bb8636d287f25fb0df0fbfb1af1b5a5d3ceed477e0
+jwicket_install-0.1.0.dev8-py3-none-any.whl	sha256:8d1d0b2c4a8b30d0450d73209f80ea437ef820d5e96435e920d5ac4a7d903528
+requirements-install.txt	sha256:0f89337bc37294d5f578566018aa24797a0295f7abb46aa9b80b7ab6a6dc6d43
+SHA256SUMS	sha256:ad3508b4f8ad32b078b25799ee13b86274883ad45953a78c2cb607b5cbd81c93
+
+# exit 0
+# cmd: gh release verify-asset v0.1.0.dev8 jwicket.py
+✓ Verification succeeded! jwicket.py is present in release v0.1.0.dev8
+# cmd: gh release verify-asset v0.1.0.dev8 jwicket-install-op.py
+✓ Verification succeeded! jwicket-install-op.py is present in release v0.1.0.dev8
+# cmd: gh release verify-asset v0.1.0.dev8 jwicket_install-0.1.0.dev8-py3-none-any.whl
+✓ Verification succeeded! jwicket_install-0.1.0.dev8-py3-none-any.whl is present in release v0.1.0.dev8
+# cmd: gh release verify-asset v0.1.0.dev8 requirements-install.txt
+✓ Verification succeeded! requirements-install.txt is present in release v0.1.0.dev8
+# cmd: gh release verify-asset v0.1.0.dev8 SHA256SUMS
+✓ Verification succeeded! SHA256SUMS is present in release v0.1.0.dev8
+# cmd: gh attestation verify jwicket.py --signer-workflow robertsonc/jwicket/.github/workflows/release.yml --source-ref refs/tags/v0.1.0.dev8 --source-digest a0a9ded7b9ac7b3fc9757f182ee4b819a5565560 --deny-self-hosted-runners
+verified: refs/tags/v0.1.0.dev8 a0a9ded7b9ac7b3fc9757f182ee4b819a5565560 runner=github-hosted
+# exit 0
+# cmd: gh attestation verify jwicket-install-op.py --signer-workflow robertsonc/jwicket/.github/workflows/release.yml --source-ref refs/tags/v0.1.0.dev8 --source-digest a0a9ded7b9ac7b3fc9757f182ee4b819a5565560 --deny-self-hosted-runners
+verified: refs/tags/v0.1.0.dev8 a0a9ded7b9ac7b3fc9757f182ee4b819a5565560 runner=github-hosted
+# exit 0
+# cmd: gh attestation verify jwicket_install-0.1.0.dev8-py3-none-any.whl --signer-workflow robertsonc/jwicket/.github/workflows/release.yml --source-ref refs/tags/v0.1.0.dev8 --source-digest a0a9ded7b9ac7b3fc9757f182ee4b819a5565560 --deny-self-hosted-runners
+verified: refs/tags/v0.1.0.dev8 a0a9ded7b9ac7b3fc9757f182ee4b819a5565560 runner=github-hosted
+# exit 0
+# cmd: gh attestation verify requirements-install.txt --signer-workflow robertsonc/jwicket/.github/workflows/release.yml --source-ref refs/tags/v0.1.0.dev8 --source-digest a0a9ded7b9ac7b3fc9757f182ee4b819a5565560 --deny-self-hosted-runners
+verified: refs/tags/v0.1.0.dev8 a0a9ded7b9ac7b3fc9757f182ee4b819a5565560 runner=github-hosted
+# exit 0
+# cmd: shasum -a 256 -c SHA256SUMS
+jwicket.py: OK
+jwicket-install-op.py: OK
+jwicket_install-0.1.0.dev8-py3-none-any.whl: OK
+requirements-install.txt: OK
+# cmd: git show origin/main:docs/releases/v0.1.0.dev8.sha256sums | cmp - SHA256SUMS
+identical
+# cmd: sed -n 6,8p jwicket.py
+jwicket version: 0.1.0.dev8
+source ref:      a0a9ded7b9ac7b3fc9757f182ee4b819a5565560
+payload sha256:  533f498608af0f1b89ec0128a46ff8c6d8e5c5af0301db0485e748ddbc8e1aa2
+# P-D: tools/bundle.py at a0a9ded, then cmp
+dist/jwicket.py identical to the release's

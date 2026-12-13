@@ -1,0 +1,19 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. Read after the install, 02-compare-rollback4.txt.
+# desk UTC 2026-12-13T23:24:53Z
+# cmd: show configuration | compare rollback 4 | no-more
+[edit system extensions extension-service application]
++      file jwicket.py {
++          checksum sha-256 22097f6e03a51e56fc4bb9bb8636d287f25fb0df0fbfb1af1b5a5d3ceed477e0;
++          daemonize;
++          respawn-on-normal-exit;
++          username jwicket;
++      }
++      file jwicket_probe.py {
++          checksum sha-256 22097f6e03a51e56fc4bb9bb8636d287f25fb0df0fbfb1af1b5a5d3ceed477e0;
++          username jwicket;
++      }
++      file jwicket_selftest.py {
++          checksum sha-256 22097f6e03a51e56fc4bb9bb8636d287f25fb0df0fbfb1af1b5a5d3ceed477e0;
++          username jwicket;
++      }
+# exit 0

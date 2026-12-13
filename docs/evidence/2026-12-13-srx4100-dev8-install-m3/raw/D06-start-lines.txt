@@ -1,0 +1,5 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. Read after the install, 06-start-lines.txt.
+# desk UTC 2026-12-13T23:24:56Z
+# cmd: file show /var/db/jwicket/jwicket.log | match "listening on|version=" | no-more
+2026-12-13 23:57:07,641 INFO jwicket listening on LAB_MGMT_IP:9443 tls=True backend=netconf routing_instance=mgmt_junos version=0.1.0.dev8 payload=533f498608af0f1b
+# exit 0
