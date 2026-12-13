@@ -38,6 +38,14 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+### Changed
+
+- At most one session-list RPC now runs at a time for the whole daemon, across operators and views: another list waits up to 5 s, then gets the busy 429, and the slot is released on every exit; summary-only and health reads do not wait for it (Spec 004 section 5.8.3, AC-004-32; verified on synthetic fixtures). The pressure level still does not change the list cap or floors.
+
+### Known limitations
+
+- The single session-list slot has not run on a device; its effect on two operators listing on a routing engine is unmeasured (Q-LOAD-02, Q-LOAD-04).
+
 ## v0.1.0.dev8 (2026-12-13)
 
 ### Changed

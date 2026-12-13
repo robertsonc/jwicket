@@ -21,6 +21,8 @@ costs 1 RPC, or 0 when the gauge was read in the last 5 s. A log poll costs 1,
 plus the sources refresh: 1 configuration read at most every 60 s and 1 software read at most every
 10 min. A health poll costs 2 (routing engine, security monitoring), at most every 5 s per operator.
 Junos logs each RPC (UI_NETCONF_CMD), which is why the browser defaults to a 5 s interval.
+At most one session-list RPC is in flight for the whole daemon, across operators and views: another
+list waits up to 5 s for that slot and is then answered the busy 429 (``api.list_slot``).
 Request parameters are checked before any device read, so a malformed request costs no RPC and no
 read slot. A request identical to one this session made within the read floor (another tab) gets that
 read's payload (``meta.reused``) instead of a 429; see ``api.reuse_or_wait``.
@@ -34,6 +36,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from jwicket.api import (
     App,
     Json,
+    ListBusy,
     SessionBusy,
     _panel_error,
     _session,
@@ -42,6 +45,7 @@ from jwicket.api import (
     busy,
     device_turn,
     in_flight,
+    list_slot,
     remember,
     reuse_or_wait,
     reused_payload,
@@ -160,6 +164,8 @@ def sessions(app: App, req: Request) -> Response:
             gauge, matching, table = _read_table(app, sess, filters, limit)
         except SessionLost as err:
             return session_lost(app, sess, req, err)
+        except ListBusy:
+            return busy("Another session list is still running. Try again shortly.")
         except SessionBusy:
             return busy()
 
@@ -222,7 +228,8 @@ def _read_table(app: App, sess: WebSession, filters: Dict[str, str], limit: int)
             table = refusal
         else:
             try:
-                reply = sess.device.rpc("get-flow-session-information", **kwargs)
+                with list_slot(app):
+                    reply = sess.device.rpc("get-flow-session-information", **kwargs)
                 table = sessmod.parse_sessions(reply, limit)
             except SessionLost:
                 raise
