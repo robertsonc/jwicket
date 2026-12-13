@@ -38,12 +38,22 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+## v0.1.0.dev8 (2026-12-13)
+
 ### Changed
 
+**The browser console (`jwicket.py`'s static files).** Every item below was checked in Chromium 140 with Playwright 1.62 against the synthetic fixture server only, never against a device. None adds a route, an RPC, a setting, browser storage or a daemon write, and the 500-session cap (governance D25) is unchanged.
+
+- **Sessions has a Zone pairs view** (Spec 009, first part). Beside the table, a grid of source and destination zones: choose a cell, or pick the two zones, then filter by host and application and open the existing session detail. Swap changes which side started the session; replies stay with the pair that started them. Two traffic lanes show the per-session packet and byte deltas between polls (width follows throughput, pulse density packet rate), with how many rows contributed, a directional rate table, and keyboard focus and accessible labels. A partial measurement is shown apart from idle, unavailable and pending counters; sessions without a zone and unidentified applications are counted separately. It reuses the existing session poll. Screen-reader use is not verified.
+- **Polling.** The read time and polling state stay visible on narrow screens. After a wait, the console checks tab visibility and inactivity again before it polls; a new session interval applies at the next poll; sessions whose state is not `Valid` are shown amber. When the server sets a higher minimum Logs interval, the effective interval is labelled, and the operator's own choice comes back when that limit drops.
+- **Logs.** An unavailable log source says so beside its historical lines. A link can restore one visible line through a SHA-256 fragment bound to its source; no raw log line goes into the link and nothing is stored, but someone holding the link can test guesses about the line, and restoring needs Web Crypto. A paired close record can now show a session closed before Sessions reads it.
+- **Policies.** A configuration with no `security` section gets a visibility warning, and the default policy is not inferred. Each zone pair is shown in turn with the global rules and default that apply after it (a repeated rule counted once; past 1,000 extra copies, the remaining paths link to the full order). Contributing configuration groups are shown, and text contrast is raised. `match-policies` examples use placeholders for values that are ambiguous or excluded.
+- **Sessions grid work.** The grid reuses its empty row structure across scroll frames and repeated labels within a batch of rows; on 2,000 synthetic rows, median scripting time fell 11.4%, and fast full-range scrolling had more frame gaps over 25 ms (60 to 114) while one-row scrolling had fewer (36 to 7). No smoothness claim is made.
 - `jwicket-install open --help` no longer mentions an `ssh -L` line: `open` has printed none since the tunnel was withdrawn (governance D27).
 
 ### Known limitations
 
+- The console changes above have not run on a device: Q-LOAD-02 (polling on a device) and the Spec 009 device, accessibility and performance checks (AC-009-05 to 07) are open.
 - The workstation installer has not run on Python 3.14, the Python of Ubuntu 26.04 (unknown). Every pin in `requirements-install.txt` has a hashed CPython 3.14 wheel for Linux x86_64 (checked with `pip download` on 2026-12-12).
 
 ## v0.1.0.dev7 (2026-12-10)
