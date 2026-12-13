@@ -1,0 +1,71 @@
+# Lab SRX4100 (Junos 25.2R1-S1.4), as jwicket by key from the desk, 2026-12-13. No configuration change; every directory made here was removed. Shell part.
+# desk UTC 2026-12-13T23:01:17Z  cmd: start shell command "id"
+uid=2014(jwicket) gid=20 groups=20,0(wheel),10(field)
+# exit 0
+# desk UTC 2026-12-13T23:01:17Z  cmd: start shell command "ls -ld /var/home /var/home/jwicket /var/db"
+drwxr-xr-x  48 root    wheel 2048 Dec 13 17:35 /var/db
+drwxr-xr-x  25 root    wheel  512 Dec  8 07:33 /var/home
+drwxr-xr-x   3 jwicket 20     512 Dec  7 22:24 /var/home/jwicket
+# exit 0
+# desk UTC 2026-12-13T23:01:18Z  cmd: start shell command "df -h /var/home/jwicket /var/db"
+Filesystem      Size    Used   Avail Capacity  Mounted on
+/dev/gpt/var     14G    5.6G    7.2G    44%    /.mount/var
+/dev/gpt/var     14G    5.6G    7.2G    44%    /.mount/var
+# exit 0
+# desk UTC 2026-12-13T23:01:18Z  cmd: start shell command "ls -ld /var/home/jwicket/.jwicket-probe"
+ls: /var/home/jwicket/.jwicket-probe: No such file or directory
+# exit 0
+# desk UTC 2026-12-13T23:01:19Z  cmd: start shell command "mkdir -m 700 /var/home/jwicket/.jwicket-probe"
+# exit 0
+# desk UTC 2026-12-13T23:01:19Z  cmd: start shell command "ls -ld /var/home/jwicket/.jwicket-probe"
+drwx------  2 jwicket 20 512 Dec 13 17:35 /var/home/jwicket/.jwicket-probe
+# exit 0
+# desk UTC 2026-12-13T23:01:20Z  cmd: start shell command "touch /var/home/jwicket/.jwicket-probe/probe.txt"
+# exit 0
+# desk UTC 2026-12-13T23:01:20Z  cmd: start shell command "chmod 600 /var/home/jwicket/.jwicket-probe/probe.txt"
+# exit 0
+# desk UTC 2026-12-13T23:01:21Z  cmd: start shell command "ls -la /var/home/jwicket/.jwicket-probe"
+total 16
+drwx------  2 jwicket 20 512 Dec 13 17:35 .
+drwxr-xr-x  4 jwicket 20 512 Dec 13 17:35 ..
+-rw-------  1 jwicket 20   0 Dec 13 17:35 probe.txt
+# exit 0
+# desk UTC 2026-12-13T23:01:21Z  cmd: file list detail /var/home/jwicket/.jwicket-probe/
+
+/var/home/jwicket/.jwicket-probe/:
+total blocks: 16
+-rw-------  1 jwicket 20           0 Dec 13 17:35 probe.txt
+total files: 1
+# exit 0
+# desk UTC 2026-12-13T23:01:22Z  cmd: start shell command "python3 -c \"import os,pwd;print(pwd.getpwuid(os.getuid()).pw_dir)\""
+Unmatched '"'.
+
+error: unknown command: print
+# exit 0
+# desk UTC 2026-12-13T23:01:22Z  cmd: start shell command "mkdir /var/db/jwicket-home-probe-control"
+mkdir: /var/db/jwicket-home-probe-control: Permission denied
+# exit 0
+# desk UTC 2026-12-13T23:01:23Z  cmd: start shell command "rm /var/home/jwicket/.jwicket-probe/probe.txt"
+# exit 0
+# desk UTC 2026-12-13T23:01:23Z  cmd: start shell command "rmdir /var/home/jwicket/.jwicket-probe"
+# exit 0
+# desk UTC 2026-12-13T23:01:24Z  cmd: start shell command "ls -la /var/home/jwicket"
+total 32
+drwxr-xr-x   3 jwicket 20    512 Dec 13 17:35 .
+drwxr-xr-x  25 root    wheel 512 Dec  8 07:33 ..
+drwx------   2 jwicket 20    512 Dec 10 22:34 .ssh
+-rw-r--r--   1 jwicket 20     71 Dec  7 22:24 1
+# exit 0
+# desk UTC 2026-12-13T23:01:24Z  cmd: show system commit | match "^[0-1] " | no-more
+0   2026-12-10 22:34:58 CST by jwicket via cli
+1   2026-12-10 22:34:51 CST by jwicket via cli commit confirmed, rollback in 5mins
+# exit 0
+# desk UTC 2026-12-13T23:01:30Z
+/usr/bin/python3: Operation not permitted.
+# exit 0
+# desk UTC 2026-12-13T23:02:57Z  cmd: file list /var/home/ detail | match jwicket
+drwxr-xr-x  3 jwicket 20         512 Dec 13 17:36 jwicket/
+drwxr-xr-x  2 jwicket-ro 20       512 Dec 7  14:30 jwicket-ro/
+drwxr-xr-x  2 jwicket-root 20       512 Dec 7  14:30 jwicket-root/
+drwxr-xr-x  2 jwicket-rw 20       512 Dec 7  14:30 jwicket-rw/
+# exit 0

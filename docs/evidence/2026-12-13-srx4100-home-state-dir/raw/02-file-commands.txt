@@ -1,0 +1,73 @@
+# Lab SRX4100 (Junos 25.2R1-S1.4), as jwicket by key from the desk, 2026-12-13. No configuration change; every directory made here was removed. Junos file commands, the installer's channel. '| display xml rpc' shows the RPC without running it.
+# desk UTC 2026-12-13T23:02:20Z  cmd: file make-directory /var/home/jwicket/.jwicket-probe
+# exit 0
+# desk UTC 2026-12-13T23:02:20Z  cmd: file list detail /var/home/jwicket/ | match probe
+drwxr-xr-x  2 jwicket 20         512 Dec 13 17:36 .jwicket-probe/
+# exit 0
+# desk UTC 2026-12-13T23:02:21Z  cmd: file change-permission /var/home/jwicket/.jwicket-probe permission 700
+# exit 0
+# desk UTC 2026-12-13T23:02:21Z  cmd: file list detail /var/home/jwicket/ | match probe
+drwx------  2 jwicket 20         512 Dec 13 17:36 .jwicket-probe/
+# exit 0
+# desk UTC 2026-12-13T23:02:22Z  cmd: file show /var/home/jwicket/1 | display xml rpc | no-more
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <file-show>
+                <filename>/var/home/jwicket/1</filename>
+        </file-show>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+# exit 0
+# desk UTC 2026-12-13T23:02:22Z  cmd: file make-directory /var/home/jwicket/.jwicket-probe | display xml rpc
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <make-directory>
+                <directory>/var/home/jwicket/.jwicket-probe</directory>
+        </make-directory>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+# exit 0
+# desk UTC 2026-12-13T23:02:23Z  cmd: file change-permission /var/home/jwicket/.jwicket-probe permission 700 | display xml rpc
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <file-change-permission>
+                <filename>/var/home/jwicket/.jwicket-probe</filename>
+                <permission>700</permission>
+        </file-change-permission>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+# exit 0
+# desk UTC 2026-12-13T23:02:23Z  cmd: file delete-directory /var/home/jwicket/.jwicket-probe | display xml rpc
+<rpc-reply xmlns:junos="http://xml.juniper.net/junos/25.2R1-S1.4/junos">
+    <rpc>
+        <delete-directory>
+                <directory>/var/home/jwicket/.jwicket-probe</directory>
+        </delete-directory>
+    </rpc>
+    <cli>
+        <banner></banner>
+    </cli>
+</rpc-reply>
+# exit 0
+# desk UTC 2026-12-13T23:02:24Z  cmd: file delete-directory /var/home/jwicket/.jwicket-probe
+# exit 0
+# desk UTC 2026-12-13T23:02:24Z  cmd: file list detail /var/home/jwicket/
+
+/var/home/jwicket/:
+total blocks: 32
+drwx------  2 jwicket 20         512 Dec 10 22:34 .ssh/
+-rw-r--r--  1 jwicket 20          71 Dec 7  22:24 1
+total files: 1
+# exit 0
+# desk UTC 2026-12-13T23:02:25Z  cmd: file make-directory /var/db/jwicket-home-probe-control
+mkdir: /var/db/jwicket-home-probe-control: Permission denied
+# exit 0
