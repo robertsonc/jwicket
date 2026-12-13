@@ -38,6 +38,14 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+### Changed
+
+- **Sessions: a lone `Out` wing is used once** (#138). In `src/jwicket/junos/sessions.py` a wing labelled `In` or `Out` fills only its own side; only an unlabelled wing stands in for the forward wing. A reply with only an `Out` wing now has `in: null`, its bytes and packets are counted once, no source or destination NAT is inferred, and the detail panel says the forward wing is not in the reply. Verified with synthetic replies only (parser, HTTP harness and view model tests).
+
+### Known limitations
+
+- Whether an SRX ever lists a session with only one labelled wing is unknown: #138 was found with a synthetic reply, and no recorded device reply has one.
+
 ## v0.1.0.dev8 (2026-12-13)
 
 ### Changed

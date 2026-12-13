@@ -3831,7 +3831,7 @@ class SessionDetail {
       this.wingNums = [];
       const head = h('tr', null, ['Wing', 'Source', 'Destination', 'Interface', 'Packets', 'Bytes'].map((t, i) => h('th', { class: i >= 4 ? 'num-col' : null, scope: 'col' }, t)));
       const row = (label, wing, srcKey, dstKey) => {
-        if (!wing) return h('tr', null, h('td', null, label), h('td', { colspan: '5', class: 'faint' }, 'no reverse wing (one-winged session)'));
+        if (!wing) return h('tr', null, h('td', null, label), h('td', { colspan: '5', class: 'faint' }, label === '→ request' ? 'forward wing not in the reply' : 'no reverse wing (one-winged session)'));
         const pk = h('td', { class: 'num num-col' }, '');
         const by = h('td', { class: 'num num-col' }, '');
         this.wingNums.push([pk, by, label === '→ request' ? 'in' : 'out']);

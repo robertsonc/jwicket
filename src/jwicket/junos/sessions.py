@@ -238,8 +238,15 @@ def _extra(node: Element, known: Set[str]) -> Dict[str, str]:
 
 def _session(node: Element, location: Optional[str]) -> Json:
     wings = [_wing(w) for w in kids(node, "flow-information")]
-    inbound = next((w for w in wings if (w["direction"] or "").lower().startswith("in")), wings[0] if wings else None)
-    outbound = next((w for w in wings if (w["direction"] or "").lower().startswith("out")), None)
+    # A wing labelled In or Out fills only that side, once. Only an unlabelled wing (legacy replies)
+    # may stand in for the forward wing, so a lone Out wing is never also read as ``in``: the forward
+    # wing is then unavailable (``None``) and NAT is not inferred (#138).
+    def labelled(prefix: str) -> Optional[Json]:
+        return next((w for w in wings if (w["direction"] or "").lower().startswith(prefix)), None)
+
+    unlabelled = [w for w in wings if not (w["direction"] or "").lower().startswith(("in", "out"))]
+    inbound = labelled("in") or (unlabelled[0] if unlabelled else None)
+    outbound = labelled("out")
     policy, policy_index = _split_policy(text(node, "policy"))
     nat = {"source": False, "destination": False}
     if inbound and outbound:
