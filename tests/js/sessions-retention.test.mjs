@@ -200,3 +200,26 @@ test('a shared empty row gives each session independent values, ARIA indices and
   assert.equal(phone.children[0].attrs['aria-colindex'], '1');
   assert.deepEqual(phone.children[0].children, ['green']);
 });
+
+test('scroll batches clone repeated labels independently and never share across polls', () => {
+  const { view } = pollFixture({});
+  let built = 0;
+  view.cellContent = (column) => gridElement('span', { column: column.id, serial: ++built });
+  const batch = new Map();
+  const row = { policy: 'blue', application: 'blue', _zones: { fromText: 'dmz' } };
+  const render = (id, data = row, group = batch) => view.batchContent(group, { id }, data);
+  const first = render('policy');
+  const second = render('policy');
+  assert.notEqual(first, second);
+  assert.equal(first.attrs.serial, second.attrs.serial);
+  assert.notEqual(first.attrs.serial, render('policy', { policy: 'blue\u200b' }).attrs.serial);
+  assert.notEqual(first.attrs.serial, render('app').attrs.serial);
+  assert.notEqual(first.attrs.serial, render('policy', row, new Map()).attrs.serial);
+  const zones = render('zones');
+  assert.equal(zones.attrs.serial, render('zones').attrs.serial);
+  assert.notEqual(zones.attrs.serial, render('zones', { _zones: { ...row._zones } }).attrs.serial);
+  assert.notEqual(render('zones', {}).attrs.serial, render('zones', {}).attrs.serial);
+  for (const id of ['bytes', 'status', 'rate', 'nat', 'src', 'dst']) {
+    assert.notEqual(render(id).attrs.serial, render(id).attrs.serial);
+  }
+});

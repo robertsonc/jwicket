@@ -325,6 +325,23 @@ export function sessionIdOf(p) {
   return Number.isFinite(raw) && raw > 0 ? raw : null;
 }
 
+// UI-004-36: the log itself can establish closure even before Sessions has been read.
+// Do not pair across a gap, a reused id or an incomplete or conflicting original five-tuple.
+export function pairedClose(row, rows) {
+  if (!row.sid || row.fam !== 'create') return null;
+  const flow = row.p.flow;
+  for (const r of rows) {
+    if (r.seq <= row.seq) continue;
+    if (r.marker) return null;
+    if (r.sid !== row.sid || !FLOW_FAMS.has(r.fam)) continue;
+    const end = r.p.flow;
+    if (r.fam !== 'close' || !flow || !end || row.p.host !== r.p.host || flow.lsys !== end.lsys) return null;
+    if (row.time !== null && r.time !== null && r.time < row.time) return null;
+    return ['src', 'dst', 'sport', 'dport', 'protocol'].every((k) => flow[k] != null && flow[k] !== '' && flow[k] === end[k]) ? r : null;
+  }
+  return null;
+}
+
 /** Buffer events carry fields the rendered line does not: fold them into a parse result copy. */
 export function withEvent(p, ev, severities) {
   if (!ev) return p;
@@ -371,6 +388,32 @@ export function countSeen(seen, line, delta) {
   const n = (seen.get(line) || 0) + delta;
   if (n > 0) seen.set(line, n);
   else seen.delete(line);
+}
+
+// UI-004-05. Sequence numbers restart on reload. Hash the exact line with its source and report
+// type instead. A digest keeps raw text out of history, but a guessed line can still be checked.
+// Without Web Crypto the grid still selects locally. Never substitute raw text or a row number.
+export async function lineKey(src, line) {
+  try {
+    const identity = JSON.stringify([src.id, src.kind === 'report' ? src.reportType : null, line]);
+    const bytes = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
+    return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
+  } catch (_err) {
+    return null;
+  }
+}
+
+// Only search a visible snapshot on explicit navigation. Keep pending work bounded, even with a
+// 10,000-line window. Identical copies are indistinguishable, even if filtering hides one.
+export async function findSelection(key, src, visible, seen, current) {
+  if (!key || !/^[a-f0-9]{64}$/.test(key) || !globalThis.crypto?.subtle) return null;
+  for (let end = visible.length; end > 0 && current(); end -= 32) {
+    const batch = visible.slice(Math.max(0, end - 32), end).filter((r) => !r.marker && seen.get(r.line) === 1);
+    const keys = await Promise.all(batch.map((r) => lineKey(src, r.line)));
+    const hit = batch[keys.indexOf(key)];
+    if (hit) return current() && seen.get(hit.line) === 1 ? hit : null;
+  }
+  return null;
 }
 
 // ---- the stream: a variable-height virtual list ----------------------------------------------------
@@ -712,6 +755,8 @@ class LogsView {
     this.follow = true;
     this.unseen = 0;
     this.selSeq = null;
+    this.selectionKey = null;
+    this.selectionGen = 0;
     this.curSeq = null;
     this.showSelf = false;
     this.selfHidden = 0;
@@ -1056,6 +1101,7 @@ class LogsView {
 
   readRoute(route, initial) {
     const p = route.params;
+    if (!initial) this.clearSelection(false);
     const hide = new Set(String(p.get('hide') || '').split(',').filter((id) => this.famIndex.has(id)));
     const famChanged = hide.size !== this.famOff.size || [...hide].some((x) => !this.famOff.has(x));
     this.famOff = hide;
@@ -1076,6 +1122,13 @@ class LogsView {
       this.renderFams();
       this.refilter();
     }
+    const keys = p.getAll('sel');
+    this.selectionKey = this.wantSource && keys.length === 1 && /^[a-f0-9]{64}$/.test(keys[0]) ? keys[0] : null;
+    if (keys.length && !this.selectionKey) {
+      const clean = new URLSearchParams(p);
+      clean.delete('sel');
+      this.ctx.setParams(clean, { replace: true });
+    }
   }
 
   update(route) {
@@ -1086,6 +1139,8 @@ class LogsView {
     if (this.sources) {
       const want = this.wantSource ? this.sourceList.find((s) => s.id === this.wantSource) : null;
       if (want && (want.id !== before || (want.kind === 'report' && beforeType !== this.reportType))) this.switchSource(want, { keepRoute: true });
+      else if (want && this.firstDone) this.restoreSelection();
+      else if (!want && this.selectionKey) this.clearSelection();
     }
   }
 
@@ -1096,6 +1151,7 @@ class LogsView {
     if (this.queryText) params.q = this.queryText;
     if (this.famOff.size) params.hide = [...this.famOff].join(',');
     if (this.showSelf) params.self = 'show';
+    if (this.selectionKey) params.sel = this.selectionKey;
     this.ctx.setParams(params, { replace: true });
   }
 
@@ -1380,6 +1436,7 @@ class LogsView {
     }
     const sameType = this.src && this.src.id === s.id && (s.kind !== 'report' || this.src.reportType === this.reportType);
     if (sameType && this.rows.length) return;
+    if (!keepRoute || this.wantSource !== s.id) this.clearSelection(false);
     this.src = s;
     if (s.kind === 'report') {
       if (!s.types.includes(this.reportType)) this.reportType = s.types.includes('session-all') ? 'session-all' : s.types[0];
@@ -1395,6 +1452,7 @@ class LogsView {
 
   setReportType(t) {
     if (!this.src || this.src.kind !== 'report' || t === this.reportType) return;
+    this.clearSelection(false);
     this.reportType = t;
     this.src.reportType = t;
     this.writeRoute();
@@ -1435,6 +1493,9 @@ class LogsView {
 
   restart() {
     this.readGen += 1;
+    this.selectionGen += 1;
+    this.scroller.removeAttribute('aria-activedescendant');
+    if (this.panelSeq !== null) this.ctx.ui.closePanel();
     clearTimeout(this.timers.poll);
     if (this.abort) this.abort.abort();
     this.abort = null;
@@ -1616,6 +1677,7 @@ class LogsView {
     }
     this.ingest(log, src, initial, params);
     if (!this.failed) this.firstDone = true;
+    if (initial && this.firstDone) this.restoreSelection();
     this.schedule();
   }
 
@@ -1730,6 +1792,7 @@ class LogsView {
 
   useSessionAll(q) {
     if (!this.src || this.src.kind !== 'report') return;
+    this.clearSelection(false);
     this.reportType = 'session-all';
     this.src.reportType = 'session-all';
     if (q && !this.queryText.includes(q)) {
@@ -1780,6 +1843,7 @@ class LogsView {
     }
     const markers = [];
     if (!initial && log.reset) {
+      this.clearSelection();
       const at = clock(Date.now());
       markers.push({ kind: 'reset', text: `${src.label} was rotated or rewritten at ${at} (browser clock). A fresh tail starts here.` });
       this.notice = { kind: 'info', text: `${src.label} was rotated or rewritten at ${at}: J-Wicket started a fresh tail. The point is marked in the stream; lines before it are kept.` };
@@ -1937,6 +2001,11 @@ class LogsView {
         this.hostAdd(row, 1);
       }
     }
+    const selected = this.bySeq.get(this.selSeq);
+    if (selected && this.selectionKey && this.seen.get(selected.line) > 1) {
+      this.selectionKey = null;
+      this.writeRoute();
+    }
     const excess = this.rows.length - this.windowMax;
     const removed = excess > 0 ? this.trimFront(excess) : [];
     for (const r of removed) if (!r.marker) this.hostAdd(r, -1);
@@ -1961,7 +2030,7 @@ class LogsView {
     for (const row of removed) {
       this.bySeq.delete(row.seq);
       if (!row.marker) countSeen(this.seen, row.line, -1);
-      if (row.seq === this.selSeq) this.selSeq = null;
+      if (row.seq === this.selSeq) this.clearSelection();
       if (row.seq === this.curSeq) this.curSeq = null;
     }
     return removed;
@@ -2262,6 +2331,7 @@ class LogsView {
       this.filterCut = null;
     }
     this.visible = this.withDividers(tidy);
+    if (this.selSeq !== null && this.indexOfSeq(this.selSeq) < 0) this.clearSelection();
     this.famCounts = counts;
     this.selfHidden = selfHidden;
     this.matchCount = matches;
@@ -3082,10 +3152,40 @@ class LogsView {
     this.select(row, { scroll: true, open: keepPanel && this.panelSeq !== null });
   }
 
-  select(row, { open = false, scroll = false } = {}) {
+  async rememberSelection(row) {
+    const gen = ++this.selectionGen;
+    if (this.selectionKey) {
+      this.selectionKey = null;
+      this.writeRoute();
+    }
+    if (this.seen.get(row.line) !== 1) return;
+    const key = await lineKey(this.src, row.line);
+    if (!key || this.dead || gen !== this.selectionGen || this.seen.get(row.line) !== 1) return;
+    this.selectionKey = key;
+    this.writeRoute();
+  }
+
+  async restoreSelection() {
+    if (!this.selectionKey || this.selSeq !== null) return;
+    const gen = ++this.selectionGen;
+    const current = () => !this.dead && gen === this.selectionGen;
+    const row = await findSelection(this.selectionKey, this.src, this.visible.slice(), this.seen, current);
+    if (!current()) return;
+    if (!row || this.indexOfSeq(row.seq) < 0) {
+      this.clearSelection();
+      this.ctx.ui.announce('The selected line is missing or ambiguous in this log window.');
+      return;
+    }
+    this.follow = false;
+    this.renderFollow();
+    this.select(row, { scroll: true, restored: true });
+  }
+
+  select(row, { open = false, scroll = false, restored = false } = {}) {
     if (!row || row.marker) return;
     const prev = this.selSeq;
     this.selSeq = row.seq;
+    if (!restored && prev !== row.seq) this.rememberSelection(row);
     if (prev !== null && prev !== row.seq) {
       const old = this.list.nodeOf(prev);
       if (old) {
@@ -3111,7 +3211,13 @@ class LogsView {
     if (open) this.openDetail(row);
   }
 
-  clearSelection() {
+  clearSelection(sync = true) {
+    this.selectionGen += 1;
+    if (this.selectionKey) {
+      this.selectionKey = null;
+      if (sync) this.writeRoute();
+    }
+    if (this.panelSeq !== null) this.ctx.ui.closePanel();
     const prev = [this.selSeq, this.curSeq];
     this.selSeq = null;
     this.curSeq = null;
@@ -4004,6 +4110,12 @@ class LogsView {
       );
       return;
     }
+    const closed = pairedClose(row, this.rows);
+    if (closed) {
+      const cf = closed.p.flow || {};
+      put(el, h('span', { class: 'lg-live-dot is-closed', 'aria-hidden': 'true' }), h('span', null, h('b', null, 'Closed'), closed.time !== null ? ` at ${stampMs(closed.time, hasMs(closed.p)).slice(11)}` : '', cf.reason ? [' ', this.closePill(cf.reason, { small: true })] : '', ': its CLOSE line is in this window (timeline above).'));
+      return;
+    }
     const last = this.ctx.store.sessionsLast;
     const sessions = last && last.sessions;
     if (!sessions) {
@@ -4027,12 +4139,6 @@ class LogsView {
       return !row.sid || String(r.session_id ?? r.id) === String(row.sid);
     };
     const hit = (sessions.rows || []).find(same);
-    const closed = row.sid ? this.rows.find((r) => !r.marker && r.sid === row.sid && r.fam === 'close' && r.seq > row.seq) : null;
-    if (closed) {
-      const cf = closed.p.flow || {};
-      put(el, h('span', { class: 'lg-live-dot is-closed', 'aria-hidden': 'true' }), h('span', null, h('b', null, 'Closed'), closed.time !== null ? ` at ${stampMs(closed.time, hasMs(closed.p)).slice(11)}` : '', cf.reason ? [' ', this.closePill(cf.reason, { small: true })] : '', ': its CLOSE line is in this window (timeline above).'));
-      return;
-    }
     if (hit) {
       const bytes = ((hit.in && hit.in.bytes) || 0) + ((hit.out && hit.out.bytes) || 0);
       put(

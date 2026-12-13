@@ -2057,7 +2057,7 @@ text.fd-hit:hover {
 .sx-is-mobile .zp { flex: none; max-height: 80dvh; }
 .zp > * + * { margin-top: var(--s3); }
 .zp h2 { font-size: var(--fs-title); }
-.zp-tools, .zp-choices, .zp-note, .zp-rate {
+.zp-tools, .zp-choices, .zp-note {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2067,7 +2067,7 @@ text.fd-hit:hover {
 .zp-note { color: var(--muted); font-size: var(--fs-meta); }
 .zp-matrix { width: 100%; border-spacing: 6px; }
 .zp-matrix th { text-align: left; overflow-wrap: anywhere; }
-.zp-matrix td { background: var(--sunken); text-align: center; color: var(--faint); border-radius: var(--radius-sm); }
+.zp-matrix td { background: var(--sunken); text-align: center; color: var(--text); border-radius: var(--radius-sm); }
 .zp-cell {
   display: flex;
   flex-direction: column;
@@ -2081,15 +2081,16 @@ text.fd-hit:hover {
   border: 1px solid var(--gold-line);
   border-radius: var(--radius-sm);
 }
-.zp-cell strong { font-size: var(--fs-title); color: var(--gold); }
+.zp-cell strong { font-size: var(--fs-title); }
 .zp-cell:hover { border-color: var(--gold); }
 .zp-choices { max-height: 116px; overflow: auto; padding: 3px; }
 .zp-choices b { min-width: 94px; }
 .zp-traffic { padding: var(--s3); background: var(--sunken); border-radius: var(--radius-sm); }
 .zp-traffic canvas { width: 100%; height: 64px; display: block; }
-.zp-rate { color: var(--teal); font-variant-numeric: tabular-nums; gap: var(--s4); }
-.zp-rate:last-child { color: var(--sky); }
-.zp-rate b { min-width: 95px; }
+.zp-traffic table { width: 100%; text-align: left; font-variant-numeric: tabular-nums; }
+.zp-traffic :is(th, td) { padding: var(--s1); overflow-wrap: anywhere; }
+.zp-rate th { border-inline-start: 3px solid var(--teal); }
+.zp-rate:last-child th { border-color: var(--sky); }
 .zp-row {
   display: block;
   width: 100%;
@@ -2102,4 +2103,5 @@ text.fd-hit:hover {
   border: 0;
   border-bottom: 1px solid var(--line);
 }
-button.zp-row:hover { background: var(--hover); color: var(--gold); }
+button.zp-row:hover { background: var(--hover); }
+.zp :focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }

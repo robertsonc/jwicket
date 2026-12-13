@@ -437,6 +437,32 @@ export const globalApplies = (row, from, to) => {
   return (f.length === 0 || f.includes(from)) && (t.length === 0 || t.includes(to));
 };
 
+// A global rule can occur in multiple evaluation paths but is still one inventory
+// entry. Cap extra DOM copies on large inventories; the per-pair explainer always
+// shows the complete path. Unplaced rules stay available in a separate section.
+export function evaluationPaths(rows, pairs, globals, visible, copyBudget = 1000) {
+  const order = new Set();
+  const paths = [];
+  const candidates = globals.filter((idx) => visible.has(idx));
+  for (const pair of pairs) {
+    const local = pair.idxs.filter((idx) => visible.has(idx));
+    if (!local.length) continue;
+    for (const idx of local) order.add(idx);
+    const applicable = candidates.filter((idx) => globalApplies(rows[idx], pair.from, pair.to));
+    const copies = applicable.reduce((n, idx) => n + Number(order.has(idx)), 0);
+    if (copies > copyBudget) {
+      paths.push({ pair, globals: [], omitted: applicable.length });
+      continue;
+    }
+    copyBudget -= copies;
+    paths.push({ pair, globals: applicable, omitted: 0 });
+    for (const idx of applicable) order.add(idx);
+  }
+  const remaining = candidates.filter((idx) => !order.has(idx));
+  for (const idx of remaining) order.add(idx);
+  return { paths, remaining, order: [...order] };
+}
+
 function buildModel(snap) {
   const scope = snap.scope;
   const pol = scope.policies || {};
@@ -1619,6 +1645,7 @@ class PoliciesView {
       ),
     );
     const ds = defaultState(pol, this.scopeLabel());
+    this.globalCopies = new Map();
     for (const pair of m.pairs.values()) {
       const applying = m.globals.filter((i) => globalApplies(m.rows[i], pair.from, pair.to) && !m.rows[i].inactive).length;
       const countEl = h('span', { class: 'pv-sec-count' });
@@ -1655,12 +1682,18 @@ class PoliciesView {
           ),
         ),
       );
-      this.addSection(table, head, pair.idxs, countEl, { kind: 'pair', from: pair.from, to: pair.to });
+      const sec = this.addSection(table, head, pair.idxs, countEl, { kind: 'pair', from: pair.from, to: pair.to });
+      this.sections.push(sec);
+      sec.globals = h('tbody', { class: 'pv-group', dataset: { kind: 'global' } });
+      sec.fallback = this.defaultBody(cols.length);
+      Object.assign(sec.fallback.dataset, { from: pair.from, to: pair.to });
+      table.append(sec.globals, sec.fallback);
     }
+    this.globalSection = null;
     if (m.globals.length) {
       const countEl = h('span', { class: 'pv-sec-count' });
       const allOff = m.globals.every((i) => m.rows[i].inactive_reason === 'zone-pair');
-      const globalComment = (m.globals.map((i) => m.rows[i].pair_comment).find(Boolean)) || null;
+      this.globalComment = (m.globals.map((i) => m.rows[i].pair_comment).find(Boolean)) || null;
       const head = h(
         'tr',
         { class: 'pv-sec pv-sec-global', dataset: { sec: 'global' } },
@@ -1671,18 +1704,19 @@ class PoliciesView {
             'div',
             { class: 'pv-sec-in' },
             h('span', { class: 'pv-sec-pair' }, h('span', { class: 'pv-sec-name' }, 'Global policies')),
-            this.commentIcon([globalComment, pol.global_trailing_comment], 'the global section'),
-            h('span', { class: 'pv-sec-sub' }, 'checked after the zone-pair policies of each pair they apply to', SEP, countEl),
+            this.commentIcon([this.globalComment, pol.global_trailing_comment], 'the global section'),
+            h('span', { class: 'pv-sec-sub' }, 'matching rules outside the paths shown above', SEP, countEl),
             allOff ? h('span', { class: 'pill reject' }, 'global section deactivated') : null,
             h('span', { class: 'spacer' }),
             h('span', { class: 'pv-sec-then static', title: `Then the default policy: ${ds.action} (${plain(ds.label)})` }, 'no match ', h('span', { class: 'arrow' }, ARROW), h('span', { class: ds.cls === 'permit' ? 'act-permit' : 'act-deny' }, ` ${ds.action}`)),
           ),
         ),
       );
-      this.addSection(table, head, m.globals, countEl, { kind: 'global' });
+      this.globalSection = this.addSection(table, head, m.globals, countEl, { kind: 'global' });
     }
     this.noMatch = h('tbody', { class: 'pv-nomatch', hidden: true }, h('tr', null, h('td', { colspan: String(cols.length) }, h('div', { class: 'pv-nomatch-in' }))));
-    table.append(this.noMatch, this.defaultBody(cols.length));
+    this.finalDefault = this.defaultBody(cols.length);
+    table.append(this.noMatch, this.finalDefault);
     this.table = table;
     this.ctx.dom.put(this.tableHost, h('div', { class: 'pv-tablecard' }, table));
   }
@@ -1706,7 +1740,7 @@ class PoliciesView {
       tbody.append(tr);
     }
     table.append(tbody);
-    this.sections.push({ tbody, idxs, countEl, ...info });
+    return { tbody, idxs, countEl, ...info };
   }
 
   defaultBody(span) {
@@ -1939,7 +1973,8 @@ class PoliciesView {
       return;
     }
     if (t.closest('[data-explain="default"]') || t.closest('tr.is-default')) {
-      this.openExplainer(null, null, { focusDefault: true });
+      const pair = t.closest('tbody')?.dataset;
+      this.openExplainer(pair?.from, pair?.to, { focusDefault: true });
       return;
     }
     const live = t.closest('.pv-live-n');
@@ -1958,7 +1993,7 @@ class PoliciesView {
     if (t.closest('button, a') && !t.closest('.pv-name')) return;
     const selection = window.getSelection();
     if (selection && String(selection).length && !t.closest('button')) return; // the operator is selecting text
-    this.openDetail(Number(tr.dataset.idx));
+    this.openDetail(Number(tr.dataset.idx), { origin: tr });
   }
 
   // ---- query -----------------------------------------------------------------------------------
@@ -2034,40 +2069,80 @@ class PoliciesView {
     });
   }
 
+  // Row events are delegated to the table. Reuse the original row for the
+  // first occurrence, then mirror its query highlights and live count elsewhere.
+  placeGlobals(plan) {
+    const { h } = this;
+    this.globalCopies.clear();
+    for (const { pair, globals, omitted } of plan.paths) {
+      const body = pair.globals;
+      body.hidden = !globals.length && !omitted;
+      if (body.hidden) {
+        body.replaceChildren();
+        continue;
+      }
+      const label = omitted
+        ? h('button', { type: 'button', class: 'pv-sec-then', dataset: { from: pair.from, to: pair.to } },
+            'Show full order including ', String(omitted), ' global policies (large inventory)')
+        : ['Global policies for ', this.v(pair.from), ' → ', this.v(pair.to), ' (shared rules counted once)'];
+      body.replaceChildren(h('tr', { class: 'pv-sec pv-sec-global', dataset: { sec: 'global' } },
+        h('th', { colspan: '8', scope: 'colgroup' }, h('div', { class: 'pv-sec-in' },
+          label, this.commentIcon([this.globalComment, this.model.pol.global_trailing_comment], 'the global section')))));
+      for (const idx of globals) {
+        const tr = this.trs[idx];
+        if (!this.globalCopies.has(idx)) {
+          this.globalCopies.set(idx, []);
+          body.append(tr);
+        } else {
+          const copy = tr.cloneNode(true);
+          this.globalCopies.get(idx).push(copy);
+          body.append(copy);
+        }
+      }
+    }
+    const section = this.globalSection;
+    if (section) {
+      section.tbody.hidden = !plan.remaining.length;
+      for (const idx of plan.remaining) section.tbody.append(this.trs[idx]);
+      section.countEl.textContent = this.fmt.plural(plan.remaining.length, 'policy');
+    }
+    this.finalDefault.hidden = plan.paths.length > 0 && !plan.remaining.length;
+  }
+
   applyFilter(announce) {
     const m = this.model;
     if (!m || !this.table) return;
-    let shown = 0;
-    const order = [];
+    const visible = new Set();
     const viaAny = [];
     const unknown = [];
-    for (const sec of this.sections) {
-      let n = 0;
-      for (const idx of sec.idxs) {
-        const row = m.rows[idx];
-        const res = this.match(row);
-        const vis = res !== false;
-        const tr = this.trs[idx];
-        if (tr && tr.hidden === vis) tr.hidden = !vis;
-        let mark = null;
-        if (vis && res === null) {
-          mark = 'unknown';
-          unknown.push(idx);
-        } else if (vis && this.matchAny && this.matchAny(row) === false) {
-          mark = 'any';
-          viaAny.push(idx);
-        }
-        this.setMark(idx, mark);
-        if (vis) {
-          n += 1;
-          order.push(idx);
-        }
+    m.rows.forEach((row, idx) => {
+      const res = this.match(row);
+      const tr = this.trs[idx];
+      tr.hidden = res === false;
+      if (tr.hidden) return;
+      visible.add(idx);
+      let mark = null;
+      if (res === null) {
+        mark = 'unknown';
+        unknown.push(idx);
+      } else if (this.matchAny && this.matchAny(row) === false) {
+        mark = 'any';
+        viaAny.push(idx);
       }
-      if (sec.tbody.hidden !== (n === 0)) sec.tbody.hidden = n === 0;
+      this.setMark(idx, mark);
+    });
+    for (const sec of this.sections) {
+      const n = sec.idxs.filter((idx) => visible.has(idx)).length;
+      sec.tbody.hidden = sec.globals.hidden = sec.fallback.hidden = !n;
+      if (!n) sec.globals.replaceChildren();
       sec.countEl.textContent = n === sec.idxs.length ? this.fmt.plural(n, 'policy') : `${n} of ${this.fmt.plural(sec.idxs.length, 'policy')}`;
-      shown += n;
     }
+    const plan = evaluationPaths(m.rows, this.sections, m.globals, visible);
+    const shown = visible.size;
+    const order = plan.order;
     this.visible = order;
+    this.highlight();
+    this.placeGlobals(plan);
     const total = m.rows.length;
     const box = this.noMatch.querySelector('.pv-nomatch-in');
     if (!total) {
@@ -2090,7 +2165,6 @@ class PoliciesView {
     if (this.cursor >= 0 && !order.includes(this.cursor)) this.cursor = -1;
     this.renderPressed();
     this.renderQuick();
-    this.highlight();
     this.markSelected();
     if (announce) this.ctx.ui.announce(`Showing ${shown} of ${this.fmt.plural(total, 'policy')}.`);
   }
@@ -2255,9 +2329,9 @@ class PoliciesView {
   scrollToSection(target) {
     if (!this.table) return;
     let el = null;
-    if (target === 'pairs') el = this.sections.find((s) => s.kind === 'pair' && !s.tbody.hidden);
-    else if (target === 'global') el = this.sections.find((s) => s.kind === 'global');
-    el = el ? el.tbody : target === 'default' ? this.table.querySelector('.pv-default') : null;
+    if (target === 'pairs') el = this.sections.find((s) => !s.tbody.hidden)?.tbody;
+    else if (target === 'global') el = this.table.querySelector('tbody[data-kind="global"]:not([hidden])');
+    else if (target === 'default') el = this.table.querySelector('.pv-default:not([hidden])');
     if (!el) el = this.table;
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     el.scrollIntoView({ block: 'start', behavior: reduced ? 'auto' : 'smooth' });
@@ -2301,6 +2375,9 @@ class PoliciesView {
             )
           : h('span', { class: 'pv-live-0', title: 'No session in the last Sessions poll' }, '0'),
       );
+    }
+    for (const [idx, copies] of this.globalCopies) {
+      for (const copy of copies) copy.querySelector('.c-live').replaceWith(this.liveCells[idx].cloneNode(true));
     }
     // matrix: per pair, from names used by exactly one zone pair
     const pairLive = new Map();
@@ -2448,14 +2525,16 @@ class PoliciesView {
     if (on === this.markedIdx) return;
     const prev = this.trs[this.markedIdx];
     if (prev) prev.removeAttribute('aria-selected');
+    for (const copy of this.globalCopies.get(this.markedIdx) || []) copy.removeAttribute('aria-selected');
     const next = this.trs[on];
     if (next) next.setAttribute('aria-selected', 'true');
+    for (const copy of this.globalCopies.get(on) || []) copy.setAttribute('aria-selected', 'true');
     this.markedIdx = on;
   }
 
   // ---- detail panel ----------------------------------------------------------------------------
 
-  openDetail(idx, { push = true, refresh = false } = {}) {
+  openDetail(idx, { push = true, refresh = false, origin = null } = {}) {
     const m = this.model;
     const row = m && m.rows[idx];
     if (!row) return;
@@ -2496,7 +2575,7 @@ class PoliciesView {
     // The shell resets the scroll while the panel is still hidden; reset it again once shown.
     if (!refresh && opened && opened.el) opened.el.scrollTop = 0;
     this.markSelected();
-    const tr = this.trs[idx];
+    const tr = origin || this.trs[idx];
     if (tr && !tr.hidden && !refresh) tr.scrollIntoView({ block: 'nearest' });
     if (!refresh && wasSel !== row.id) this.saveRoute(push);
   }
