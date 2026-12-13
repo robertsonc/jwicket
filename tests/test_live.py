@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import threading
+import time
 import unittest
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -1000,6 +1001,33 @@ class ListSlotTests(LiveHttpBase):
             first.release.set()
             a.join(10)
         self.assertEqual(a_out[0][0], 200)
+
+    def test_waiting_for_the_slot_does_not_hold_the_operators_own_session(self) -> None:
+        # Review of #145: the waiting list must not keep the operator's device session, or their own
+        # health and summary reads would queue behind another operator's list.
+        first, first_cookie = self.operator("op1")
+        second, second_cookie = self.operator("op2")
+        first.release.clear()
+        a, a_out = self.in_thread("/api/sessions", first_cookie)
+        self.assertTrue(first.entered.wait(5))
+        b, b_out = self.in_thread("/api/sessions", second_cookie)
+        try:
+            deadline = time.monotonic() + 5
+            while not any(p.get("summary") for n, p in second.calls) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.05)  # op2's list is now waiting for the slot
+            self.assertEqual(self.lists(second), [])
+            for path in ("/api/sessions?rows=none", "/api/health"):
+                with self.subTest(path=path):
+                    started = time.monotonic()
+                    self.assertEqual(self.get(path, second_cookie)[0], 200)
+                    self.assertLess(time.monotonic() - started, 1.0)
+        finally:
+            first.release.set()
+            a.join(10)
+            b.join(10)
+        self.assertEqual([r[0] for r in a_out + b_out], [200, 200])
+        self.assertEqual(self.tally["most"], 1)
 
 
 class SummaryOnlyTests(LiveHttpBase):

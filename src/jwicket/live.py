@@ -224,17 +224,19 @@ def _read_table(app: App, sess: WebSession, filters: Dict[str, str], limit: int)
         # 3. Rows, only when the match count is known to be safe to pull through the routing
         # engine. The guard fails closed: no count, no list.
         refusal = _guard(counted, gauge, matching, filters)
-        if refusal is not None:
-            table = refusal
-        else:
-            try:
-                with list_slot(app):
-                    reply = sess.device.rpc("get-flow-session-information", **kwargs)
-                table = sessmod.parse_sessions(reply, limit)
-            except SessionLost:
-                raise
-            except JunosError as err:
-                table = {**_panel_error(err, "session list"), "rows": []}
+    if refusal is not None:
+        return gauge, matching, refusal
+    # The list waits for the daemon's one list slot without holding this operator's device session,
+    # so their health, summary and log reads are not queued behind another operator's list (#145).
+    # Locks are always taken slot first, then session; no path takes them the other way round.
+    with list_slot(app), device_turn(sess):
+        try:
+            reply = sess.device.rpc("get-flow-session-information", **kwargs)
+            table = sessmod.parse_sessions(reply, limit)
+        except SessionLost:
+            raise
+        except JunosError as err:
+            table = {**_panel_error(err, "session list"), "rows": []}
     return gauge, matching, table
 
 
