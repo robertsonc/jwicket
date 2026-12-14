@@ -7,7 +7,8 @@
 //
 // Live diff: rows are keyed by id. New rows wash gold; rows that disappeared stay one poll struck
 // through, then leave. Each session's byte counters are remembered (memory only, this tab, for the
-// session's lifetime) to compute a live rate from the delta between polls and to draw its sparkline.
+// session's lifetime) to compute a live rate from the delta between polls and to draw its sparkline
+// (sessionRate: per direction, fresh reads only; a missing or lowered counter rebaselines).
 // Nothing read from the device is written to browser storage; localStorage holds UI preferences only
 // (columns, interval, facets rail).
 //
@@ -180,6 +181,40 @@ function sum(a, b) {
   if (x === null && y === null) return null;
   return (x || 0) + (y || 0);
 }
+
+/** A byte counter as the device sent it: a non-negative safe integer, else null (missing). */
+function counter(n) {
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+/**
+ * One poll's rate for a session (#140, as Zone pairs measures, zonepairs.js): compared per direction,
+ * against the previous fresh read's counters and receipt time. A live rate needs both directions in
+ * both reads and neither counter lower; anything else is said as it is and becomes the new baseline.
+ * kind: live (between two polls), average (since the session started: a first read, or the first
+ * complete read after a new baseline),
+ * partial (one direction's counter missing), unavailable (both missing), reset (a counter went down).
+ */
+function sessionRate(base, cur, seconds, duration) {
+  if (cur.in === null && cur.out === null) return { rate: null, kind: 'unavailable' };
+  if (cur.in === null || cur.out === null) return { rate: null, kind: 'partial' };
+  if (base && base.in !== null && base.out !== null && seconds > 0) {
+    if (cur.in < base.in || cur.out < base.out) return { rate: null, kind: 'reset' };
+    const rate = (cur.in - base.in + cur.out - base.out) / seconds;
+    if (Number.isFinite(rate)) return { rate, kind: 'live' };
+  }
+  const dur = Number(duration);
+  return { rate: Number.isFinite(dur) && dur > 0 ? (cur.in + cur.out) / dur : null, kind: 'average' };
+}
+
+/** What a session's rate is, in words, by its kind (the table's tooltip, the detail panel). */
+const RATE_KIND_TEXT = {
+  live: 'bytes per second between the last two polls',
+  average: 'dim, the average since the session started; the live rate appears after the next poll',
+  partial: 'one direction\'s byte counter is missing from this read; the live rate appears after two complete reads',
+  unavailable: 'the device sent no byte counters for this session in this read',
+  reset: 'a byte counter went down since the last poll; the live rate appears after the next poll',
+};
 
 function ipSortKey(ip) {
   if (!ip) return null;
@@ -669,7 +704,8 @@ export class SessionsView {
     this.history = [];
 
     // diff state (per device-filter set)
-    this.known = new Map(); // id -> { firstAt, lastBytes, lastAt, hist: [rate], newAt, polls }
+    // id -> { firstAt, base: { in, out } bytes, baseAt, rate, kind, hist: [live rate], newAt, polls }
+    this.known = new Map();
     this.current = []; // view-model rows of the last poll
     this.ended = new Map(); // id -> view-model row (struck, one poll)
     this.prevIds = null;
@@ -1446,7 +1482,10 @@ export class SessionsView {
       const data = res.data || {};
       const table = data.sessions;
       const st = table?.status;
-      const unreadable = !TABLE_STATUSES.has(st) || (st === 'ok' && !Array.isArray(table.rows));
+      // A list that counts sessions but carries none contradicts itself: never read it as every
+      // session ending (issue #137; the server answers such a list as failed).
+      const unreadable = !TABLE_STATUSES.has(st) || (st === 'ok' && (!Array.isArray(table.rows)
+        || (table.rows.length === 0 && Number(table.device_count) > 0)));
       this.slowS = 0;
       if (unreadable || st === 'failed' || (st === 'count-unknown' && table.reason === 'summary-failed')) {
         // Like a failed request, an unreadable table or transient device failure at HTTP 200
@@ -1558,6 +1597,7 @@ export class SessionsView {
   resetDiff() {
     this.pairs.reset();
     this.known.clear();
+    this.sampleStamp = null;
     this.ended.clear();
     this.prevIds = null;
     this.prevComplete = false;
@@ -1579,6 +1619,17 @@ export class SessionsView {
     // The read time as the server stamped it (whole seconds), for telling a reused session id apart.
     const readMs = Date.parse((data.meta && data.meta.read_at) || '');
     const readAt = Number.isFinite(readMs) ? readMs : now;
+    // A reply that repeats a read already applied (the server's read time has not moved, or a reused
+    // reply without one) shows the same rates and leaves every baseline and history unchanged (#140).
+    const freshRead = Number.isFinite(readMs)
+      ? !(Number.isFinite(this.sampleStamp) && readMs === this.sampleStamp)
+      : !(data.meta && data.meta.reused === true);
+    // A read time earlier than the last one (the device's clock was stepped back, or another routing
+    // engine answered): no rate is measured across it, and every session starts a new baseline, as
+    // Zone pairs resets on a stamp that went back (zonepairs.js). Treating it as a repeat instead
+    // would freeze the last live rates until the clock passed the old stamp.
+    const rebase = freshRead && Number.isFinite(readMs) && Number.isFinite(this.sampleStamp) && readMs < this.sampleStamp;
+    if (freshRead) this.sampleStamp = Number.isFinite(readMs) ? readMs : null;
     this.payload = data;
     this.payloadDeviceKey = this.deviceKey;
     this.readAt = now;
@@ -1635,31 +1686,38 @@ export class SessionsView {
         if (k && ((startKey !== null && typeof k.startKey === 'string' && startKey !== k.startKey)
           || (startKey === null && startCalc !== null && Number.isFinite(k.startCalc) && Math.abs(startCalc - k.startCalc) > 2000)
           || (Number.isFinite(dur) && Number.isFinite(k.dur) && dur < k.dur))) {
-          k = { firstAt: now, lastBytes: null, lastAt: 0, hist: [], newAt: now, polls: 0 };
+          k = { firstAt: now, base: null, baseAt: 0, hist: [], newAt: now, polls: 0 };
           this.known.set(id, k);
         }
         if (!k) {
-          k = { firstAt: now, lastBytes: null, lastAt: 0, hist: [], newAt: this.prevIds !== null && reliable ? now : 0, polls: 0 };
+          k = { firstAt: now, base: null, baseAt: 0, hist: [], newAt: this.prevIds !== null && reliable ? now : 0, polls: 0 };
           this.known.set(id, k);
         }
         if (startKey !== null) k.startKey = startKey;
         if (startCalc !== null && !Number.isFinite(k.startCalc)) k.startCalc = startCalc;
         if (Number.isFinite(dur)) k.dur = dur;
-        let rate = null;
-        let live = false;
-        if (k.lastBytes !== null && Number.isFinite(bytes) && now > k.lastAt) {
-          rate = Math.max(0, (bytes - k.lastBytes) / ((now - k.lastAt) / 1000));
-          live = true;
-          k.hist.push(rate);
-          if (k.hist.length > RATE_HISTORY) k.hist.shift();
-        } else if (Number.isFinite(bytes) && Number(raw.duration) > 0) {
-          rate = bytes / Number(raw.duration);
+        const cur = { in: counter(a.bytes), out: counter(b.bytes) };
+        let rate;
+        let kind;
+        if (freshRead) {
+          ({ rate, kind } = sessionRate(rebase ? null : k.base, cur, (now - k.baseAt) / 1000, raw.duration));
+          if (kind === 'live') {
+            k.hist.push(rate);
+            if (k.hist.length > RATE_HISTORY) k.hist.shift();
+          }
+          k.base = cur;
+          k.baseAt = now;
+          k.rate = rate;
+          k.kind = kind;
+          k.polls += 1;
+        } else if (k.kind !== undefined) {
+          ({ rate, kind } = k); // a repeated read: the rate already shown, nothing sampled
+        } else {
+          ({ rate, kind } = sessionRate(null, cur, 0, raw.duration));
         }
-        k.lastBytes = Number.isFinite(bytes) ? bytes : k.lastBytes;
-        k.lastAt = now;
-        k.polls += 1;
+        const live = kind === 'live';
         if (raw.location) hasLocation = true;
-        rows.push(this.viewModel(raw, { id, bytes, pkts, rate, live, k, idx }));
+        rows.push(this.viewModel(raw, { id, bytes, pkts, rate, live, kind, k, idx }));
       }
       // Ended: in the previous poll, gone now (only when both lists were complete).
       for (const [id, r] of this.ended) if (r._endedPoll < this.polls) this.ended.delete(id);
@@ -1738,11 +1796,12 @@ export class SessionsView {
   }
 
   /** The row as the table uses it: the API row itself (fresh from this poll), annotated in place. */
-  viewModel(raw, { id, bytes, pkts, rate, live, k, idx }) {
+  viewModel(raw, { id, bytes, pkts, rate, live, kind, k, idx }) {
     const r = raw;
     r.id = id;
     r.rate = rate;
     r._live = live;
+    r._rateKind = kind;
     r._bytes = bytes;
     r._pkts = pkts;
     r._newAt = k.newAt;
@@ -2694,7 +2753,7 @@ export class SessionsView {
       case 'pkts': return `${a.packets}|${b.packets}`;
       case 'rate': {
         const w = this.maxRate > 0 && Number.isFinite(r.rate) ? Math.round(Math.sqrt(r.rate / this.maxRate) * 100) : 0;
-        return `${Boolean(r._ended)}|${r._live}|${rateShort(r.rate, this.fmt)}|${w}`;
+        return `${Boolean(r._ended)}|${r._live}|${r._rateKind}|${rateShort(r.rate, this.fmt)}|${w}`;
       }
       case 'dur': return String(r.duration);
       case 'timeout': return `${r.timeout}|${r.configured_timeout}`;
@@ -2800,10 +2859,12 @@ export class SessionsView {
         const w = this.maxRate > 0 && Number.isFinite(r.rate) ? Math.sqrt(r.rate / this.maxRate) : 0;
         const bar = h('i', null);
         bar.style.setProperty('--w', `${Math.round(w * 100)}%`);
-        // A live rate (from two polls) is bright; the average since the start is dim, no glyph.
+        // A live rate (from two polls) is bright; the average since the start is dim, no glyph; a
+        // partial, missing or reset counter shows no rate and says why.
+        const why = RATE_KIND_TEXT[r._rateKind] || RATE_KIND_TEXT.average;
         return h(
           'span',
-          { class: ['sx-rate', r._live ? 'live' : 'avg'], title: r._ended ? 'ended' : `${fmt.rate(r.rate)}: ${r._live ? 'bytes per second between the last two polls' : 'dim, the average since the session started; the live rate appears after the next poll'}` },
+          { class: ['sx-rate', r._live ? 'live' : 'avg'], title: r._ended ? 'ended' : Number.isFinite(r.rate) ? `${fmt.rate(r.rate)}: ${why}` : `No rate: ${why}` },
           h('span', { class: 'sx-rate-v num' }, r._ended || !Number.isFinite(r.rate) ? DASH : rateShort(r.rate, fmt)),
           h('span', { class: 'sx-rbar', 'aria-hidden': 'true' }, bar),
         );
@@ -2964,7 +3025,7 @@ export class SessionsView {
     const n = r.nat || {};
     const b = r.out || {};
     return [this.statusOf(r).cls, a.src, a.sport, a.dst, a.dport, a.proto, r.policy, r.application, n.source, n.destination, b.src, b.sport, b.dst, b.dport,
-      r._ended, r._live, rateShort(r.rate, this.fmt), b.bytes, r.duration].join('|');
+      r._ended, r._live, r._rateKind, rateShort(r.rate, this.fmt), b.bytes, r.duration].join('|');
   }
 
   /**
@@ -3525,7 +3586,7 @@ export class SessionsView {
       packets_from_client: a.packets,
       packets_from_server: b.packets,
       rate_bytes_per_s: Number.isFinite(r.rate) ? Math.round(r.rate) : '',
-      rate_kind: r._live ? 'live' : 'average',
+      rate_kind: r._rateKind || (r._live ? 'live' : 'average'),
       duration_s: r.duration,
       timeout_s: r.timeout,
       configured_timeout_s: r.configured_timeout,
@@ -3807,7 +3868,13 @@ class SessionDetail {
     const hist = k ? k.hist.slice() : [];
     this.rateEl.textContent = state !== 'live' || !Number.isFinite(r.rate) ? DASH : fmt.rate(r.rate);
     this.rateEl.classList.toggle('avg', state !== 'live' || !r._live);
-    this.rateSub.textContent = state !== 'live' ? (state === 'ended' ? 'ended' : 'not listed') : r._live ? 'between the last two polls' : 'average since start (live rate after the next poll)';
+    const sub = {
+      live: 'between the last two polls',
+      partial: 'a byte counter is missing (live rate after two complete reads)',
+      unavailable: 'no byte counters in this read',
+      reset: 'a byte counter went down (live rate after the next poll)',
+    };
+    this.rateSub.textContent = state !== 'live' ? (state === 'ended' ? 'ended' : 'not listed') : sub[r._rateKind] || 'average since start (live rate after the next poll)';
     const enough = hist.length >= 3; // the sparkline draws from three points
     this.spark.el.hidden = !enough;
     this.sparkPh.hidden = enough;
@@ -3831,7 +3898,7 @@ class SessionDetail {
       this.wingNums = [];
       const head = h('tr', null, ['Wing', 'Source', 'Destination', 'Interface', 'Packets', 'Bytes'].map((t, i) => h('th', { class: i >= 4 ? 'num-col' : null, scope: 'col' }, t)));
       const row = (label, wing, srcKey, dstKey) => {
-        if (!wing) return h('tr', null, h('td', null, label), h('td', { colspan: '5', class: 'faint' }, 'no reverse wing (one-winged session)'));
+        if (!wing) return h('tr', null, h('td', null, label), h('td', { colspan: '5', class: 'faint' }, label === '→ request' ? 'forward wing not in the reply' : 'no reverse wing (one-winged session)'));
         const pk = h('td', { class: 'num num-col' }, '');
         const by = h('td', { class: 'num num-col' }, '');
         this.wingNums.push([pk, by, label === '→ request' ? 'in' : 'out']);
