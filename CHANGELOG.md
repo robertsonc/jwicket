@@ -40,6 +40,10 @@ commits between the tags, and say so.
 
 ### Changed
 
+- **Zone pairs** refreshes the matrix or detail view once per successful poll (#144). If a poll starts on time but runs long, the view stops showing stale traffic and keeps the previous counters for that read for up to 30 seconds. A fresh reply can then show rates over the full elapsed time (#161).
+- **Concurrent tabs** in the same web session can share the result of an identical read that completes within the five-second wait, even when the ordinary reuse window expires during the read (#160). The window for later requests stays unchanged.
+- **Sessions XML parsing** groups the fields of each session and wing and reuses validated per-node counts. The device queries and 500-match limit stay unchanged.
+
 - **Sessions no longer reads an unreadable list as every session ending.** A list reply with no `flow-session-information`, or whose `displayed-session-count` differs from the rows in the same reply (per node on a cluster), or that has neither rows nor a count, is now `failed` with reason `unreadable-list`, so the browser keeps the last rows and read time and retries; a list counting 0 with no rows is still a valid empty list, and the browser also treats an `ok` list with no rows and a positive count as unreadable (verified with synthetic replies in the HTTP and browser retention tests only).
 - **Sessions: a lone `Out` wing is used once** (#138). In `src/jwicket/junos/sessions.py` a wing labelled `In` or `Out` fills only its own side; only an unlabelled wing stands in for the forward wing. A reply with only an `Out` wing now has `in: null`, its bytes and packets are counted once, no source or destination NAT is inferred, and the detail panel says the forward wing is not in the reply. Verified with synthetic replies only (parser, HTTP harness and view model tests).
 - **Sessions rates** (#140). The rate column, the detail panel's rate history and the export's `rate_kind` now compare each direction's byte counter between two fresh reads: a missing counter is shown as partial or unavailable, a counter that went down as a reset, each with no rate and a new baseline, and a reused read (same `meta.read_at`) leaves rates and history unchanged; a measured zero stays live and apart from the first read's lifetime average (verified with synthetic inputs in `tests/js/sessions-rates.test.mjs`, not on a device).
@@ -47,6 +51,7 @@ commits between the tags, and say so.
 
 ### Known limitations
 
+- The polling changes were checked with local HTTP fixtures, Node tests and recorded data. Browser frame timing and on-device performance still need verification.
 - That every Junos release, and a chassis cluster's per-node list, reports a `displayed-session-count` equal to the sessions it lists is inferred from the two recorded standalone lists (SRX4100 25.2R1-S1.4, vSRX 24.4R2-S3.5); a release that does not would see its session list fail as unreadable (Q-REL-01).
 - Whether an SRX ever lists a session with only one labelled wing is unknown: #138 was found with a synthetic reply, and no recorded device reply has one.
 - Whether a device ever omits one direction's session byte counters, or lowers them within one session, is unknown; the Sessions partial, unavailable and reset rate states were exercised with synthetic inputs only.

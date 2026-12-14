@@ -7,11 +7,14 @@ import json
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from unittest.mock import patch
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
+from jwicket import api
 from jwicket.api import App, build_router
 from jwicket.auth.sessions import SessionStore
 from jwicket.auth.throttle import LoginThrottle
@@ -1276,6 +1279,121 @@ class SummaryOnlyTests(LiveHttpBase):
         self.assertNotIn("cached", data["summary"])
         self.assertIsNone(data["matching"])
         self.assertEqual(data["sessions"]["status"], "not-requested")
+
+
+class SlowListTests(LiveHttpBase):
+    """#160. The read's lifetime and the cache window are independent."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.device = SessionsDevice(xml(SUMMARY_OK.format(n=1)))
+        rpc = self.device.rpc
+
+        def hold_list(name: str, **params: Any) -> Any:
+            if not params.get("summary"):
+                self.started.set()
+                self.release.wait(5)
+            return rpc(name, **params)
+
+        self.device.rpc = hold_list  # type: ignore[method-assign]
+        token, self.session = self.app.sessions.create(
+            user="op", backend="fixture", device=self.device, source="127.0.0.1"
+        )
+        self.op = f"{COOKIE_PLAIN}={token}"
+
+    def pair(self, elapsed: float) -> Tuple[Any, Any]:
+        # Advance the application clock only once the second request has joined the first.
+        wait = api._wait_for_read
+
+        def joined(*args: Any) -> Any:
+            self.clock.now += elapsed
+            self.release.set()
+            return wait(*args)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(self.get, "/api/sessions", self.op)
+            try:
+                self.assertTrue(self.started.wait(5))
+                with patch.object(api, "_wait_for_read", joined):
+                    second = self.get("/api/sessions", self.op)
+            finally:
+                self.release.set()
+            return first.result(), second
+
+    def check_handoff(self, elapsed: float) -> None:
+        (status, _, original), (other, _, shared) = self.pair(elapsed)
+        self.assertEqual((status, other), (200, 200))
+        self.assertNotIn("reused", original["meta"])
+        self.assertIs(shared["meta"]["reused"], True)
+        self.assertIs(shared["meta"]["joined"], True)
+        self.assertNotIn("joined", original["meta"])
+        self.assertEqual(shared["meta"]["read_at"], original["meta"]["read_at"])
+        self.assertEqual(shared["sessions"], original["sessions"])
+        self.assertEqual(len(self.device.calls), 2)  # one summary and one list
+        self.assertEqual(self.session.inflight, {})
+        self.assertEqual(self.session.reuse_waiters, {})
+        if elapsed >= api.REUSE_MAX_S:
+            self.assertEqual(self.session.reuse, {})
+        # A later request is past the original 1.5 s window, even if the handoff just happened.
+        status, _, fresh = self.get("/api/sessions", self.op)
+        self.assertEqual(status, 200)
+        self.assertNotIn("reused", fresh["meta"])
+        self.assertEqual(len(self.device.calls), 4)
+
+    def test_only_the_waiting_tab_joins_a_live_read(self) -> None:
+        (_, _, original), (_, _, shared) = self.pair(0.15)
+        status, _, cached = self.get("/api/sessions", self.op)
+        self.assertEqual(status, 200)
+        self.assertNotIn("joined", original["meta"])
+        self.assertIs(shared["meta"]["joined"], True)
+        self.assertIs(cached["meta"]["reused"], True)
+        self.assertNotIn("joined", cached["meta"])
+        self.assertEqual(cached["meta"]["read_at"], shared["meta"]["read_at"])
+        self.assertEqual(len(self.device.calls), 2)
+
+    def test_handoff_past_sessions_window(self) -> None:
+        self.check_handoff(1.65)
+
+    def test_handoff_past_cache_lifetime(self) -> None:
+        self.check_handoff(2.2)
+
+    def test_lost_session_releases_waiter_without_payload(self) -> None:
+        from jwicket.junos.errors import SessionLost
+
+        self.device.listing = SessionLost("lost")
+        (status, _, _), (other, _, error) = self.pair(2.2)
+        self.assertEqual((status, other, error["reason"]), (401, 429, "busy"))
+        self.assertEqual(self.session.reuse_waiters, {})
+        self.assertEqual(self.session.inflight, {})
+        self.assertEqual(self.session.reuse, {})
+
+    def test_timeout_and_nonidentical_reads_do_not_join(self) -> None:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(self.get, "/api/sessions", self.op)
+            try:
+                self.assertTrue(self.started.wait(5))
+                for query in ("dport=443", "limit=10"):
+                    status, _, data = self.get("/api/sessions?" + query, self.op)
+                    self.assertEqual((status, data["reason"]), (429, "rate"))
+                # The same account in a different sign-in must read its own device. Make it
+                # refuse at the count check, so the test needs no parallel list RPCs (#145).
+                other = SessionsDevice(xml(SUMMARY_OK.format(n=S.MAX_UNFILTERED + 1)))
+                token, _ = self.app.sessions.create(user="op", backend="fixture", device=other, source="127.0.0.1")
+                status, _, data = self.get("/api/sessions", f"{COOKIE_PLAIN}={token}")
+                self.assertEqual(status, 200)
+                self.assertNotIn("reused", data["meta"])
+                self.assertEqual(data["sessions"]["status"], "refused")
+                self.assertEqual(len(other.calls), 1)
+                with patch.object(api, "SESSION_WAIT_S", 0):
+                    status, headers, data = self.get("/api/sessions", self.op)
+                self.assertEqual((status, headers["retry-after"], data["reason"]), (429, "2", "busy"))
+                self.assertEqual(self.session.reuse_waiters, {})
+            finally:
+                self.release.set()
+            self.assertEqual(first.result()[0], 200)
+            self.assertEqual(len(self.device.calls), 2)
 
 
 class ReuseTests(LiveHttpBase):
