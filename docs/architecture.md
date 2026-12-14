@@ -1012,6 +1012,15 @@ the browser stops polling while its tab is hidden
 30 s and the session list every 120 s, 3 RPCs a minute, which is owner decision OD-10's default
 (the owner may veto it; a faster gauge costs one RPC per read), and system health every 10 s.
 
+[Polling diagnostics](specs/004-live-sessions-and-logs.md#59-polling-diagnostics-ac-004-42-and-ac-004-43)
+measure the existing list path. A result keeps its opaque sample ID and original durations through
+the normal reuse window. Each response carries its own JSON encoding time. The view retains at
+most 20 sample IDs and numeric stage measurements for the current query, in memory. Expanding
+diagnostics makes no requests. A five-second wait starts after the previous response, so a
+five-second delay plus a two-second read already yields about seven seconds between receipts.
+See the [acquisition comparison](test-plans/session-acquisition.md) for measured historical costs
+and open questions about alternative sources.
+
 **Worked estimate (inferred).** One operator on the session list with a filter at 5 s sends about
 26 RPCs a minute, so about 26 `UI_NETCONF_CMD` lines a minute land in every syslog file that takes
 LOG_AUTH at info. Four operators send about 100. One operator tailing a log file near its 1 MB

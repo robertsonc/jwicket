@@ -130,6 +130,16 @@ After an abort: wait for phase-0 levels, record what happened, and ask before re
 | CPU and load-average header of `show system processes extensive` | Collector, every 30 s (every 1 s in phase 1) | 0, 1 |
 | Canary loss and latency; CLI timings | Canary | All |
 
+### Interpreting the Sessions measurements
+
+On instrumented builds the HTTP driver keeps the original `sample_id`, `timing_ms` stages,
+`joined` and per-response `encode_ms` in its per-read summaries. Use `reused` and `joined` to
+distinguish deliveries from device reads. Compare unique IDs only within the same operator and
+query. Missing fields on older builds are unavailable. The NETCONF emulator has separate clocks
+and omits browser and daemon work. See the [acquisition comparison](session-acquisition.md)
+for the stage boundaries, historical split and a smaller browser comparison. A management ping
+alone does not cover the through-device canary in section 3.
+
 ## 7. Pass and fail, per criterion
 
 The owner accepted the values in brackets as budgets B1 to B6 on 2026-11-29 (D22); they are

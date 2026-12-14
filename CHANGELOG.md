@@ -38,6 +38,14 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+### Changed
+
+- **Sessions → Polling diagnostics** separates the original device read from delivery to this tab. It shows the last stage timings, fresh receipt gap and age, plus p50 and p95 over up to 20 fresh reads for the current query. Session list responses include a sample ID, stage durations and a JSON encoding time. No additional device reads are issued.
+
+### Known limitations
+
+- Polling diagnostics have fixture coverage only. RPC time includes transport and XML handling. Browser update time excludes paint. Hardware overhead, rendered layout and SRX4100 performance remain unverified.
+
 ## v0.1.0.dev9 (2026-12-14)
 
 ### Changed
