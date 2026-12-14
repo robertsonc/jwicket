@@ -72,6 +72,10 @@ export class ZonePairs {
     this.reset();
   }
 
+  begin(startedAt) {
+    if (this.samples.begin(startedAt)) this.render();
+  }
+
   observe(data, marked) {
     const v = this.view;
     if (v.paused || v.idle || document.hidden) return;
@@ -80,7 +84,7 @@ export class ZonePairs {
     const scope = JSON.stringify([v.deviceKey, v.ctx.store.scope, data.meta?.read_as,
       snap?.device?.hostname, ha?.mode, ha?.local_node, ha?.redundancy_groups]);
     this.samples.observe({ scope, at: performance.now(), ttl: v.intervalS() * 2000,
-      readAt: data.meta?.read_at, table: data.sessions, marked });
+      readAt: data.meta?.read_at, reused: data.meta?.reused, table: data.sessions, marked });
   }
 
   interrupt() {
@@ -90,7 +94,7 @@ export class ZonePairs {
   }
 
   expire() {
-    if (this.samples.sample && performance.now() >= this.samples.deadline) this.interrupt();
+    if (this.samples.expire(performance.now())) this.render();
   }
 
   button(key, label, action, cls = 'btn sm') {
@@ -131,13 +135,14 @@ export class ZonePairs {
       this.el.replaceChildren();
       return;
     }
-    if (this.samples.sample && performance.now() >= this.samples.deadline) this.samples.reset();
+    this.samples.expire(performance.now());
     const sample = this.samples.sample;
     if (!sample || v.stale || v.failure || v.limited || v.paused || v.idle || document.hidden) {
       this.stop();
       this.el.textContent = table.truncated ? 'Incomplete session list. Narrow the device filters.'
         : v.paused || v.idle ? 'Reads paused. Resume to sample traffic.'
         : v.failure ? 'Read failed. Waiting for recovery.' : v.limited ? 'Waiting for the device read limit.'
+        : this.samples.collectUntil ? 'Rates paused. The next session list is still being read.'
         : 'Waiting for a fresh, complete session list.';
       return;
     }

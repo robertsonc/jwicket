@@ -1418,6 +1418,7 @@ export class SessionsView {
     ctl.key = this.deviceKey;
     ctl.startedAt = performance.now();
     this.inflight = ctl;
+    this.pairs?.begin?.(ctl.startedAt);
     const seq = (this.pollSeq += 1);
     const key = this.deviceKey;
     this.strip.classList.add('reading');

@@ -84,18 +84,53 @@ export function classify(raw, marked) {
   return { unique, backups, missing, duplicates, unresolved };
 }
 
+// Match the browser's request timeout (api.js). A slow read may keep a
+// counter baseline, never visible traffic, for at most this long.
+const MAX_COLLECTION_MS = 30000;
+
 export class SessionSamples {
   constructor() { this.reset(); }
 
   reset() {
+    this.scope = this.stamp = null;
+    this.discard();
+  }
+
+  // Keep the last stamp on expiry so replaying it cannot revive a sample.
+  discard() {
     this.last = new Map();
-    this.at = this.scope = this.stamp = this.sample = null;
-    this.deadline = 0;
+    this.at = this.sample = null;
+    this.deadline = this.collectUntil = 0;
+  }
+
+  // Sessions waits after each reply. Count one timely request's collection
+  // time separately from that wait. A replacement cannot inherit the hold.
+  begin(startedAt) {
+    if (this.at === null) return false;
+    if (this.collectUntil || !Number.isFinite(startedAt) || startedAt < this.at || startedAt >= this.deadline) {
+      this.discard();
+      return true;
+    }
+    this.collectUntil = startedAt + MAX_COLLECTION_MS;
+    return false;
+  }
+
+  // Return true only when the widget needs to change. At the display
+  // deadline stop motion and release all rows, even during a timely read.
+  // Keep only compact counters until that request completes or times out.
+  expire(at) {
+    if (this.at === null) return false;
+    if (at < this.deadline && (!this.collectUntil || at < this.collectUntil)) return false;
+    const visible = this.sample !== null;
+    this.sample = null;
+    if (at < this.collectUntil) return visible;
+    this.discard();
+    return true;
   }
 
   // Monotonic receipt time for rates. The server's whole-second read time
   // detects cached replies, which must not extend the original deadline.
-  observe({ scope, at, readAt, ttl, table, marked }) {
+  observe({ scope, at, readAt, ttl, table, marked, reused = false }) {
     const stamp = Date.parse(readAt);
     if (!present(scope) || !Number.isFinite(at) || !Number.isFinite(stamp) ||
         table?.status !== 'ok' || table.truncated !== false || !Array.isArray(table.rows)) {
@@ -103,8 +138,17 @@ export class SessionSamples {
       return null;
     }
     if (scope !== this.scope) this.reset();
-    if (this.stamp === stamp) return this.sample;
-    if (this.at !== null && (stamp < this.stamp || at <= this.at || at >= this.deadline)) this.reset();
+    if (reused || this.stamp === stamp) {
+      // A cache hit ends the request without a new observation. Only keep
+      // showing the same sample if it is still fresh in this tab.
+      if (this.stamp !== stamp) this.reset();
+      this.collectUntil = 0;
+      this.expire(at);
+      return this.sample;
+    }
+    this.expire(at);
+    this.collectUntil = 0;
+    if (this.at !== null && (stamp < this.stamp || at <= this.at)) this.reset();
     const seconds = this.at === null ? null : (at - this.at) / 1000;
     const next = new Map(), rates = new Map(), pending = new Set();
     const sets = classify(table.rows, marked);
