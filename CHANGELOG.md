@@ -38,6 +38,8 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+## v0.1.0.dev9 (2026-12-14)
+
 ### Changed
 
 - **Zone pairs** refreshes the matrix or detail view once per successful poll (#144). If a poll starts on time but runs long, the view stops showing stale traffic and keeps the previous counters for that read for up to 30 seconds. A fresh reply can then show rates over the full elapsed time (#161).
