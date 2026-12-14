@@ -1446,7 +1446,10 @@ export class SessionsView {
       const data = res.data || {};
       const table = data.sessions;
       const st = table?.status;
-      const unreadable = !TABLE_STATUSES.has(st) || (st === 'ok' && !Array.isArray(table.rows));
+      // A list that counts sessions but carries none contradicts itself: never read it as every
+      // session ending (issue #137; the server answers such a list as failed).
+      const unreadable = !TABLE_STATUSES.has(st) || (st === 'ok' && (!Array.isArray(table.rows)
+        || (table.rows.length === 0 && Number(table.device_count) > 0)));
       this.slowS = 0;
       if (unreadable || st === 'failed' || (st === 'count-unknown' && table.reason === 'summary-failed')) {
         // Like a failed request, an unreadable table or transient device failure at HTTP 200

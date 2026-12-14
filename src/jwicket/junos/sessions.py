@@ -325,6 +325,39 @@ def _node_count(reply: Element) -> int:
     return sum(1 for e in reply.iter() if local(e.tag) == "multi-routing-engine-item")
 
 
+def _unreadable_list(reply: Element) -> Optional[str]:
+    """Why a list reply cannot be read as the matching sessions, or None when it can.
+
+    Checked within this one reply only, never against the earlier summary (its active count includes
+    invalidated sessions, and flows change between the two RPCs). Each node (each
+    ``multi-routing-engine-item``, or the whole reply when there is none) must hold a
+    ``flow-session-information``; where it reports ``displayed-session-count`` (summed over its
+    SPUs), that count must equal the ``flow-session`` elements it holds; and a node with no rows must
+    report a count, so that an empty list is one the device said is empty. Both recorded lists carry
+    a count equal to their rows (SRX4100 25.2R1-S1.4, vSRX 24.4R2-S3.5); that every release and a
+    cluster's per-node layout do the same is inferred (Q-REL-01).
+    """
+    if not any(local(e.tag) == "flow-session-information" for e in reply.iter()):
+        return "no flow-session-information"
+    items = [e for e in reply.iter() if local(e.tag) == "multi-routing-engine-item"]
+    scopes = [(text(item, "re-name") or "a node", item) for item in items] if items else [("the reply", reply)]
+    for name, scope in scopes:
+        if not any(local(e.tag) == "flow-session-information" for e in scope.iter()):
+            return f"no flow-session-information for {name}"
+        rows = sum(1 for e in scope.iter() if local(e.tag) == "flow-session")
+        counts = [_int(text_of(e)) for e in scope.iter() if local(e.tag) == "displayed-session-count"]
+        if any(c is None for c in counts):
+            return f"a session count that is not a number for {name}"
+        if not counts:
+            if rows == 0:
+                return f"no sessions and no session count for {name}"
+            continue
+        count = sum(c for c in counts if c is not None)
+        if count != rows:
+            return f"{name} counts {count} sessions but lists {rows}"
+    return None
+
+
 def parse_sessions(reply: Element, limit: int) -> Json:
     """The listed sessions, capped at ``limit``.
 
@@ -337,6 +370,15 @@ def parse_sessions(reply: Element, limit: int) -> Json:
     the per-node results is not recorded (Q-REL-01, inferred). A row without a session id counts as a
     session of its own.
     """
+    problem = _unreadable_list(reply)
+    if problem is not None:
+        # Never an empty success: the browser would mark every listed session ended (issue #137).
+        return {
+            "status": "failed",
+            "reason": "unreadable-list",
+            "message": f"J-Wicket could not read the session list the device returned ({problem}).",
+            "rows": [],
+        }
     found = _flow_sessions(reply)
     total = len(found)
     multi = _node_count(reply) > 1

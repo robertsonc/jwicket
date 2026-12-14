@@ -943,6 +943,89 @@ class SessionGuardTests(LiveHttpBase):
             api_mod.SESSION_WAIT_S = original
         self.assertEqual(device.calls, [])
 
+    def test_unreadable_list_is_failed_not_an_empty_success(self) -> None:
+        """Issue #137: a list reply J-Wicket cannot read, or whose count contradicts its own rows, is
+        a failed read (the browser keeps its last rows), never ``ok`` with no rows. Synthetic replies."""
+        cases = (
+            ("count-without-rows",
+             "<flow-session-information><displayed-session-count>3</displayed-session-count>"
+             "</flow-session-information>"),
+            ("no-list-element", "<rpc-reply><ok/></rpc-reply>"),
+            ("empty-without-count", "<flow-session-information/>"),
+            ("cluster-node-contradicts",
+             "<multi-routing-engine-results>"
+             "<multi-routing-engine-item><re-name>node0</re-name><flow-session-information>"
+             "<flow-session><session-identifier>1</session-identifier></flow-session>"
+             "<displayed-session-count>1</displayed-session-count></flow-session-information>"
+             "</multi-routing-engine-item>"
+             "<multi-routing-engine-item><re-name>node1</re-name><flow-session-information>"
+             "<displayed-session-count>1</displayed-session-count></flow-session-information>"
+             "</multi-routing-engine-item></multi-routing-engine-results>"),
+            ("cluster-node-without-list",
+             "<multi-routing-engine-results>"
+             "<multi-routing-engine-item><re-name>node0</re-name><flow-session-information>"
+             "<flow-session><session-identifier>1</session-identifier></flow-session>"
+             "<displayed-session-count>1</displayed-session-count></flow-session-information>"
+             "</multi-routing-engine-item>"
+             "<multi-routing-engine-item><re-name>node1</re-name></multi-routing-engine-item>"
+             "</multi-routing-engine-results>"),
+        )
+        device = SessionsDevice(xml(SUMMARY_OK.format(n=3)))
+        cookie = self.session_for(device)
+        for name, listing in cases:
+            with self.subTest(name):
+                self.clock.now += 5
+                device.listing = xml(listing)
+                before = len(self.lists(device))
+                status, _, data = self.get("/api/sessions", cookie)
+                self.assertEqual(status, 200)
+                table = data["sessions"]
+                self.assertEqual((table["status"], table["reason"], table["rows"]),
+                                 ("failed", "unreadable-list", []))
+                self.assertNotIn("device_count", table)
+                self.assertIn("could not read the session list", table["message"])
+                self.assertEqual(len(self.lists(device)), before + 1)
+
+    def test_verified_lists_stay_ok_and_a_good_read_recovers(self) -> None:
+        """Issue #137: a list whose count agrees with its rows is ok, an empty one included (standalone,
+        filtered or cluster); it need not agree with the earlier summary. Synthetic replies."""
+        standalone_zero = "<flow-session-information><displayed-session-count>0</displayed-session-count>" \
+                          "</flow-session-information>"
+        cluster_zero = (
+            "<multi-routing-engine-results>"
+            "<multi-routing-engine-item><re-name>node0</re-name><flow-session-information>"
+            "<displayed-session-count>0</displayed-session-count></flow-session-information>"
+            "</multi-routing-engine-item>"
+            "<multi-routing-engine-item><re-name>node1</re-name><flow-session-information>"
+            "<displayed-session-count>0</displayed-session-count></flow-session-information>"
+            "</multi-routing-engine-item></multi-routing-engine-results>"
+        )
+        cases = (
+            ("standalone zero", "/api/sessions", standalone_zero, 0, 0),
+            ("filtered zero", "/api/sessions?dport=443", standalone_zero, 0, 0),
+            ("cluster zero", "/api/sessions", cluster_zero, 0, 0),
+            ("standalone rows", "/api/sessions", SESSION_REPLY, 1, 1),
+            ("cluster rows", "/api/sessions", CLUSTER_REPLY, 3, 2),
+        )
+        # The summary says 40 active: the list need not agree with it.
+        device = SessionsDevice(xml(SUMMARY_OK.format(n=40)))
+        cookie = self.session_for(device)
+        for name, path, listing, rows, count in cases:
+            with self.subTest(name):
+                self.clock.now += 5
+                device.listing = xml(listing)
+                _, _, data = self.get(path, cookie)
+                table = data["sessions"]
+                self.assertEqual((table["status"], len(table["rows"]), table["device_count"]), ("ok", rows, count))
+        # Recovery: the same operator session reads an unreadable list, then a good one.
+        device.listing = xml("<rpc-reply><ok/></rpc-reply>")
+        self.clock.now += 5
+        self.assertEqual(self.get("/api/sessions", cookie)[2]["sessions"]["status"], "failed")
+        device.listing = xml(SESSION_REPLY)
+        self.clock.now += 5
+        table = self.get("/api/sessions", cookie)[2]["sessions"]
+        self.assertEqual((table["status"], len(table["rows"])), ("ok", 1))
+
     def test_repeated_polls_are_audited_once(self) -> None:
         """SECU-4: one read_sessions audit line per change of filters or outcome, not per poll."""
         records: List[Tuple[str, Dict[str, Any]]] = []
