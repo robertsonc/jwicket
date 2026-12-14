@@ -15,6 +15,7 @@ function reply(status, body = {}, headers = {}) {
     status,
     headers: { get: (k) => lower[String(k).toLowerCase()] ?? null },
     json: async () => body,
+    text: async () => JSON.stringify(body),
     blob: async () => ({ size: 1 }),
   };
 }
@@ -348,4 +349,48 @@ test('reset() (sign-out) cancels calls still waiting: they are never sent (F3)',
   // A call made after the reset goes out as usual.
   const after = await api.get('/api/session');
   assert.equal(after.status, 200);
+});
+
+test('session list splits delivery stages, parses once and reads optional server metrics', async (t) => {
+  const data = { meta: { sample_id: 'x', reused: true }, sessions: { rows: [{ app: 'café' }] } };
+  const ticks = [100, 114, 117.25, 118];
+  const { api, calls } = await setup(t, () => response);
+  const response = new Response(JSON.stringify(data), {
+    headers: { 'Server-Timing': 'proxy;dur=9, encode;dur=0.125', 'Content-Length': '345' },
+  });
+  t.mock.method(performance, 'now', () => ticks.shift());
+  const res = await api.get('/api/sessions', { rows: 'list' });
+  assert.deepEqual(res.data, data);
+  assert.equal(calls.length, 1);
+  assert.equal(response.bodyUsed, true);
+  assert.deepEqual(res.timingMs, { headers: 14, body: 3.25, parse: .75, bytes: 345, encode: .125 });
+});
+
+test('a list with missing or malformed measurement headers keeps its data', async (t) => {
+  const { api } = await setup(t, () => reply(200, { matching: 0 }, { 'Server-Timing': 'encode;dur=-1' }));
+  const res = await api.get('/api/sessions');
+  assert.deepEqual(res.data, { matching: 0 });
+  assert.deepEqual(Object.keys(res.timingMs).sort(), ['body', 'headers', 'parse']);
+});
+
+test('session timing excludes retry time, summary-only requests and rejected responses', async (t) => {
+  const { api, calls } = await setup(t, (c, i) => {
+    if (i === 0) throw new Error('early failure');
+    return reply(i === 3 ? 429 : 200, { reason: 'busy' });
+  });
+  t.mock.method(performance, 'now', () => Date.now() - START);
+  const read = api.get('/api/sessions');
+  await advance(t, 1800);
+  const result = await read;
+  assert.equal(calls.length, 2);
+  assert.equal(result.timingMs.headers, 0, 'network retry not charged to the final attempt');
+  const summary = api.get('/api/sessions', new URLSearchParams({ rows: 'none' }));
+  await advance(t, 1700);
+  assert.equal((await summary).timingMs, undefined);
+  const busy = api.get('/api/sessions');
+  await advance(t, 1700);
+  const refused = await busy;
+  assert.equal(refused.status, 429);
+  assert.equal(refused.reason, 'busy');
+  assert.equal(refused.timingMs, undefined);
 });

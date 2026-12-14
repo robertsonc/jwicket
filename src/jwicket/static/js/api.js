@@ -1,7 +1,7 @@
 // api.js: the one fetch wrapper for the J-Wicket API.
 //
 // * Every call resolves (never throws) to
-//     { ok, status, data, retryAfter, reason, waited, internal, aborted?, blob?, filename? }
+//     { ok, status, data, retryAfter, reason, waited, internal, aborted?, blob?, filename?, timingMs? }
 //   `reason` is the body's machine-readable reason (429 "rate"/"busy", 401 "idle"/"replaced", ...) or
 //   null; `waited` is the time spent in retry429 waits; `internal` marks a J-Wicket fault (5xx other
 //   than 503), whose missing or generic text is replaced by messages.INTERNAL_ERROR.
@@ -264,7 +264,7 @@ function bucket(path, params) {
   }
   const pace = source ? `${path}|${source}` : path;
   const hold = path === '/api/sessions' && rows === 'none' ? `${pace}|rows=none` : pace;
-  return { pace, hold };
+  return { pace, hold, sessionList: path === '/api/sessions' && rows !== 'none' };
 }
 
 function sleep(ms, signal) {
@@ -334,6 +334,17 @@ function finish(res, waited) {
   return { ...res, data, reason: typeof data.reason === 'string' ? data.reason : null, waited, internal: Boolean(res.internal) };
 }
 
+// Only the final attempt is timed, after pacing. A joined or cached result has
+// its own delivery timings even though meta.timing_ms describes the original read.
+function listDelivery(res, sent, headers, body, parsed) {
+  const timing = { headers: headers - sent, body: body - headers, parse: parsed - body };
+  const length = res.headers.get('Content-Length');
+  if (/^[0-9]+$/.test(length) && Number.isSafeInteger(Number(length))) timing.bytes = Number(length);
+  const match = /(?:^|,)\s*encode;dur=(\d+(?:\.\d+)?)\s*(?:,|$)/.exec(res.headers.get('Server-Timing'));
+  if (match && Number.isFinite(Number(match[1]))) timing.encode = Number(match[1]);
+  return timing;
+}
+
 /** One request: waits (hidden, idle, Retry-After, pacing), sends (a quick network failure of a GET is tried again once), reads. */
 async function sendOnce(method, path, url, keys, body, opts, background, gen) {
   const signal = opts.signal || null;
@@ -348,6 +359,7 @@ async function sendOnce(method, path, url, keys, body, opts, background, gen) {
   }
 
   let res = null;
+  let sent = 0;
   let timer = 0;
   let onAbort = null;
   const release = () => {
@@ -382,6 +394,7 @@ async function sendOnce(method, path, url, keys, body, opts, background, gen) {
     init.signal = ctl.signal;
     const sentAt = Date.now();
     try {
+      if (keys.sessionList) sent = performance.now();
       res = await fetch(url, init);
       break;
     } catch (_err) {
@@ -411,8 +424,20 @@ async function sendOnce(method, path, url, keys, body, opts, background, gen) {
     return { ok: true, status: res.status, data: {}, retryAfter: 0, blob, filename: filenameOf(res) };
   }
   let data = {};
+  let timingMs;
   try {
-    const parsed = await res.json();
+    let parsed;
+    if (keys.sessionList && res.ok) {
+      // Split text consumption (including UTF-8 decoding) from JSON parsing.
+      // Read the body once. Network and server times overlap these measurements.
+      const received = performance.now();
+      const text = await res.text();
+      const decoded = performance.now();
+      parsed = JSON.parse(text);
+      timingMs = listDelivery(res, sent, received, decoded, performance.now());
+    } else {
+      parsed = await res.json();
+    }
     if (parsed && typeof parsed === 'object') data = parsed;
   } catch (_err) {
     data = {};
@@ -439,7 +464,9 @@ async function sendOnce(method, path, url, keys, body, opts, background, gen) {
   if (internal && (typeof data.error !== 'string' || !data.error.trim() || data.error.trim().toLowerCase() === 'internal error')) {
     data = { ...data, error: INTERNAL_ERROR.replace('<status>', String(res.status)) };
   }
-  return { ok: res.ok, status: res.status, data, retryAfter, internal };
+  const result = { ok: res.ok, status: res.status, data, retryAfter, internal };
+  if (timingMs) result.timingMs = timingMs;
+  return result;
 }
 
 /** One read of /api/session for the current token, shared by the calls a 403 "csrf" holds up. */
