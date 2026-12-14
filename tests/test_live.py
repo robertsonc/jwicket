@@ -1176,6 +1176,29 @@ class ListSlotTests(LiveHttpBase):
             a.join(10)
         self.assertEqual(a_out[0][0], 200)
 
+    def test_a_tab_joining_a_list_that_waits_for_the_slot_sends_no_list_of_its_own(self) -> None:
+        # With #162's handoff, a second tab of the same operator joins the read in flight; the only list
+        # RPC is still the one taken under the daemon's slot.
+        first, first_cookie = self.operator("op1")
+        second, second_cookie = self.operator("op2")
+        first.release.clear()
+        a, a_out = self.in_thread("/api/sessions", first_cookie)
+        self.assertTrue(first.entered.wait(5))
+        b, b_out = self.in_thread("/api/sessions", second_cookie)
+        deadline = time.monotonic() + 5
+        while not any(p.get("summary") for n, p in second.calls) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        c, c_out = self.in_thread("/api/sessions", second_cookie)
+        time.sleep(0.1)
+        self.assertEqual(self.lists(second), [])
+        first.release.set()
+        for thread in (a, b, c):
+            thread.join(10)
+        self.assertEqual(sorted(r[0] for r in a_out + b_out + c_out), [200, 200, 200])
+        self.assertEqual(len(self.lists(second)), 1)
+        self.assertEqual(self.tally["most"], 1)
+        self.assertEqual(sum(bool(r[2]["meta"].get("joined")) for r in b_out + c_out), 1)
+
     def test_waiting_for_the_slot_does_not_hold_the_operators_own_session(self) -> None:
         # Review of #145: the waiting list must not keep the operator's device session, or their own
         # health and summary reads would queue behind another operator's list.
