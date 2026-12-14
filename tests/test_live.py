@@ -135,6 +135,75 @@ class SessionParseTests(unittest.TestCase):
         self.assertNotIn("sess-state", row["extra"])
         self.assertEqual((row["in"]["tunnel"], row["in"]["extra"]), (None, {}))
 
+    @staticmethod
+    def _wing_xml(direction: Optional[str], src: str, sport: int, dst: str, dport: int, nbytes: int) -> str:
+        label = f"<direction>{direction}</direction>" if direction is not None else ""
+        return (
+            f"<flow-information>{label}<source-address>{src}</source-address><source-port>{sport}</source-port>"
+            f"<destination-address>{dst}</destination-address><destination-port>{dport}</destination-port>"
+            f"<pkt-cnt>1</pkt-cnt><byte-cnt>{nbytes}</byte-cnt></flow-information>"
+        )
+
+    def _wings_row(self, *wings: str) -> Dict[str, Any]:
+        reply = xml(
+            "<flow-session-information><flow-session><session-identifier>7</session-identifier>"
+            f"{''.join(wings)}</flow-session><displayed-session-count>1</displayed-session-count>"
+            "</flow-session-information>"
+        )
+        got: Dict[str, Any] = S.parse_sessions(reply, 10)["rows"][0]
+        return got
+
+    def test_lone_out_wing_is_used_once(self) -> None:
+        """#138, synthetic: a reply with only an Out wing. The Out wing must not also fill ``in``, the
+        forward wing is unavailable, and NAT is not inferred from one tuple."""
+        row = self._wings_row(self._wing_xml("Out", "203.0.113.80", 443, "192.0.2.55", 55000, 2100))
+        self.assertIsNone(row["in"])
+        out = row["out"]
+        self.assertEqual((out["direction"], out["src"], out["bytes"]), ("Out", "203.0.113.80", 2100))
+        self.assertEqual(row["nat"], {"source": False, "destination": False})
+
+    def test_lone_in_wing_is_used_once(self) -> None:
+        row = self._wings_row(self._wing_xml("In", "192.0.2.55", 55000, "203.0.113.80", 443, 900))
+        self.assertEqual((row["in"]["direction"], row["in"]["bytes"]), ("In", 900))
+        self.assertIsNone(row["out"])
+        self.assertEqual(row["nat"], {"source": False, "destination": False})
+
+    def test_reversed_wing_order(self) -> None:
+        """Out before In: each labelled wing fills its own side, and NAT is read as usual."""
+        row = self._wings_row(
+            self._wing_xml("Out", "203.0.113.80", 443, "198.51.100.1", 40000, 2100),
+            self._wing_xml("In", "192.0.2.55", 55000, "203.0.113.80", 443, 900),
+        )
+        self.assertEqual((row["in"]["direction"], row["in"]["src"]), ("In", "192.0.2.55"))
+        self.assertEqual((row["out"]["direction"], row["out"]["dst"]), ("Out", "198.51.100.1"))
+        self.assertEqual(row["nat"], {"source": True, "destination": False})
+
+    def test_unlabelled_legacy_wing_is_the_forward_wing(self) -> None:
+        """Wings without a direction (legacy shape): the first one stands in for ``in``, as before; no
+        unlabelled wing is taken as ``out``, so NAT is not inferred."""
+        row = self._wings_row(
+            self._wing_xml(None, "192.0.2.55", 55000, "203.0.113.80", 443, 900),
+            self._wing_xml(None, "203.0.113.80", 443, "198.51.100.1", 40000, 2100),
+        )
+        self.assertEqual((row["in"]["direction"], row["in"]["src"]), (None, "192.0.2.55"))
+        self.assertIsNone(row["out"])
+        self.assertEqual(row["nat"], {"source": False, "destination": False})
+        # An unlabelled wing beside a labelled Out wing is still the forward wing.
+        mixed = self._wings_row(
+            self._wing_xml("Out", "203.0.113.80", 443, "198.51.100.1", 40000, 2100),
+            self._wing_xml(None, "192.0.2.55", 55000, "203.0.113.80", 443, 900),
+        )
+        self.assertEqual((mixed["in"]["src"], mixed["out"]["direction"]), ("192.0.2.55", "Out"))
+        self.assertEqual(mixed["nat"], {"source": True, "destination": False})
+
+    def test_two_wing_nat_in_both_directions(self) -> None:
+        row = self._wings_row(
+            self._wing_xml("In", "192.0.2.55", 55000, "203.0.113.80", 443, 900),
+            self._wing_xml("Out", "10.0.0.80", 8443, "198.51.100.1", 40000, 2100),
+        )
+        self.assertEqual(row["nat"], {"source": True, "destination": True})
+        self.assertEqual((row["in"]["bytes"], row["out"]["bytes"]), (900, 2100))
+
     def test_session_state_and_sess_state_fill_their_own_fields(self) -> None:
         """Spec 004 section 5.2 (owner decision 2026-11-26: validity in its own column). Synthetic: no
         recorded reply has both elements. ``sess-state`` is recorded (SRX4100 25.2R1-S1.4, vSRX
@@ -743,6 +812,25 @@ class SessionGuardTests(LiveHttpBase):
     def lists(self, device: SessionsDevice) -> List[Dict[str, Any]]:
         return [p for n, p in device.calls if n == "get-flow-session-information" and not p.get("summary")]
 
+    def test_lone_out_wing_reaches_the_api_once(self) -> None:
+        """#138, the issue's reproduction through the synthetic HTTP harness: the Out wing is ``out``
+        only, ``in`` is null, and no NAT is claimed."""
+        listing = xml(
+            "<flow-session-information><flow-session><session-identifier>7</session-identifier>"
+            "<flow-information><direction>Out</direction>"
+            "<source-address>203.0.113.80</source-address><source-port>443</source-port>"
+            "<destination-address>192.0.2.55</destination-address><destination-port>55000</destination-port>"
+            "<pkt-cnt>21</pkt-cnt><byte-cnt>2100</byte-cnt></flow-information>"
+            "</flow-session><displayed-session-count>1</displayed-session-count></flow-session-information>"
+        )
+        device = SessionsDevice(xml(SUMMARY_OK.format(n=1)), listing)
+        _, _, data = self.get("/api/sessions", self.session_for(device))
+        self.assertEqual(data["sessions"]["status"], "ok")
+        row = data["sessions"]["rows"][0]
+        self.assertIsNone(row["in"])
+        self.assertEqual((row["out"]["direction"], row["out"]["bytes"]), ("Out", 2100))
+        self.assertEqual(row["nat"], {"source": False, "destination": False})
+
     def test_summary_timeout_sends_no_list(self) -> None:
         from jwicket.junos.errors import RpcTimeout
 
@@ -854,6 +942,89 @@ class SessionGuardTests(LiveHttpBase):
             sess.lock.release()
             api_mod.SESSION_WAIT_S = original
         self.assertEqual(device.calls, [])
+
+    def test_unreadable_list_is_failed_not_an_empty_success(self) -> None:
+        """Issue #137: a list reply J-Wicket cannot read, or whose count contradicts its own rows, is
+        a failed read (the browser keeps its last rows), never ``ok`` with no rows. Synthetic replies."""
+        cases = (
+            ("count-without-rows",
+             "<flow-session-information><displayed-session-count>3</displayed-session-count>"
+             "</flow-session-information>"),
+            ("no-list-element", "<rpc-reply><ok/></rpc-reply>"),
+            ("empty-without-count", "<flow-session-information/>"),
+            ("cluster-node-contradicts",
+             "<multi-routing-engine-results>"
+             "<multi-routing-engine-item><re-name>node0</re-name><flow-session-information>"
+             "<flow-session><session-identifier>1</session-identifier></flow-session>"
+             "<displayed-session-count>1</displayed-session-count></flow-session-information>"
+             "</multi-routing-engine-item>"
+             "<multi-routing-engine-item><re-name>node1</re-name><flow-session-information>"
+             "<displayed-session-count>1</displayed-session-count></flow-session-information>"
+             "</multi-routing-engine-item></multi-routing-engine-results>"),
+            ("cluster-node-without-list",
+             "<multi-routing-engine-results>"
+             "<multi-routing-engine-item><re-name>node0</re-name><flow-session-information>"
+             "<flow-session><session-identifier>1</session-identifier></flow-session>"
+             "<displayed-session-count>1</displayed-session-count></flow-session-information>"
+             "</multi-routing-engine-item>"
+             "<multi-routing-engine-item><re-name>node1</re-name></multi-routing-engine-item>"
+             "</multi-routing-engine-results>"),
+        )
+        device = SessionsDevice(xml(SUMMARY_OK.format(n=3)))
+        cookie = self.session_for(device)
+        for name, listing in cases:
+            with self.subTest(name):
+                self.clock.now += 5
+                device.listing = xml(listing)
+                before = len(self.lists(device))
+                status, _, data = self.get("/api/sessions", cookie)
+                self.assertEqual(status, 200)
+                table = data["sessions"]
+                self.assertEqual((table["status"], table["reason"], table["rows"]),
+                                 ("failed", "unreadable-list", []))
+                self.assertNotIn("device_count", table)
+                self.assertIn("could not read the session list", table["message"])
+                self.assertEqual(len(self.lists(device)), before + 1)
+
+    def test_verified_lists_stay_ok_and_a_good_read_recovers(self) -> None:
+        """Issue #137: a list whose count agrees with its rows is ok, an empty one included (standalone,
+        filtered or cluster); it need not agree with the earlier summary. Synthetic replies."""
+        standalone_zero = "<flow-session-information><displayed-session-count>0</displayed-session-count>" \
+                          "</flow-session-information>"
+        cluster_zero = (
+            "<multi-routing-engine-results>"
+            "<multi-routing-engine-item><re-name>node0</re-name><flow-session-information>"
+            "<displayed-session-count>0</displayed-session-count></flow-session-information>"
+            "</multi-routing-engine-item>"
+            "<multi-routing-engine-item><re-name>node1</re-name><flow-session-information>"
+            "<displayed-session-count>0</displayed-session-count></flow-session-information>"
+            "</multi-routing-engine-item></multi-routing-engine-results>"
+        )
+        cases = (
+            ("standalone zero", "/api/sessions", standalone_zero, 0, 0),
+            ("filtered zero", "/api/sessions?dport=443", standalone_zero, 0, 0),
+            ("cluster zero", "/api/sessions", cluster_zero, 0, 0),
+            ("standalone rows", "/api/sessions", SESSION_REPLY, 1, 1),
+            ("cluster rows", "/api/sessions", CLUSTER_REPLY, 3, 2),
+        )
+        # The summary says 40 active: the list need not agree with it.
+        device = SessionsDevice(xml(SUMMARY_OK.format(n=40)))
+        cookie = self.session_for(device)
+        for name, path, listing, rows, count in cases:
+            with self.subTest(name):
+                self.clock.now += 5
+                device.listing = xml(listing)
+                _, _, data = self.get(path, cookie)
+                table = data["sessions"]
+                self.assertEqual((table["status"], len(table["rows"]), table["device_count"]), ("ok", rows, count))
+        # Recovery: the same operator session reads an unreadable list, then a good one.
+        device.listing = xml("<rpc-reply><ok/></rpc-reply>")
+        self.clock.now += 5
+        self.assertEqual(self.get("/api/sessions", cookie)[2]["sessions"]["status"], "failed")
+        device.listing = xml(SESSION_REPLY)
+        self.clock.now += 5
+        table = self.get("/api/sessions", cookie)[2]["sessions"]
+        self.assertEqual((table["status"], len(table["rows"])), ("ok", 1))
 
     def test_repeated_polls_are_audited_once(self) -> None:
         """SECU-4: one read_sessions audit line per change of filters or outcome, not per poll."""

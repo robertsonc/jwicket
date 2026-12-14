@@ -1484,9 +1484,9 @@ make-directory` were both refused (`Permission denied`), and root made it and ga
 
 M4 and M4U read the same through on-box PyEZ before their prompt; M6 renders the step as its first
 unit (6.8). Moving the settings path out of `/var/db` is an owner decision (open question 28).
-[ADR 0018](../adr/0018-state-directory-in-the-accounts-home.md) (Proposed, 2026-12-13) proposes
-the daemon account's home, made by the installer without root; until it is accepted and built,
-this section holds.
+[ADR 0018](../adr/0018-state-directory-in-the-accounts-home.md) (Accepted, 2026-12-13) moves the
+default for new installs to the daemon account's home, made by the installer without root. It is
+not built, so this section holds until it is.
 
 ### 9.4 Upgrade
 
@@ -2132,7 +2132,7 @@ Every row is a proposal recorded in ADR 0012 unless it says otherwise; ADR 0011 
 | 25 | Two records: ADR 0011 (owner decisions, Accepted), ADR 0012 (proposals, Proposed) | Owner | D11 |
 | 26 | Build the SSH-CLI driver (M17) once Q-INST-05 records the CLI's prompts? | Owner | Q-INST-05 |
 | 27 | Built-in defaults when `jwicket.ini` is absent? (Not recommended, section 10) | Owner, security reviewer | ADR |
-| 28 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): the path stays under `/var/db`; root's one-time step for `/var/db/jwicket` is printed and checked by the installers, never run by them (R-STATEDIR, 9.3). A super-user account cannot create the directory (verified on SRX4100). [ADR 0015](../adr/0015-verified-installer-profiles.md) (accepted 2026-11-26) supersedes this decision for its offered account-owned alternative only (7.12); the default is unchanged. **Reopened by [ADR 0018](../adr/0018-state-directory-in-the-accounts-home.md)** (Proposed, 2026-12-13): `<home>/.jwicket` in the daemon account's home, made by the installer without root (account-made directory there verified on SRX4100, [device record](../evidence/2026-12-13-srx4100-home-state-dir/README.md)); this answer holds until the owner accepts or declines it | Owner (decided; reopened by ADR 0018, Proposed) | — |
+| 28 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): the path stays under `/var/db`; root's one-time step for `/var/db/jwicket` is printed and checked by the installers, never run by them (R-STATEDIR, 9.3). A super-user account cannot create the directory (verified on SRX4100). [ADR 0015](../adr/0015-verified-installer-profiles.md) (accepted 2026-11-26) supersedes this decision for its offered account-owned alternative only (7.12); the default is unchanged. **Changed by [ADR 0018](../adr/0018-state-directory-in-the-accounts-home.md)** (accepted by the owner on 2026-12-13, by merging its pull request) for new installs: `<home>/.jwicket` in the daemon account's home, made by the installer without root (account-made directory there verified on SRX4100, [device record](../evidence/2026-12-13-srx4100-home-state-dir/README.md)); not built, so the code still enforces the 2026-11-25 answer until it is. Security review pending (D1) | Owner (decided; changed by ADR 0018, 2026-12-13) | — |
 | 29 | Confirm the lead engineer's cuts C1 to C3 (4.1)? Each narrows "as many install methods as are available" and can be built later without changing the safety contract | Owner | — |
 | 30 | **Decided** (owner, 2026-11-25, ADR 0011 decision 4): `--access tls` by default on the management address, port 9443, with `[server] routing_instance mgmt_junos` when `system management-instance` is set; a self-signed certificate generated on the workstation, its key uploaded 0600 and never kept, its fingerprint printed; `tunnel` kept with its warning. Since D27 (2026-12-08) `tunnel` is withdrawn and refused, so `tls` is the only mode. Q-TLS-01 and Q-SEC-01 still test the listener | Owner (decided) | — |
 | 31 | M4 and M4U (no workstation): their access mode, and how an on-box certificate is made (the standard library makes no RSA key; 6.5). [Spec 008, 6.1](008-tls-and-certificates.md#61-certificate-sources-decision-1) proposes `--access tls` with the operator's pair made in the shell (Proposed, not accepted) | Owner, security reviewer | Q-INST-05, Q-TLS-01 |

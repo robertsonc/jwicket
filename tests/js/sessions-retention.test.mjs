@@ -133,6 +133,60 @@ test('non-Valid sessions have an amber dot even on arrival or on a backup node',
   assert.equal(view.statusOf({ _ended: true, validity: 'Invalid' }).cls, 'ended');
 });
 
+// Issue #137: an unreadable list must not read as every session ending; a verified empty one does.
+test('an unreadable list keeps the last rows without closures, and a good read recovers', async () => {
+  const unreadable = [
+    // What the server now answers for a list it cannot read (standalone or cluster wrapper).
+    { sessions: { status: 'failed', reason: 'unreadable-list', rows: [],
+      message: 'J-Wicket could not read the session list the device returned (the reply counts 3 sessions but lists 0).' } },
+    // An older answer for the same reply: ok, no rows, but the list's own count says 3.
+    { meta: { read_at: '2026-12-01T00:00:05Z' }, sessions: { status: 'ok', rows: [], device_count: 3, truncated: false } },
+    { meta: { read_at: '2026-12-01T00:00:05Z' }, sessions: {
+      status: 'ok', rows: [], device_count: 2, nodes: [{ node: 'node0', device_count: 2 }, { node: 'node1', device_count: 2 }] } },
+  ];
+  for (const data of unreadable) {
+    const response = { ok: true, status: 200, data };
+    const { view, assertRetained, scheduled } = pollFixture(response);
+    view.ctx.ui.announce = () => {};
+    view.fmt = { plural: String, num: String };
+    await view.poll();
+    await view.poll();
+    assertRetained();
+    assert.equal(view.ended.size, 0);
+    assert.equal(view.failure.status, 'failed');
+    assert.match(view.failure.message, /could not read the session/);
+    assert.deepEqual(scheduled, [15_000, 15_000]);
+    // Recovery: the next readable list replaces the failure and keeps the session.
+    const good = { meta: { read_at: '2026-12-01T00:00:10Z' },
+      sessions: { status: 'ok', rows: [{ id: 'fixture-session' }], device_count: 1 } };
+    Object.assign(response, { data: good });
+    await view.poll();
+    assert.equal(view.failure, null);
+    assert.equal(view.payload, good);
+    assert.equal(view.ended.size, 0);
+    assert.deepEqual(view.current.map((r) => r.id), ['fixture-session']);
+  }
+});
+
+test('a verified empty list, standalone, filtered or cluster, ends the listed sessions', async () => {
+  for (const [sessions, device] of [
+    [{ status: 'ok', rows: [], device_count: 0 }, {}],
+    [{ status: 'ok', rows: [], device_count: 0 }, { 'destination-port': '443' }],
+    [{ status: 'ok', rows: [], device_count: 0, nodes: [{ node: 'node0', device_count: 0 }, { node: 'node1', device_count: 0 }] }, {}],
+  ]) {
+    const data = { meta: { read_at: '2026-12-01T00:00:05Z' }, sessions };
+    const { view, saved } = pollFixture({ ok: true, status: 200, data });
+    view.ctx.ui.announce = () => {};
+    view.fmt = { plural: String, num: String };
+    view.device = device;
+    await view.poll();
+    assert.equal(view.failure, null);
+    assert.equal(saved(), data);
+    assert.deepEqual(view.current, []);
+    assert.equal(view.ended.size, 1);
+  }
+});
+
 test('a disappeared session remains struck for exactly one complete poll', () => {
   const { view } = pollFixture({});
   view.ctx.ui.announce = () => {};
@@ -222,4 +276,17 @@ test('scroll batches clone repeated labels independently and never share across 
   for (const id of ['bytes', 'status', 'rate', 'nat', 'src', 'dst']) {
     assert.notEqual(render(id).attrs.serial, render(id).attrs.serial);
   }
+});
+
+test('a lone Out wing (#138, synthetic API row) is counted once', async () => {
+  const out = { direction: 'Out', src: '203.0.113.80', sport: 443, dst: '192.0.2.55', dport: 55000, packets: 21, bytes: 2100 };
+  const row = { id: '7', session_id: '7', in: null, out, nat: { source: false, destination: false } };
+  const data = { meta: { read_at: '2026-12-01T00:00:05Z' }, sessions: { status: 'ok', rows: [row] } };
+  const { view } = pollFixture({ ok: true, status: 200, data });
+  view.zonesOf = () => null;
+  view.prevIds = null; // no new/ended diff against the fixture's earlier row
+  await view.poll();
+  assert.equal(view.current.length, 1);
+  assert.equal(view.current[0]._bytes, 2100);
+  assert.equal(view.current[0]._pkts, 21);
 });
