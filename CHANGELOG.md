@@ -47,6 +47,7 @@ commits between the tags, and say so.
 - **Sessions no longer reads an unreadable list as every session ending.** A list reply with no `flow-session-information`, or whose `displayed-session-count` differs from the rows in the same reply (per node on a cluster), or that has neither rows nor a count, is now `failed` with reason `unreadable-list`, so the browser keeps the last rows and read time and retries; a list counting 0 with no rows is still a valid empty list, and the browser also treats an `ok` list with no rows and a positive count as unreadable (verified with synthetic replies in the HTTP and browser retention tests only).
 - **Sessions: a lone `Out` wing is used once** (#138). In `src/jwicket/junos/sessions.py` a wing labelled `In` or `Out` fills only its own side; only an unlabelled wing stands in for the forward wing. A reply with only an `Out` wing now has `in: null`, its bytes and packets are counted once, no source or destination NAT is inferred, and the detail panel says the forward wing is not in the reply. Verified with synthetic replies only (parser, HTTP harness and view model tests).
 - **Sessions rates** (#140). The rate column, the detail panel's rate history and the export's `rate_kind` now compare each direction's byte counter between two fresh reads: a missing counter is shown as partial or unavailable, a counter that went down as a reset, each with no rate and a new baseline, and a reused read (same `meta.read_at`) leaves rates and history unchanged; a measured zero stays live and apart from the first read's lifetime average (verified with synthetic inputs in `tests/js/sessions-rates.test.mjs`, not on a device).
+- At most one session-list RPC now runs at a time for the whole daemon, across operators and views: another list waits up to 5 s, then gets the busy 429, and the slot is released on every exit; summary-only and health reads do not wait for it (Spec 004 section 5.8.3, AC-004-32; verified on synthetic fixtures). The pressure level still does not change the list cap or floors.
 
 ### Known limitations
 
@@ -54,6 +55,7 @@ commits between the tags, and say so.
 - That every Junos release, and a chassis cluster's per-node list, reports a `displayed-session-count` equal to the sessions it lists is inferred from the two recorded standalone lists (SRX4100 25.2R1-S1.4, vSRX 24.4R2-S3.5); a release that does not would see its session list fail as unreadable (Q-REL-01).
 - Whether an SRX ever lists a session with only one labelled wing is unknown: #138 was found with a synthetic reply, and no recorded device reply has one.
 - Whether a device ever omits one direction's session byte counters, or lowers them within one session, is unknown; the Sessions partial, unavailable and reset rate states were exercised with synthetic inputs only.
+- The single session-list slot has not run on a device; its effect on two operators listing on a routing engine is unmeasured (Q-LOAD-02, Q-LOAD-04).
 
 ## v0.1.0.dev8 (2026-12-13)
 

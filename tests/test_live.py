@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import json
 import threading
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -1043,6 +1044,187 @@ class SessionGuardTests(LiveHttpBase):
             self.assertEqual(self.get(path)[0], 200)
         reads = [f["filters"] for e, f in records if e == "read_sessions"]
         self.assertEqual(reads, ["", "destination-port=53", ""])
+
+
+class SharedListDevice(SessionsDevice):
+    """A session-list fake that can hold its list RPC on an event and counts lists in flight across
+    every instance that shares ``tally`` (one per operator, as each has its own device session)."""
+
+    def __init__(self, tally: Dict[str, Any], list_error: Optional[BaseException] = None) -> None:
+        super().__init__(xml(SUMMARY_OK.format(n=12)))
+        self.tally = tally
+        self.list_error = list_error
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.release.set()
+
+    def rpc(self, name: str, **params: Any) -> Any:
+        if name != "get-flow-session-information" or params.get("summary"):
+            return super().rpc(name, **params)
+        self.calls.append((name, params))
+        with self.tally["lock"]:
+            self.tally["now"] += 1
+            self.tally["most"] = max(self.tally["most"], self.tally["now"])
+        try:
+            self.entered.set()
+            self.release.wait(10)
+            if self.list_error is not None:
+                raise self.list_error
+            return self.listing
+        finally:
+            with self.tally["lock"]:
+                self.tally["now"] -= 1
+
+
+class ListSlotTests(LiveHttpBase):
+    """AC-004-32 (Spec 004 section 5.8.3): one session-list RPC in flight for the whole daemon."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.tally: Dict[str, Any] = {"lock": threading.Lock(), "now": 0, "most": 0}
+
+    def operator(self, user: str, list_error: Optional[BaseException] = None) -> Tuple[SharedListDevice, str]:
+        device = SharedListDevice(self.tally, list_error)
+        token, _ = self.app.sessions.create(user=user, backend="fixture", device=device, source="127.0.0.1")
+        return device, f"{COOKIE_PLAIN}={token}"
+
+    def lists(self, device: SessionsDevice) -> List[Dict[str, Any]]:
+        return [p for n, p in device.calls if n == "get-flow-session-information" and not p.get("summary")]
+
+    def in_thread(self, path: str, cookie: str) -> Tuple[threading.Thread, List[Any]]:
+        out: List[Any] = []
+        thread = threading.Thread(target=lambda: out.append(self.get(path, cookie)), daemon=True)
+        thread.start()
+        return thread, out
+
+    def short_wait(self, seconds: float) -> None:
+        import jwicket.api as api_mod
+
+        original = api_mod.LIST_WAIT_S
+        api_mod.LIST_WAIT_S = seconds
+        self.addCleanup(setattr, api_mod, "LIST_WAIT_S", original)
+
+    def test_two_operators_never_list_at_once(self) -> None:
+        first, first_cookie = self.operator("op1")
+        second, second_cookie = self.operator("op2")
+        first.release.clear()
+        a, a_out = self.in_thread("/api/sessions", first_cookie)
+        self.assertTrue(first.entered.wait(5))
+        b, b_out = self.in_thread("/api/sessions", second_cookie)
+        # The second operator's summary runs; its list waits for the slot, not for the first's device turn.
+        self.assertFalse(second.entered.wait(0.3))
+        self.assertEqual(self.lists(second), [])
+        first.release.set()
+        a.join(10)
+        b.join(10)
+        self.assertEqual([r[0] for r in a_out + b_out], [200, 200])
+        self.assertEqual([r[2]["sessions"]["status"] for r in a_out + b_out], ["ok", "ok"])
+        self.assertEqual(self.tally["most"], 1)
+        self.assertEqual((len(self.lists(first)), len(self.lists(second))), (1, 1))
+
+    def test_a_list_waiting_too_long_gets_busy_and_sends_no_list(self) -> None:
+        self.short_wait(0.1)
+        first, first_cookie = self.operator("op1")
+        second, second_cookie = self.operator("op2")
+        first.release.clear()
+        a, a_out = self.in_thread("/api/sessions", first_cookie)
+        self.assertTrue(first.entered.wait(5))
+        status, headers, data = self.get("/api/sessions", second_cookie)
+        self.assertEqual((status, data["reason"], headers.get("retry-after")), (429, "busy", "2"))
+        self.assertIn("session list", data["error"])
+        self.assertEqual(self.lists(second), [])
+        first.release.set()
+        a.join(10)
+        self.assertEqual(a_out[0][0], 200)
+        # The slot was released: the refused operator lists on its next poll.
+        self.clock.now += 5
+        status, _, data = self.get("/api/sessions", second_cookie)
+        self.assertEqual((status, data["sessions"]["status"]), (200, "ok"))
+        self.assertEqual(self.tally["most"], 1)
+
+    def test_slot_is_released_after_a_failed_list(self) -> None:
+        from jwicket.junos.errors import RpcTimeout, SessionLost
+
+        self.short_wait(0.1)
+        _, other_cookie = self.operator("other")
+        cases = (
+            ("timeout", RpcTimeout("RpcTimeoutError: timed out"), 200),
+            ("lost", SessionLost("connection closed"), 401),
+            ("raised", RuntimeError("unexpected"), 500),
+        )
+        for user, error, expected in cases:
+            with self.subTest(error=user):
+                _, cookie = self.operator(user, error)
+                self.clock.now += 5
+                self.assertEqual(self.get("/api/sessions", cookie)[0], expected)
+                self.assertFalse(self.app._list_slot.locked())
+                status, _, data = self.get("/api/sessions", other_cookie)
+                self.assertEqual((status, data["sessions"]["status"]), (200, "ok"))
+
+    def test_summary_and_health_do_not_wait_for_the_list_slot(self) -> None:
+        self.short_wait(0.1)
+        first, first_cookie = self.operator("op1")
+        first.release.clear()
+        a, a_out = self.in_thread("/api/sessions", first_cookie)
+        self.assertTrue(first.entered.wait(5))
+        try:
+            for path in ("/api/sessions?rows=none", "/api/health"):
+                with self.subTest(path=path):
+                    self.assertEqual(self.get(path)[0], 200)
+        finally:
+            first.release.set()
+            a.join(10)
+        self.assertEqual(a_out[0][0], 200)
+
+    def test_a_tab_joining_a_list_that_waits_for_the_slot_sends_no_list_of_its_own(self) -> None:
+        # With #162's handoff, a second tab of the same operator joins the read in flight; the only list
+        # RPC is still the one taken under the daemon's slot.
+        first, first_cookie = self.operator("op1")
+        second, second_cookie = self.operator("op2")
+        first.release.clear()
+        a, a_out = self.in_thread("/api/sessions", first_cookie)
+        self.assertTrue(first.entered.wait(5))
+        b, b_out = self.in_thread("/api/sessions", second_cookie)
+        deadline = time.monotonic() + 5
+        while not any(p.get("summary") for n, p in second.calls) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        c, c_out = self.in_thread("/api/sessions", second_cookie)
+        time.sleep(0.1)
+        self.assertEqual(self.lists(second), [])
+        first.release.set()
+        for thread in (a, b, c):
+            thread.join(10)
+        self.assertEqual(sorted(r[0] for r in a_out + b_out + c_out), [200, 200, 200])
+        self.assertEqual(len(self.lists(second)), 1)
+        self.assertEqual(self.tally["most"], 1)
+        self.assertEqual(sum(bool(r[2]["meta"].get("joined")) for r in b_out + c_out), 1)
+
+    def test_waiting_for_the_slot_does_not_hold_the_operators_own_session(self) -> None:
+        # Review of #145: the waiting list must not keep the operator's device session, or their own
+        # health and summary reads would queue behind another operator's list.
+        first, first_cookie = self.operator("op1")
+        second, second_cookie = self.operator("op2")
+        first.release.clear()
+        a, a_out = self.in_thread("/api/sessions", first_cookie)
+        self.assertTrue(first.entered.wait(5))
+        b, b_out = self.in_thread("/api/sessions", second_cookie)
+        try:
+            deadline = time.monotonic() + 5
+            while not any(p.get("summary") for n, p in second.calls) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.05)  # op2's list is now waiting for the slot
+            self.assertEqual(self.lists(second), [])
+            for path in ("/api/sessions?rows=none", "/api/health"):
+                with self.subTest(path=path):
+                    started = time.monotonic()
+                    self.assertEqual(self.get(path, second_cookie)[0], 200)
+                    self.assertLess(time.monotonic() - started, 1.0)
+        finally:
+            first.release.set()
+            a.join(10)
+            b.join(10)
+        self.assertEqual([r[0] for r in a_out + b_out], [200, 200])
+        self.assertEqual(self.tally["most"], 1)
 
 
 class SummaryOnlyTests(LiveHttpBase):

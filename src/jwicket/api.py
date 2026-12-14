@@ -78,6 +78,8 @@ MIN_READ_INTERVAL_S = 2.0
 # How long a request waits for its operator's device session while another read on it runs. Each
 # waiting request holds a connection slot, so it waits briefly and is then answered 429.
 SESSION_WAIT_S = 5.0
+# How long a session list waits for the daemon's one list slot (Spec 004 section 5.8.3, AC-004-32).
+LIST_WAIT_S = 5.0
 BUSY_RETRY_S = 2
 # Keep the two-tab reuse path while bounding all concurrent read routes for one account.
 MAX_ACCOUNT_READS = 2
@@ -112,6 +114,8 @@ class App:
     max_account_reads: int = MAX_ACCOUNT_READS
     _active_account_reads: Dict[str, int] = field(default_factory=dict, init=False, repr=False)
     _account_reads_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    # At most one session-list RPC in flight for the whole daemon, across accounts and views.
+    _list_slot: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
 
 # --- helpers --------------------------------------------------------------------------------------
@@ -235,11 +239,27 @@ def device_turn(sess: WebSession) -> Iterator[None]:
         sess.lock.release()
 
 
-def busy() -> Response:
+class ListBusy(SessionBusy):
+    """Another operator's session list held the daemon's one list slot for longer than LIST_WAIT_S."""
+
+
+@contextmanager
+def list_slot(app: App) -> Iterator[None]:
+    """The daemon's one session-list slot (Spec 004 section 5.8.3): one list RPC in flight across
+    every account and view. A second list waits at most LIST_WAIT_S, then gets the busy 429. The slot
+    is released on every exit, a failed or timed-out RPC included."""
+    if not app._list_slot.acquire(timeout=LIST_WAIT_S):
+        raise ListBusy()
+    try:
+        yield
+    finally:
+        app._list_slot.release()
+
+
+def busy(error: str = "Another read for your session is still running. Try again shortly.") -> Response:
     return Response.json(
         429,
-        {"error": "Another read for your session is still running. Try again shortly.", "reason": "busy",
-         "retry_after_s": BUSY_RETRY_S},
+        {"error": error, "reason": "busy", "retry_after_s": BUSY_RETRY_S},
         [("Retry-After", str(BUSY_RETRY_S))],
     )
 
