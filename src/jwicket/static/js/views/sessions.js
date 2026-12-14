@@ -1454,6 +1454,7 @@ export class SessionsView {
     ctl.key = this.deviceKey;
     ctl.startedAt = performance.now();
     this.inflight = ctl;
+    this.pairs?.begin?.(ctl.startedAt);
     const seq = (this.pollSeq += 1);
     const key = this.deviceKey;
     this.strip.classList.add('reading');
@@ -1756,7 +1757,8 @@ export class SessionsView {
       if (this.history.length > POLL_HISTORY) this.history.shift();
     }
     if (this.colKey === null) this.fitColumns();
-    this.recompute();
+    // renderAll updates the stats and grid state (including Zone pairs) once the rows are ready.
+    this.recompute({ deferState: true });
     this.renderAll();
     this.tryOpenWanted();
     if (this.detail) this.detail.update();
@@ -1853,7 +1855,7 @@ export class SessionsView {
   }
 
   /** `anchor`: keep the viewed rows in place when scrolled (off for a new sort order, which reorders everything). */
-  recompute({ facets = true, anchor = true } = {}) {
+  recompute({ facets = true, anchor = true, deferState = false } = {}) {
     if (!this.list) return;
     const anchors = anchor ? this.scrollAnchors() : [];
     const keepBackups = this.showBackups;
@@ -1918,8 +1920,10 @@ export class SessionsView {
       this.bar.setStatus(this.browserActive && ok ? `${this.fmt.num(this.shownCount)} of ${this.fmt.num(this.listedCount)}` : '');
     }
     if (facets) this.scheduleFacets();
-    this.renderStats();
-    this.renderGridState();
+    if (!deferState) {
+      this.renderStats();
+      this.renderGridState();
+    }
   }
 
   /**

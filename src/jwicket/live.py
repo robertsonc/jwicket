@@ -41,7 +41,6 @@ from jwicket.api import (
     add_read_route,
     busy,
     device_turn,
-    in_flight,
     remember,
     reuse_or_wait,
     reused_payload,
@@ -145,17 +144,17 @@ def sessions(app: App, req: Request) -> Response:
     except sessmod.FilterError as exc:
         return Response.error(400, str(exc))
     key = (tuple(sorted(filters.items())), limit)
-    hit, refusal = reuse_or_wait(app, sess, "sessions", key, SESSIONS_INTERVAL_S)
-    if hit is not None:
-        return Response.json(200, reused_payload(hit))
-    if refusal is not None:
-        return refusal
-    limited = throttle_read(app, sess, "sessions", SESSIONS_INTERVAL_S)
-    if limited is not None:
-        return limited
-
-    started = app.mono_clock()
-    with in_flight(sess, "sessions", key):
+    with reuse_or_wait(app, sess, "sessions", key, SESSIONS_INTERVAL_S) as (hit, refusal, joined):
+        if hit is not None:
+            shared = reused_payload(hit)
+            if joined:
+                # A waiting tab also observed this list at completion. Mark only its copy so a
+                # later cache hit cannot refresh Zone pairs rates with old counters (#160, #161).
+                shared["meta"]["joined"] = True
+            return Response.json(200, shared)
+        if refusal is not None:
+            return refusal
+        started = app.mono_clock()
         try:
             gauge, matching, table = _read_table(app, sess, filters, limit)
         except SessionLost as err:
@@ -180,7 +179,6 @@ def sessions(app: App, req: Request) -> Response:
             "matching": matching,
             "sessions": table,
         }
-        # Stored before the in-flight mark is cleared, so a request waiting for this read finds it.
         remember(app, sess, "sessions", key, started, payload)
     return Response.json(200, payload)
 
@@ -236,17 +234,13 @@ def _summary_only(app: App, sess: WebSession, req: Request) -> Response:
     within SUGGESTED_INTERVAL_S. Its own read bucket, so it never makes a Sessions poll answer 429."""
     bucket = "sessions-summary"
     key = ()
-    hit, refusal = reuse_or_wait(app, sess, bucket, key, SESSIONS_INTERVAL_S)
-    if hit is not None:
-        return Response.json(200, reused_payload(hit))
-    if refusal is not None:
-        return refusal
-    limited = throttle_read(app, sess, bucket, SESSIONS_INTERVAL_S)
-    if limited is not None:
-        return limited
-    started = app.mono_clock()
-    summary: Json
-    with in_flight(sess, bucket, key):
+    with reuse_or_wait(app, sess, bucket, key, SESSIONS_INTERVAL_S) as (hit, refusal, _):
+        if hit is not None:
+            return Response.json(200, reused_payload(hit))
+        if refusal is not None:
+            return refusal
+        started = app.mono_clock()
+        summary: Json
         cached_gauge = _cached_gauge(app, sess, SUGGESTED_INTERVAL_S)
         if cached_gauge is not None:
             summary = cached_gauge
@@ -591,22 +585,17 @@ def log_lines(app: App, req: Request) -> Response:
     key = _log_key(source, info, params)
     stored: Optional[Json]
     # 4. The same read this session made a moment ago (another tab): answer from it, no device turn.
-    stored, refusal = reuse_or_wait(app, sess, bucket, key, LOGS_INTERVAL_S)
-    if stored is not None:
-        again: Json = _tail(stored["lines"], params) if "lines" in stored else stored["body"]
-        meta = _meta(app, sess, **meta_extra, read_at=stored["read_at"], reused=True)
-        return Response.json(200, {"meta": meta, "log": again})
-    if refusal is not None:
-        return refusal
-    limited = throttle_read(app, sess, bucket, LOGS_INTERVAL_S)
-    if limited is not None:
-        return limited
-
     body: Json
-    started = app.mono_clock()
     report = next((d for d in found.get("databases") or [] if d.get("id") == "report"), None)
     try:
-        with in_flight(sess, bucket, key):
+        with reuse_or_wait(app, sess, bucket, key, LOGS_INTERVAL_S) as (stored, refusal, _):
+            if stored is not None:
+                again: Json = _tail(stored["lines"], params) if "lines" in stored else stored["body"]
+                meta = _meta(app, sess, **meta_extra, read_at=stored["read_at"], reused=True)
+                return Response.json(200, {"meta": meta, "log": again})
+            if refusal is not None:
+                return refusal
+            started = app.mono_clock()
             lines: Optional[List[str]] = None
             try:
                 if info is not None:
