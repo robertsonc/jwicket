@@ -882,7 +882,9 @@ Only successful new lists count toward the rolling window of 20 observations for
 device query. A joined read can contribute once per tab. A cache hit or repeated ID never refreshes
 the receipt time. Report the timed count, nearest-rank p50 and p95 of original read totals, time
 since the last fresh receipt in this tab, and elapsed time between consecutive fresh receipts.
-Break the interval on pause, a hidden tab or a failed read. Reset on device query or scope change
+The original read column can switch between the latest timings and p50 or p95 for each
+stage, showing each stage's measured count. A skipped stage contributes no value. Delivery
+figures always describe the latest response. Break the interval on pause, a hidden tab or a failed read. Reset on device query or scope change
 and discard the data when the view is destroyed. No wall-clock subtraction across machines.
 The existing traffic-rate and expiry rules in Spec 009 are unchanged.
 

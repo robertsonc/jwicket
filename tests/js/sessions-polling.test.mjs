@@ -189,3 +189,28 @@ test('the real poll uses a single request, times the synchronous view update and
   assert.equal(value('age'), '—');
   assert.equal(calls, 5);
 });
+
+test('original stage percentiles omit skipped work and never change latest delivery costs', t => {
+  const { diag, value, read, toggle } = fixture(t);
+  toggle();
+  read(response('a', { timing_ms: { list_rpc: 512, gauge_rpc: 45, list_wait: 0 } }), 0);
+  read(response('b', { timing_ms: { list_rpc: 580, list_wait: 10 } }), 6000);
+  const hit = response('b', { reused: true, timing_ms: { list_rpc: 580 } });
+  hit.timingMs.headers = 8;
+  read(hit, 6500);
+  const choose = mode => {
+    diag.statistic.value = mode;
+    diag.statistic.attrs.on.change();
+  };
+  choose('50');
+  assert.equal(value('list_rpc'), '512 ms (n=2)');
+  assert.equal(value('gauge_rpc'), '45 ms (n=1)');
+  assert.equal(value('list_wait'), '0 ms (n=2)');
+  assert.equal(value('normalize'), '—');
+  choose('95');
+  assert.equal(value('list_rpc'), '580 ms (n=2)');
+  assert.equal(value('headers'), '8 ms');
+  choose('last');
+  assert.equal(value('gauge_rpc'), '—');
+  assert.equal(value('list_rpc'), '580 ms');
+});

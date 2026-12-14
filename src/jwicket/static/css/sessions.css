@@ -2131,6 +2131,24 @@ button.zp-row:hover { background: var(--hover); }
   color: var(--muted);
 }
 
+.sx-poll-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  min-height: 24px;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sx-poll select {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--fs-meta);
+  padding: 2px 4px;
+}
+
 .sx-poll dl {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

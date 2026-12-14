@@ -3,6 +3,7 @@
 import { bytes, num } from '../format.js';
 
 const WINDOW = 20;
+const STAGES = ['summary_rpc', 'gauge_rpc', 'list_wait', 'list_rpc', 'normalize', 'read_total'];
 const DASH = '—';
 const measured = n => Number.isFinite(n) && n >= 0;
 const ms = n => !measured(n) ? DASH : n > 0 && n < .01 ? '<0.01 ms' : `${num(Math.round(n * 100) / 100)} ms`;
@@ -16,7 +17,11 @@ export class PollingDiagnostics {
       'aria-controls': 'sx-poll', on: { click: () => this.toggle() },
     }, 'Polling diagnostics', icon('chevron-down'));
     this.cells = {};
-    const group = (name, fields) => h('div', {}, h('h2', { class: 'sx-cap' }, name),
+    this.statistic = h('select', {
+      'aria-label': 'Original read statistic', on: { change: () => this.render() },
+    }, h('option', { value: 'last' }, 'Latest'), h('option', { value: '50' }, 'p50'), h('option', { value: '95' }, 'p95'));
+    const group = (name, fields, control) => h('div', {},
+      h('div', { class: 'sx-poll-heading' }, h('h2', { class: 'sx-cap' }, name), control),
       h('dl', {}, fields.map(([key, label]) => {
         this.cells[key] = h('dd', { class: 'num' }, DASH);
         return [h('dt', {}, label), this.cells[key]];
@@ -32,12 +37,12 @@ export class PollingDiagnostics {
     group('Original read', [
       ['summary_rpc', 'Summary RPC'], ['gauge_rpc', 'Extra gauge RPC'], ['list_wait', 'List slot wait'],
       ['list_rpc', 'List RPC'], ['normalize', 'Normalize rows'], ['read_total', 'Read total'],
-    ]),
+    ], this.statistic),
     group('This delivery', [
       ['encode', 'Server JSON encode'], ['headers', 'Fetch to headers'], ['body', 'Read body'],
       ['bytes', 'Response size'], ['parse', 'Parse JSON'], ['update', 'View update'],
     ]),
-    h('p', {}, `Read percentiles cover up to ${WINDOW} fresh lists for this query. Timings overlap. ` +
+    h('p', {}, `Read percentiles use the last ${WINDOW} fresh lists for this query. In p50 or p95 mode, n counts measured reads for that stage. Timings overlap. ` +
       'Fetch to headers includes server work. View update excludes paint. A dash means skipped or unavailable.'));
     this.reset();
   }
@@ -94,7 +99,9 @@ export class PollingDiagnostics {
       this.gap = active && this.continuous ? at - this.at : null;
       this.at = at;
       this.continuous = active;
-      this.history.push({ id, ms: this.times.read_total });
+      const sample = { id };
+      for (const stage of STAGES) if (measured(this.times[stage])) sample[stage] = this.times[stage];
+      this.history.push(sample);
       if (this.history.length > WINDOW) this.history.shift();
     }
     this.render();
@@ -115,12 +122,22 @@ export class PollingDiagnostics {
     this.set('delivery', this.delivery || DASH);
     this.tick();
     this.set('gap', seconds(this.gap));
-    const sorted = this.history.map(s => s.ms).filter(measured).sort((a, b) => a - b);
-    this.set('count', String(sorted.length));
-    // Nearest-rank percentiles. Repeated samples never get a second vote.
-    for (const p of [50, 95]) this.set(`p${p}`, ms(sorted[Math.ceil(sorted.length * p / 100) - 1]));
-    for (const key of ['summary_rpc', 'gauge_rpc', 'list_wait', 'list_rpc', 'normalize',
-      'read_total', 'encode', 'headers', 'body', 'parse', 'update']) this.set(key, ms(this.times[key]));
+    const p = Number(this.statistic.value);
+    for (const stage of STAGES) {
+      const aggregate = p === 50 || p === 95;
+      if (!aggregate) this.set(stage, ms(this.times[stage]));
+      if (!aggregate && stage !== 'read_total') continue;
+      // Nearest rank per stage. An omitted gauge refresh is not a zero-cost RPC.
+      const sorted = this.history.map(s => s[stage]).filter(measured).sort((a, b) => a - b);
+      const rank = q => ms(sorted[Math.ceil(sorted.length * q / 100) - 1]);
+      if (stage === 'read_total') {
+        this.set('count', String(sorted.length));
+        this.set('p50', rank(50));
+        this.set('p95', rank(95));
+      }
+      if (aggregate) this.set(stage, sorted.length ? `${rank(p)} (n=${sorted.length})` : DASH);
+    }
+    for (const key of ['encode', 'headers', 'body', 'parse', 'update']) this.set(key, ms(this.times[key]));
     this.set('bytes', measured(this.times.bytes) ? bytes(this.times.bytes) : DASH);
   }
 }
