@@ -62,6 +62,9 @@ The current routing-engine safeguard is **500 matching sessions**. Use `meta.max
 4. Index rows by ordered pair, then by `in.src` and reported application. Include raw destination, protocol and service where available. Keep the original tuple and let `SessionDetail` and `FlowDiagram` explain translation. Preserve `junos:SSL` as a reported label. A blank value, `UNKNOWN` or `junos:UNKNOWN` goes to **Unidentified** with the raw value inspectable. Port 443 alone establishes no product identity.
 5. Count eligible active sessions separately from the sessions that contributed a rate. Example labels are “83 of 90 sessions mapped” and “Forward rate from 72 of 83 sessions”. Provide an accessible list for each exclusion. Preserve distinct counts for unknown zones, filtered rows, backups, unresolved copies and rows still awaiting a second sample.
 
+Each successful list updates the matrix or detail view once after filtering and sorting.
+Local filter edits, inventory updates, pause and read failures still refresh it independently.
+
 ### 6.3 Directional measurement
 
 For each continuous session, calculate each direction (`in` and `out`) and counter independently. Use elapsed monotonic seconds between receipt of fresh lists as the sampling interval. Display it as approximate. `meta.read_at` has whole-second precision and helps detect cached or out-of-order replies. A repeated reply does not advance the sample or extend its expiry.
@@ -83,7 +86,19 @@ Sum valid rates **after** per-session subtraction. Subtracting group totals conf
 | Denied, summary-only, refused or truncated | Server state and appropriate controls | No current pair totals or live motion |
 | Sign-out, context change or teardown | Remove data, paths and selection | Drop all cached samples and cancel frames |
 
-A successful, complete empty list is the only basis for “No sessions in this scope”. If there are eligible rows with unknown attribution, the empty cell can only say “No mapped sessions”. The intended freshness deadline is two effective polling intervals after receipt or the existing stale boundary, whichever arrives first. A read failure stops animation immediately.
+A successful, complete empty list is the only basis for “No sessions in this scope”. If there are eligible rows with unknown attribution, the empty cell can only say “No mapped sessions”. A read failure stops animation immediately.
+
+[Sessions](../../src/jwicket/static/js/views/sessions.js) schedules the next poll after the current reply.
+With a five-second wait and a six-second read, the two observations are eleven seconds apart.
+[Zone pairs](../../src/jwicket/static/js/zonepairs.js) uses that full elapsed time to calculate rates.
+
+- Stop motion and remove displayed traffic when two polling delays have elapsed since receipt.
+  The delay includes the minimum set by the server. In the example, the display expires at ten seconds.
+- If one uninterrupted poll started before the display expired, keep only the prior counter and identity
+  data for that poll. Show that the list is still being read. The poll must complete in under 30 seconds
+  from its start, matching the browser request timeout. A fresh list at eleven seconds can then supply a rate.
+- A late start, replacement, timeout or interruption breaks continuity. A duplicate or reused reply
+  cannot extend either deadline. Failure, pause, hidden tabs and pressure backoff clear the baseline.
 
 ### 6.4 Visual encoding
 
@@ -156,11 +171,11 @@ Proposed fixture additions include two successive counter snapshots, reused IDs,
 | ID | Criterion | Evidence required | Status |
 | --- | --- | --- | --- |
 | AC-009-01 | Sum of pair counts plus Zone unknown equals eligible rows. Swapping source and destination never counts replies as new sessions. | `tests/js/zonepairs.test.mjs`, ordered pairs and attribution | Met (unit) |
-| AC-009-02 | Reproduce 300 and 2,000 pps at four seconds. Changing poll intervals preserves a constant rate. Reject gaps, duplicates, reuse, resets and missing fields. | Same module, counter transitions | Met (unit) |
+| AC-009-02 | Reproduce 300 and 2,000 pps at four seconds. Changing poll intervals preserves a constant rate. Reject gaps, duplicates, reuse, resets and missing fields. | Same module, counter transitions and timely reads crossing the display deadline | Met (unit) |
 | AC-009-03 | Appearing and disappearing rows cannot inflate aggregate rates. Count unresolved copies separately. Backups never contribute, including with Show backups enabled. | Same module, churn and HA | Met (unit) |
 | AC-009-04 | Equal Mbps gives equal width. Increasing pps increases density until the cap. Idle, stale and reduced-motion states have no moving pulses. | Same module, 20/60/120 Hz synthetic clocks and browser checks | Not met |
 | AC-009-05 | UI-009-01 through 06 pass with `branch`, `branch-edge`, `cluster-lsys`, `admin` and `auditor`. Check denied reads, 500/501 boundary, keyboard, screen reader, both themes, unsafe labels and clean console/CSP. | Browser against development server | Not met |
-| AC-009-06 | Same data-read count as Table under the same scope, time and load. No frames after teardown. Respect the Spec 004 browser work budget and measure frame cost separately. | Network trace, frame trace and routing-engine evidence | Not met |
+| AC-009-06 | Same data-read count as Table under the same scope, time and load. No frames after teardown. Respect the Spec 004 browser work budget and measure frame cost separately. | [Single-render and animation tests](../../tests/js/sessions-pairs-render.test.mjs) cover the widget in Node. Browser network, frame and routing-engine measurements remain open. | Not met |
 | AC-009-07 | Verify direction, timing uncertainty, NAT, policy mapping and HA against repeated recorded replies on each claimed platform. | Q-REL-01 and Q-AUTH-03 | Not met |
 
 ## 15. Qualification needed
