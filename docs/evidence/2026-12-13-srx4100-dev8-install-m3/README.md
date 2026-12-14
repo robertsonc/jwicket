@@ -38,11 +38,25 @@ D29 was already in use, so it is recorded as D32. It is a fresh install, not an 
 The owner's one-key agent was stopped after the apply: no `ssh-agent` was listed on the lab server
 (`C3`). Claude Code's agent for the dry run was stopped right after it (`C1`, last lines).
 
+## The owner's first sign-in
+
+Added after the install. The owner signed in from their browser through the lab server's proxy and
+reported in chat on 2026-12-13: "I logged in, it's working. On dev 8." J-Wicket's audit trail on the
+device, read afterwards (`D12`), agrees:
+
+| Desk UTC | Event | Result |
+| --- | --- | --- |
+| 2026-12-14 00:28:31 | `login` | `backend netconf`, account `ADMIN_C`, from `LAB_SERVER_IP` (the proxy) |
+| 00:28:33 to 00:28:41 | First reads | inventory (3 policies, configuration `ok`), summary-only sessions `ok`, health (routing engine and SPU `ok`), sessions `ok` with 32 rows, the session-deny report `ok` |
+| 00:31:58 to 00:32:43 | Later reads | a filtered sessions read (1 row), sessions `ok` with 29 rows, the session-deny report `ok` |
+
+This closes the installer's caveat that the `netconf` backend's reach to the device's NETCONF
+"rests on the probe (check C3) only" until someone signs in once: a sign-in and live reads over
+NETCONF worked on this install. It was one owner's sign-in and a few minutes of use; it is not a
+soak, a load test or a check of every view.
+
 ## Not covered
 
-- A sign-in. No operator has signed in to this install yet. The installer warns that the
-  `netconf` backend's reach to the device's NETCONF "rests on the probe (check C3) only" until
-  someone signs in once.
 - Restart recovery, crash respawn, removal, and any load or browser test of dev8's new console
   views on this device. The CHANGELOG's known limitations for `v0.1.0.dev8` (Q-LOAD-02, AC-009-05 to
   07) stay open.
@@ -63,9 +77,10 @@ The owner's one-key agent was stopped after the apply: no `ssh-agent` was listed
 - `C1` to `C3`: the dry run, the apply (carriage returns stripped) and the lab server's state
   directory after it.
 - `D01` to `D11`: the reads after the install, and the TLS checks from the desk.
+- `D12`: the audit trail after the owner's first sign-in.
 
 Not filed: the receipt and journal (paths only), the key, the settings file's contents and the
 certificate itself (its fingerprint is in `C2` and `D10`). In `show system connections` only the
 manager's line is kept. Redactions: `LAB_HOSTNAME`, `LAB_MGMT_IP`, `LAB_SERVER`, `LAB_SERVER_IP`,
-`DEVICE_MANAGER_SRC_IP`, `MANAGER_IP`, `SERIAL`, `ADMIN_A`, `ADMIN_B`, `ADMIN_C`, `SCRATCH` and `~`.
+`DEVICE_MANAGER_SRC_IP`, `MANAGER_IP`, `PUBLIC_IP` (a filter in `D12`), `SERIAL`, `ADMIN_A`, `ADMIN_B`, `ADMIN_C`, `SCRATCH` and `~`.
 The manager's host name is kept, as in the earlier SRX4100 records.
