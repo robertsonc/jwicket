@@ -1168,6 +1168,8 @@ class SlowListTests(LiveHttpBase):
         self.assertEqual((status, other), (200, 200))
         self.assertNotIn("reused", original["meta"])
         self.assertIs(shared["meta"]["reused"], True)
+        self.assertIs(shared["meta"]["joined"], True)
+        self.assertNotIn("joined", original["meta"])
         self.assertEqual(shared["meta"]["read_at"], original["meta"]["read_at"])
         self.assertEqual(shared["sessions"], original["sessions"])
         self.assertEqual(len(self.device.calls), 2)  # one summary and one list
@@ -1180,6 +1182,17 @@ class SlowListTests(LiveHttpBase):
         self.assertEqual(status, 200)
         self.assertNotIn("reused", fresh["meta"])
         self.assertEqual(len(self.device.calls), 4)
+
+    def test_only_the_waiting_tab_joins_a_live_read(self) -> None:
+        (_, _, original), (_, _, shared) = self.pair(0.15)
+        status, _, cached = self.get("/api/sessions", self.op)
+        self.assertEqual(status, 200)
+        self.assertNotIn("joined", original["meta"])
+        self.assertIs(shared["meta"]["joined"], True)
+        self.assertIs(cached["meta"]["reused"], True)
+        self.assertNotIn("joined", cached["meta"])
+        self.assertEqual(cached["meta"]["read_at"], shared["meta"]["read_at"])
+        self.assertEqual(len(self.device.calls), 2)
 
     def test_handoff_past_sessions_window(self) -> None:
         self.check_handoff(1.65)

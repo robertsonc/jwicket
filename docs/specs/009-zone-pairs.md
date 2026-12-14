@@ -97,8 +97,10 @@ With a five-second wait and a six-second read, the two observations are eleven s
 - If one uninterrupted poll started before the display expired, keep only the prior counter and identity
   data for that poll. Show that the list is still being read. The poll must complete in under 30 seconds
   from its start, matching the browser request timeout. A fresh list at eleven seconds can then supply a rate.
-- A late start, replacement, timeout or interruption breaks continuity. A duplicate or reused reply
-  cannot extend either deadline. Failure, pause, hidden tabs and pressure backoff clear the baseline.
+- A late start, replacement, timeout or interruption breaks continuity. A duplicate timestamp or
+  cache hit cannot extend either deadline. A tab waiting for a new list receives `meta.joined: true`
+  on completion and can use the fresh counters once, with the same timestamp checks as the reader.
+  Failure, pause, hidden tabs and pressure backoff clear the baseline.
 
 ### 6.4 Visual encoding
 

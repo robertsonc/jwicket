@@ -84,7 +84,8 @@ export class ZonePairs {
     const scope = JSON.stringify([v.deviceKey, v.ctx.store.scope, data.meta?.read_as,
       snap?.device?.hostname, ha?.mode, ha?.local_node, ha?.redundancy_groups]);
     this.samples.observe({ scope, at: performance.now(), ttl: v.intervalS() * 2000,
-      readAt: data.meta?.read_at, reused: data.meta?.reused, table: data.sessions, marked });
+      // A tab waiting on an in-flight list receives fresh counters at the same time as the reader.
+      readAt: data.meta?.read_at, reused: data.meta?.reused && !data.meta?.joined, table: data.sessions, marked });
   }
 
   interrupt() {

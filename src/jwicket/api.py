@@ -357,8 +357,8 @@ def _wait_for_read(sess: WebSession, bucket: str, read: PendingRead) -> Tuple[Op
 @contextmanager
 def reuse_or_wait(
     app: App, sess: WebSession, bucket: str, key: Any, window_s: float, *, reuse: bool = True
-) -> Iterator[Tuple[Optional[Any], Optional[Response]]]:
-    """Yield a reused value, a refusal, or (None, None) for the request that should read the device.
+) -> Iterator[Tuple[Optional[Any], Optional[Response], bool]]:
+    """Yield (reused value, refusal, joined a live read). With neither value nor refusal, read the device.
 
     Check the cache, join an identical read or claim a new one atomically. A waiting tab gets
     that read directly, even when the RPC outlasts the cache window. Exports only use the throttle.
@@ -385,12 +385,13 @@ def reuse_or_wait(
                 owner = True
 
     if read is None or hit is not None or refusal is not None:
-        yield hit, refusal
+        yield hit, refusal, False
     elif not owner:
-        yield _wait_for_read(sess, bucket, read)
+        value, refusal = _wait_for_read(sess, bucket, read)
+        yield value, refusal, value is not None
     else:
         try:
-            yield None, None
+            yield None, None, False
         finally:
             with sess.reuse_lock:
                 sess.inflight.pop(token, None)
@@ -841,7 +842,7 @@ def _read_guarded(
     if not _SCOPE.match(scope):
         return sess, Response.error(400, "bad scope"), None
     try:
-        with reuse_or_wait(app, sess, bucket, scope, MIN_READ_INTERVAL_S, reuse=reuse) as (hit, refusal):
+        with reuse_or_wait(app, sess, bucket, scope, MIN_READ_INTERVAL_S, reuse=reuse) as (hit, refusal, _):
             if hit is not None:
                 return sess, Response.json(200, reused_payload(hit)), None
             if refusal is not None:

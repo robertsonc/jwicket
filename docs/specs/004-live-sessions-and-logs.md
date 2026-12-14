@@ -538,7 +538,9 @@ to audit a reply no device read produced).
 
 - One request per endpoint and log source can wait up to 5 s for an identical read already running
   in the same web session. It receives the completed result directly, with the original read time
-  and `meta.reused: true`, even if the cache window elapsed during the RPC. A second waiter, a
+  and `meta.reused: true`, even if the cache window elapsed during the RPC. For session lists
+  the waiting tab also receives `meta.joined: true`. Only that tab's response carries this flag.
+  It distinguishes a newly completed list from a later cache hit for Zone pairs. A second waiter, a
   timeout or a read that ends without a payload gets the busy 429. Ending the web session wakes
   the waiter without handing it the result. For later requests the window still starts when the
   original read began. See [`SlowListTests`](../../tests/test_live.py) for the slow-list cases.

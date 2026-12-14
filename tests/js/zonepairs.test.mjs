@@ -118,6 +118,34 @@ test('a cache hit cannot renew the collection window or restore an interrupted s
   assert.equal(read(s, 33, [row()]).seconds, null);
 });
 
+test('a waiting tab can measure new shared lists without renewing a cached sample', t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  globalThis.document = { hidden: false };
+  t.after(() => { delete globalThis.document; });
+  const pairs = Object.assign(Object.create(ZonePairs.prototype), {
+    view: { ctx: { store: { scope: 'root' } }, intervalS: () => 5 }, samples: new SessionSamples(),
+  });
+  function receive(at, stamp, joined) {
+    now = at;
+    const rows = [row(1, stamp)];
+    const meta = { read_at: new Date(1700000000000 + stamp).toISOString(), reused: true };
+    if (joined) meta.joined = true;
+    pairs.observe({ meta, sessions: { status: 'ok', truncated: false, rows } }, rows);
+  }
+  receive(0, 0, true);
+  pairs.begin(5000);
+  receive(7000, 7000, true);
+  assert.equal(pairs.samples.sample.rates.get('1').in.pps, 1000);
+  const deadline = pairs.samples.deadline;
+  receive(7500, 7000, false);
+  assert.equal(pairs.samples.deadline, deadline);
+  receive(8000, 7000, true);
+  assert.equal(pairs.samples.deadline, deadline);
+  receive(8500, 8000, false);
+  assert.equal(pairs.samples.sample, null);
+});
+
 test('Sessions hands a slow read to the widget and clears motion before receiving new counters', async t => {
   let now = 0;
   t.mock.method(performance, 'now', () => now);

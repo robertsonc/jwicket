@@ -144,9 +144,14 @@ def sessions(app: App, req: Request) -> Response:
     except sessmod.FilterError as exc:
         return Response.error(400, str(exc))
     key = (tuple(sorted(filters.items())), limit)
-    with reuse_or_wait(app, sess, "sessions", key, SESSIONS_INTERVAL_S) as (hit, refusal):
+    with reuse_or_wait(app, sess, "sessions", key, SESSIONS_INTERVAL_S) as (hit, refusal, joined):
         if hit is not None:
-            return Response.json(200, reused_payload(hit))
+            shared = reused_payload(hit)
+            if joined:
+                # A waiting tab also observed this list at completion. Mark only its copy so a
+                # later cache hit cannot refresh Zone pairs rates with old counters (#160, #161).
+                shared["meta"]["joined"] = True
+            return Response.json(200, shared)
         if refusal is not None:
             return refusal
         started = app.mono_clock()
@@ -229,7 +234,7 @@ def _summary_only(app: App, sess: WebSession, req: Request) -> Response:
     within SUGGESTED_INTERVAL_S. Its own read bucket, so it never makes a Sessions poll answer 429."""
     bucket = "sessions-summary"
     key = ()
-    with reuse_or_wait(app, sess, bucket, key, SESSIONS_INTERVAL_S) as (hit, refusal):
+    with reuse_or_wait(app, sess, bucket, key, SESSIONS_INTERVAL_S) as (hit, refusal, _):
         if hit is not None:
             return Response.json(200, reused_payload(hit))
         if refusal is not None:
@@ -583,7 +588,7 @@ def log_lines(app: App, req: Request) -> Response:
     body: Json
     report = next((d for d in found.get("databases") or [] if d.get("id") == "report"), None)
     try:
-        with reuse_or_wait(app, sess, bucket, key, LOGS_INTERVAL_S) as (stored, refusal):
+        with reuse_or_wait(app, sess, bucket, key, LOGS_INTERVAL_S) as (stored, refusal, _):
             if stored is not None:
                 again: Json = _tail(stored["lines"], params) if "lines" in stored else stored["body"]
                 meta = _meta(app, sess, **meta_extra, read_at=stored["read_at"], reused=True)
