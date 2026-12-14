@@ -45,7 +45,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 from jwicket import __version__, resources
 from jwicket.auth.backends import AuthBackend, validate_secret, validate_username
-from jwicket.auth.sessions import Ended, SessionLimit, SessionStore, WebSession
+from jwicket.auth.sessions import Ended, PendingRead, SessionLimit, SessionStore, WebSession
 from jwicket.auth.throttle import LoginThrottle, name_key
 from jwicket.junos import facts
 from jwicket.junos.errors import (
@@ -133,7 +133,8 @@ def _session(app: App, req: Request) -> Optional[WebSession]:
     if sess is not None and not is_background(req) and _csrf_ok(sess, req):
         sess = app.sessions.get(token, client=req.client)  # the same session, its idle clock now refreshed
     if sess is not None and sess.reuse:
-        _prune(sess, app.mono_clock())  # B-8: any request of the session drops its expired reads
+        with sess.reuse_lock:
+            _prune(sess, app.mono_clock())  # B-8: any request of the session drops its expired reads
     return sess
 
 
@@ -301,7 +302,6 @@ REUSE_MAX_S = MIN_READ_INTERVAL_S
 # At most this many requests per session and bucket wait for the identical read in flight; more get
 # a busy 429 at once, so one session cannot hold the server's connection slots with parallel copies.
 MAX_REUSE_WAITERS = 1
-_WAITERS_LOCK = threading.Lock()
 
 
 def _drop_entry(sess: WebSession, bucket: str, entry: Tuple[Any, float, Any]) -> None:
@@ -320,7 +320,8 @@ def prune_reuse(app: App) -> None:
     """Drop every signed-in session's reuse entries that are past the longest window (the reaper)."""
     now = app.mono_clock()
     for sess in app.sessions.live():
-        _prune(sess, now)
+        with sess.reuse_lock:
+            _prune(sess, now)
 
 
 def reuse_hit(app: App, sess: WebSession, bucket: str, key: Any, window_s: float) -> Optional[Any]:
@@ -336,70 +337,81 @@ def reuse_hit(app: App, sess: WebSession, bucket: str, key: Any, window_s: float
     return value
 
 
-def _reading(sess: WebSession, bucket: str, key: Any) -> bool:
-    """Whether this session has a read with this key running in this bucket (a key may be None)."""
-    return bucket in sess.inflight and sess.inflight[bucket] == key
-
-
-def reuse_or_wait(
-    app: App, sess: WebSession, bucket: str, key: Any, window_s: float
-) -> Tuple[Optional[Any], Optional[Response]]:
-    """Steps 1 and 2 of B-8: (stored value, None) to answer from the read just made, (None, busy 429)
-    when the identical read in flight ended without a result (or another request already waits for
-    it), or (None, None) to read as usual."""
-    hit = reuse_hit(app, sess, bucket, key, window_s)
-    if hit is not None:
-        return hit, None
-    if not _reading(sess, bucket, key):
-        return None, None
-    with _WAITERS_LOCK:
-        if sess.reuse_waiters.get(bucket, 0) >= MAX_REUSE_WAITERS:
-            return None, busy()
-        sess.reuse_waiters[bucket] = sess.reuse_waiters.get(bucket, 0) + 1
+def _wait_for_read(sess: WebSession, bucket: str, read: PendingRead) -> Tuple[Optional[Any], Optional[Response]]:
+    """Wait for this specific read without holding the session or device lock."""
     try:
-        # The same read is running for this session: wait for its device turn (bounded like any turn).
-        deadline = time.monotonic() + SESSION_WAIT_S
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or not sess.lock.acquire(timeout=remaining):
-                break
-            sess.lock.release()
-            hit = reuse_hit(app, sess, bucket, key, window_s)
-            if hit is not None:
-                return hit, None
-            if not _reading(sess, bucket, key):
-                break
-            # The read in flight has not taken its turn yet, or has not stored its result yet.
-            time.sleep(0.01)
-        return None, busy()
+        ready = read.done.wait(SESSION_WAIT_S)
     finally:
-        with _WAITERS_LOCK:
-            left = sess.reuse_waiters.get(bucket, 1) - 1
-            if left > 0:
+        with sess.reuse_lock:
+            left = sess.reuse_waiters[bucket] - 1
+            if left:
                 sess.reuse_waiters[bucket] = left
             else:
-                sess.reuse_waiters.pop(bucket, None)
+                del sess.reuse_waiters[bucket]
+            value = None if sess.reuse_closed else read.value
+    if ready and value is not None:
+        return value, None
+    return None, busy()
 
 
 @contextmanager
-def in_flight(sess: WebSession, bucket: str, key: Any) -> Iterator[None]:
-    sess.inflight[bucket] = key
-    try:
-        yield
-    finally:
-        if _reading(sess, bucket, key):
-            sess.inflight.pop(bucket, None)
+def reuse_or_wait(
+    app: App, sess: WebSession, bucket: str, key: Any, window_s: float, *, reuse: bool = True
+) -> Iterator[Tuple[Optional[Any], Optional[Response], bool]]:
+    """Yield (reused value, refusal, joined a live read). With neither value nor refusal, read the device.
+
+    Check the cache, join an identical read or claim a new one atomically. A waiting tab gets
+    that read directly, even when the RPC outlasts the cache window. Exports only use the throttle.
+    """
+    token = (bucket, key)
+    owner = False
+    with sess.reuse_lock:
+        hit = reuse_hit(app, sess, bucket, key, window_s) if reuse else None
+        read = sess.inflight.get(token) if reuse else None
+        refusal = None
+        if sess.reuse_closed:
+            refusal = busy()
+        elif hit is None and read is not None:
+            waiting = sess.reuse_waiters.get(bucket, 0)
+            if waiting >= MAX_REUSE_WAITERS:
+                refusal = busy()
+            else:
+                sess.reuse_waiters[bucket] = waiting + 1
+        elif hit is None:
+            refusal = throttle_read(app, sess, bucket, window_s)
+            if refusal is None and reuse:
+                read = PendingRead()
+                sess.inflight[token] = read
+                owner = True
+
+    if read is None or hit is not None or refusal is not None:
+        yield hit, refusal, False
+    elif not owner:
+        value, refusal = _wait_for_read(sess, bucket, read)
+        yield value, refusal, value is not None
+    else:
+        try:
+            yield None, None, False
+        finally:
+            with sess.reuse_lock:
+                sess.inflight.pop(token, None)
+                read.done.set()
 
 
 def remember(app: App, sess: WebSession, bucket: str, key: Any, started_at: float, value: Any) -> None:
-    """Keep this read for the session's identical requests within the window; drop entries past it.
-    A read that took longer than the longest window is not kept: no request could use it."""
-    now = app.mono_clock()
-    _prune(sess, now)
-    if now - started_at < REUSE_MAX_S:
-        sess.reuse[bucket] = (key, started_at, value)
-    else:
-        sess.reuse.pop(bucket, None)
+    """Publish to an existing waiter. Keep the original start-based expiry for later requests."""
+    with sess.reuse_lock:
+        if sess.reuse_closed:
+            return
+        read = sess.inflight.get((bucket, key))
+        if read is not None:
+            read.value = value
+        now = app.mono_clock()
+        _prune(sess, now)
+        if now - started_at < REUSE_MAX_S:
+            sess.reuse[bucket] = (key, started_at, value)
+        else:
+            sess.reuse.pop(bucket, None)
 
 
 def reused_payload(payload: Json) -> Json:
@@ -829,18 +841,13 @@ def _read_guarded(
     scope = req.query.get("scope", "root")
     if not _SCOPE.match(scope):
         return sess, Response.error(400, "bad scope"), None
-    if reuse:
-        hit, refusal = reuse_or_wait(app, sess, bucket, scope, MIN_READ_INTERVAL_S)
-        if hit is not None:
-            return sess, Response.json(200, reused_payload(hit)), None
-        if refusal is not None:
-            return sess, refusal, None
-    limited = throttle_read(app, sess, bucket, MIN_READ_INTERVAL_S)
-    if limited is not None:
-        return sess, limited, None
-    started = app.mono_clock()
     try:
-        with in_flight(sess, bucket, scope):
+        with reuse_or_wait(app, sess, bucket, scope, MIN_READ_INTERVAL_S, reuse=reuse) as (hit, refusal, _):
+            if hit is not None:
+                return sess, Response.json(200, reused_payload(hit)), None
+            if refusal is not None:
+                return sess, refusal, None
+            started = app.mono_clock()
             status, payload = read_snapshot(app, sess, scope)
             if reuse and status == 200:
                 remember(app, sess, bucket, scope, started, payload)

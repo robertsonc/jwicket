@@ -296,7 +296,7 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
   than one node the list also has `nodes: [{node, device_count}]`.
 - A list reply J-Wicket cannot read is `{status: "failed", reason: "unreadable-list", message,
   rows: []}`, never `ok` with no rows, so the browser keeps the last good rows and read time and marks
-  no session ended ([`sessions._unreadable_list`](../../src/jwicket/junos/sessions.py)). It is
+  no session ended ([`sessions._list_counts`](../../src/jwicket/junos/sessions.py)). It is
   unreadable when the reply, or a node of it (`multi-routing-engine-item`), has no
   `flow-session-information`; when a node's `displayed-session-count`, summed over its SPUs, is not
   a number or differs from the `flow-session` elements it holds; or when a node has neither rows nor
@@ -327,7 +327,13 @@ Overview's gauge reads the table-wide summary without the list:
   min_interval_s: 1.5}, summary, matching, sessions: {status: "not-requested", rows: []}}`, where
   `matching` is `summary.active` when that is a number, else `null` (a panel error, for example).
 
-**Session row** ([`sessions._session`](../../src/jwicket/junos/sessions.py)):
+**Session row** ([`sessions._session`](../../src/jwicket/junos/sessions.py))
+
+The parser indexes each session's immediate fields and the fields in each wing. A named field
+keeps its first occurrence, including an empty first value. The parser preserves the order of
+the wings. If `tunnel-information` supplies the tunnel, the parser includes the unused `tunnel-id`
+in its original position among the bounded extras. The response uses the per-node counts already
+checked against the complete list, even when the caller requests fewer rows.
 
 | Key | Meaning |
 | --- | --- |
@@ -530,9 +536,14 @@ to audit a reply no device read produced).
 | Report | the same type, count, start, stop and expression | 1.5 s |
 | Buffer | the same `since` | 1.5 s |
 
-- A request identical to a read still running for the same web session waits for it (at most 5 s,
-  and only one request at a time per read; another gets the busy 429 at once), then gets its
-  payload, or the busy 429 when that read ended without one.
+- One request per endpoint and log source can wait up to 5 s for an identical read already running
+  in the same web session. It receives the completed result directly, with the original read time
+  and `meta.reused: true`, even if the cache window elapsed during the RPC. For session lists
+  the waiting tab also receives `meta.joined: true`. Only that tab's response carries this flag.
+  It distinguishes a newly completed list from a later cache hit for Zone pairs. A second waiter, a
+  timeout or a read that ends without a payload gets the busy 429. Ending the web session wakes
+  the waiter without handing it the result. For later requests the window still starts when the
+  original read began. See [`SlowListTests`](../../tests/test_live.py) for the slow-list cases.
 - A different request within the floor still gets the rate 429.
 - At most one stored read per endpoint (and log source) per web session, never shared between web
   sessions (login classes differ). It is not used after its window, and it is dropped when a request
@@ -1307,8 +1318,8 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-01 | Filters map to RPC parameters, host bits normalised, bad values refused (400), unknown keys ignored, limit clamped, every documented protocol keyword accepted | `SessionFilterTests.test_valid_filters_map_to_rpc_parameters`, `.test_host_bits_are_normalised_not_rejected`, `.test_bad_values_are_refused`, `.test_limit`, `.test_application_is_an_alg_type_of_the_yang_enumeration`, `SessionParseTests.test_documented_protocol_keywords`, `LiveHttpTests.test_sessions_pushdown_filters`, `.test_sessions_bad_filter_is_400` | Met (fixtures). Element names: Q-REL-01 |
 | AC-004-02 | Rows are listed only when the matching count is known to be at most `MAX_UNFILTERED` (or, for a filtered request with no count, when the gauge's active count is), refused above it, and allowed when a narrower filter brings it under; a summary that fails or has no count gives `count-unknown` and no list RPC; a denied or unsupported summary gives that state and no list RPC (for a filtered request whose table-wide gauge reads, as `filter-rejected` with that state in `summary_status`) | `LiveHttpTests.test_refusal_follows_the_matching_count`, `SessionGuardTests.test_summary_timeout_sends_no_list`, `.test_summary_without_a_count_sends_no_list`, `.test_filtered_summary_without_a_count_is_bounded_by_the_active_count` (these four also assert the `reason`), `.test_denied_or_unsupported_summary_is_that_state_without_a_list`, `.test_rejected_filter_is_filter_rejected`, `.test_unfiltered_or_both_failing_stays_unsupported`, `.test_known_small_count_lists` | Met (fixtures). Threshold: Q-LOAD-02 |
 | AC-004-03 | A filtered read keeps the table-wide gauge | `LiveHttpTests.test_filtered_read_keeps_the_table_wide_gauge` | Met (fixtures) |
-| AC-004-04 | Wings, policy name and index (the documented `/n` suffix split off), source NAT, cluster and SPU locations with distinct ids, truncation stated, counts summed over one node's SPUs and the largest node used on a cluster | `SessionParseTests.test_wings_policy_and_source_nat`, `.test_cluster_and_spu_locations_keep_ids_distinct`, `.test_limit_truncates_and_says_so`, `.test_cluster_limit_counts_sessions_and_keeps_both_copies`, `.test_cluster_ids_follow_the_first_node`, `.test_policy_without_index`, `.test_documented_n_suffix_is_split_off`, `.test_summary_sums_spus_within_one_node`, `.test_cluster_summary_uses_the_largest_node`, `.test_lone_out_wing_is_used_once`, `.test_lone_in_wing_is_used_once`, `.test_reversed_wing_order`, `.test_unlabelled_legacy_wing_is_the_forward_wing`, `.test_two_wing_nat_in_both_directions` | Met (fixtures) on **inferred** element names |
-| AC-004-05 | Sign-in required; 1.5 s rate limit with `Retry-After`; non-root scope refused; a read that waits more than 5 s for the operator's device session gets 429 with `Retry-After: 2` and sends no RPC | `LiveHttpTests.test_requires_sign_in`, `.test_sessions_read_and_rate_limit`, `.test_sessions_scope_other_than_root_refused`, `SessionGuardTests.test_busy_device_session_is_429_not_a_queue` | Met (fixtures) |
+| AC-004-04 | Wings, policy name and index (the documented `/n` suffix split off), source NAT, cluster and SPU locations with distinct ids, truncation stated, counts summed over one node's SPUs and the largest node used on a cluster | `SessionParseTests.test_wings_policy_and_source_nat`, `.test_cluster_and_spu_locations_keep_ids_distinct`, `.test_limit_truncates_and_says_so`, `.test_cluster_limit_counts_sessions_and_keeps_both_copies`, `.test_cluster_ids_follow_the_first_node`, `.test_policy_without_index`, `.test_documented_n_suffix_is_split_off`, `.test_summary_sums_spus_within_one_node`, `.test_cluster_summary_uses_the_largest_node`, `.test_lone_out_wing_is_used_once`, `.test_lone_in_wing_is_used_once`, `.test_reversed_wing_order`, `.test_unlabelled_legacy_wing_is_the_forward_wing`, `.test_two_wing_nat_in_both_directions`, [`SessionFieldTests`](../../tests/test_session_fields.py) | Met (fixtures) on **inferred** element names |
+| AC-004-05 | Sign-in required; 1.5 s rate limit with `Retry-After`; non-root scope refused; a read that waits more than 5 s for the operator's device session gets 429 with `Retry-After: 2` and sends no RPC | `LiveHttpTests.test_requires_sign_in`, `.test_sessions_read_and_rate_limit`, `.test_sessions_scope_other_than_root_refused`, `SessionGuardTests.test_busy_device_session_is_429_not_a_queue`, `SlowListTests` | Met (fixtures) |
 | AC-004-06 | Denied reads are explicit states: the sources; log lines when the sources read is denied; the session summary and list | `LiveHttpTests.test_denied_log_read_is_an_explicit_state`, `SessionGuardTests.test_denied_or_unsupported_summary_is_that_state_without_a_list`, `LogSourcesFailureTests.test_denied_sources_are_read_once_per_ttl` | Met (fixtures) for the listed cases. [Dev3 device observation](../evidence/2026-11-26-srx4100-dev3/README.md): sources succeeded and listed `messages`, then `get-log` returned the panel's `denied` state with zero lines. The fixture test for this case (sources read, then `get-log` denied) is `RecordedVsrxHttpTests.test_listed_file_denied_after_sources_ok` in [`test_recorded_vsrx.py`](../../tests/test_recorded_vsrx.py), on the [recorded vSRX denial](../../tests/fixtures/recorded-vsrx-24.4R2-S3.5/get-log-denied.xml); no browser test. Report and buffer denial after sources succeed remain untested. Full Q-AUTH-03 remains open |
 | AC-004-07 | Sources: configured files only, path-like names dropped, deactivated files listed and marked, `messages` assumed, structured-data flag, stream mode explained with its hosts, RADIUS servers and local stream files, deactivated mode, report, stream and `security log` reported as not in effect, `security log disable` reported | `LogSourceTests.test_files_and_stream_mode`, `.test_messages_assumed_when_not_configured`, `.test_validate_file_allowlist`, `LogSourceStateTests.*` (9 tests), `ReportHttpTests.test_sources_explain_stream_mode`, `LiveHttpTests.test_log_sources_and_tail` | Met (fixtures) |
 | AC-004-08 | Documented default mode per exact model name and, where it depends on it, the release; `null` where undocumented or where the release is unknown | `ModeAndExpressionTests.test_default_modes`, `.test_release_parsing` | Met (unit). Effective behaviour: Q-LOG-01 |

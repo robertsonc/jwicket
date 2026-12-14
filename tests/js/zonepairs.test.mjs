@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionSamples, classify, project, totals, laneStatus, application, visual, PulseLane } from '../../src/jwicket/static/js/zonepairs.js';
-import { focusTarget } from '../../src/jwicket/static/js/widgets/zonepairs.js';
+import { SessionsView } from '../../src/jwicket/static/js/views/sessions.js';
+import { focusTarget, ZonePairs } from '../../src/jwicket/static/js/widgets/zonepairs.js';
 import { sessionCopies } from '../../src/jwicket/static/js/query.js';
 
 const zones = (from='trust', to='untrust') => ({from, to, fromAll:[from], toAll:[to]});
@@ -60,6 +61,143 @@ test('scope, age, tuple, role and session reuse invalidate the baseline', () => 
     assert.equal(read(s, 4, [{ ...row(), ...change }]).rates.get('1').in.pps, null);
     assert.equal(read(s, 5, [row()], { scope: 'changed' }).seconds, null);
   }
+});
+
+// Synthetic five-second polling. Session list reads complete after the wait.
+test('a timely poll keeps counters through slow reads, but never extends motion', () => {
+  for (const latency of [2, 5, 6, 26.348]) {
+    const s = new SessionSamples();
+    const gap = 5 + latency;
+    read(s, 0, [row()]);
+    for (let i = 1; i <= 3; i++) {
+      const prev = (i - 1) * gap;
+      s.begin(prev * 1000 + 5000);
+      if (gap >= 10) {
+        assert.equal(s.expire(s.deadline), true);
+        assert.equal(s.sample, null);
+        assert.equal(s.expire(s.deadline), false);
+      }
+      const p = read(s, i * gap, [row(1, 10 + Math.round(i * gap * 1000))]);
+      assert.ok(Math.abs(p.seconds - gap) < 1e-9);
+      assert.ok(Math.abs(p.rates.get('1').in.pps - 1000) < 1e-9);
+    }
+  }
+});
+
+test('missing, late, interrupted or overlong requests cannot bridge a stale sample', () => {
+  for (const [starts, end] of [[[], 10], [[10], 11], [[5, 7], 8], [[5], 35]]) {
+    const s = new SessionSamples();
+    read(s, 0, [row()]);
+    for (const t of starts) s.begin(t * 1000);
+    // No expiry tick before the next reply.
+    const p = read(s, end, [row(1, 100)]);
+    assert.equal(p.rates.get('1').in.pps, null);
+  }
+  const s = new SessionSamples();
+  read(s, 0, [row()]);
+  s.begin(5000);
+  s.expire(10000);
+  assert.equal(s.last.size, 1);
+  assert.equal(s.expire(35000), true);
+  assert.equal(s.last.size, 0);
+  assert.equal(read(s, 36, [row(1, 100)]).seconds, null);
+});
+
+test('a cache hit cannot renew the collection window or restore an interrupted sample', () => {
+  const s = new SessionSamples();
+  const first = read(s, 0, [row()]);
+  const duplicate = { readAt: new Date(1700000000000).toISOString() };
+  s.begin(5000);
+  assert.equal(read(s, 8, [row()], duplicate), first);
+  assert.equal(s.expire(10000), true);
+  assert.equal(read(s, 11, [row()], duplicate), null);
+  s.reset();
+  assert.equal(read(s, 12, [row()], { reused: true }), null);
+  assert.equal(read(s, 17, [row()]).seconds, null);
+  s.begin(22000);
+  assert.equal(read(s, 28, [row()], { reused: true }), null);
+  assert.equal(read(s, 33, [row()]).seconds, null);
+});
+
+test('a waiting tab can measure new shared lists without renewing a cached sample', t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  globalThis.document = { hidden: false };
+  t.after(() => { delete globalThis.document; });
+  const pairs = Object.assign(Object.create(ZonePairs.prototype), {
+    view: { ctx: { store: { scope: 'root' } }, intervalS: () => 5 }, samples: new SessionSamples(),
+  });
+  function receive(at, stamp, joined) {
+    now = at;
+    const rows = [row(1, stamp)];
+    const meta = { read_at: new Date(1700000000000 + stamp).toISOString(), reused: true };
+    if (joined) meta.joined = true;
+    pairs.observe({ meta, sessions: { status: 'ok', truncated: false, rows } }, rows);
+  }
+  receive(0, 0, true);
+  pairs.begin(5000);
+  receive(7000, 7000, true);
+  assert.equal(pairs.samples.sample.rates.get('1').in.pps, 1000);
+  const deadline = pairs.samples.deadline;
+  receive(7500, 7000, false);
+  assert.equal(pairs.samples.deadline, deadline);
+  receive(8000, 7000, true);
+  assert.equal(pairs.samples.deadline, deadline);
+  receive(8500, 8000, false);
+  assert.equal(pairs.samples.sample, null);
+});
+
+test('Sessions hands a slow read to the widget and clears motion before receiving new counters', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  globalThis.document = { hidden: false };
+  globalThis.cancelAnimationFrame = () => {};
+  t.after(() => { delete globalThis.document; delete globalThis.cancelAnimationFrame; });
+  const view = Object.assign(Object.create(SessionsView.prototype), {
+    ctx: { store: { scope: 'root' }, api: {}, dom: { icon() {} }, QueryBar: true },
+    q: {}, device: {}, deviceKey: '{}', pollSeq: 0, limit: 500, rows: [row()],
+    body: {}, tools: { classList: { toggle() {} } }, strip: { classList: { add() {}, remove() {} } },
+    el: { classList: { toggle() {} } }, grid: {}, skel: {}, gridState: {}, waitNote: {}, exportBtn: {},
+    h() {}, sigs: { state: null }, renderAge() {}, renderNotices() {},
+    renderReadProgress() {}, renderLive() {}, schedule() {},
+    apply(data) { this.payload = data; this.pairs.observe(data, data.sessions.rows); },
+  });
+  const pairs = view.pairs = Object.assign(Object.create(ZonePairs.prototype), {
+    view, active: true, samples: new SessionSamples(), lanes: [new PulseLane()], el: {},
+  });
+  const reply = () => ({ ok: true, status: 200, data: {
+    meta: { read_at: new Date(1700000000000 + now).toISOString() },
+    sessions: { status: 'ok', truncated: false, rows: [row(1, now)] },
+  } });
+  view.ctx.api.get = async () => reply();
+  await view.poll();
+  pairs.lanes[0].ages.push(0.1);
+  now = 5000;
+  view.ctx.api.get = async () => {
+    now = 10000;
+    pairs.expire();
+    assert.equal(pairs.samples.sample, null);
+    assert.match(pairs.el.textContent, /still being read/);
+    assert.deepEqual(pairs.lanes[0].ages, []);
+    pairs.render(); // An inventory redraw during collection also keeps the counters.
+    now = 11000;
+    return reply();
+  };
+  await view.poll();
+  assert.equal(pairs.samples.sample.rates.get('1').in.pps, 1000);
+  now = 16000;
+  view.ctx.api.get = async () => {
+    now = 21000;
+    pairs.expire();
+    return { ok: false, status: 429, retryAfter: 7 };
+  };
+  await view.poll();
+  assert.equal(pairs.samples.last.size, 0);
+  assert.match(pairs.el.textContent, /read limit/);
+  now = 28000;
+  view.ctx.api.get = async () => reply();
+  await view.poll();
+  assert.equal(pairs.samples.sample.seconds, null);
 });
 
 test('ordered cells, diagonal, unknown zones and application evidence', () => {

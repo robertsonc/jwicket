@@ -104,6 +104,14 @@ Peer = Union[str, AnyPeer]
 
 
 @dataclass
+class PendingRead:
+    """A single device read and the result for its waiting tab, independent of cache lifetime."""
+
+    done: threading.Event = field(default_factory=threading.Event)
+    value: Any = field(default=None, repr=False)
+
+
+@dataclass
 class WebSession:
     key: str
     user: str
@@ -130,8 +138,11 @@ class WebSession:
     # other tabs asking the same thing within the read floor get it instead of a 429. One value per
     # bucket, never shared across sessions, dropped with the session.
     reuse: Dict[str, Tuple[Any, float, Any]] = field(default_factory=dict, repr=False)
-    # The key of the read running per bucket, so an identical request waits for it.
-    inflight: Dict[str, Any] = field(default_factory=dict, repr=False)
+    # Guard admission and handoff separately from the device lock. A waiting tab must be able to
+    # join during the RPC, and different queries can overlap while waiting for a device turn.
+    reuse_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    reuse_closed: bool = field(default=False, repr=False)
+    inflight: Dict[Tuple[str, Any], PendingRead] = field(default_factory=dict, repr=False)
     # How many requests wait for the read in flight, per bucket (api.MAX_REUSE_WAITERS).
     reuse_waiters: Dict[str, int] = field(default_factory=dict, repr=False)
 
@@ -438,10 +449,15 @@ class SessionStore:
             return list(self._sessions.values())
 
     def _end(self, sess: WebSession, reason: str, log_text: str) -> None:
+        # Release waiting tabs without handing off data after the session ends (B-8).
+        with sess.reuse_lock:
+            sess.reuse_closed = True
+            sess.reuse.clear()
+            for read in sess.inflight.values():
+                read.value = None
+                read.done.set()
+            sess.inflight.clear()
         self._close(sess, log_text)
-        # Drop what the session held for its own other tabs (B-8) with the session.
-        sess.reuse.clear()
-        sess.inflight.clear()
         if self.on_end is None:
             return
         try:

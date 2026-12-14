@@ -365,8 +365,11 @@ RPC and no read slot and writes no audit line (owner decision OD-06: the default
 may veto, is not to audit a reply that no device read produced). A request identical to a read
 still running for the same web session waits for it, at most 5 s and only one request at a time
 per endpoint (and log source); another gets the busy 429 at once, and so does the waiter when that
-read ends without a result. Each web session keeps at most one stored read per endpoint (and log
-source), never handed to another web session (login classes differ). A stored read is used for at
+read ends without a result. The handler registers a waiter under the web session's reuse lock,
+then releases that lock and waits for the specific read's completion event. The waiter receives
+the result even if the RPC took longer than the cache window. Session teardown wakes waiters
+and drops their pending results. Each web session keeps at most one stored read per endpoint
+(and log source), never handed to another web session (login classes differ). A stored read is used for at
 most 2 s after it began, then dropped at the session's next request, its next stored read or the
 reaper's next pass (every 30 s), and with the session. Holding it that long is owner decision
 OD-07: the default ships it, and the owner may veto it. An export never reuses a read, because it
