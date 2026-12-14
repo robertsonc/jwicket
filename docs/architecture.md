@@ -660,7 +660,8 @@ the RG0-secondary node can read the configuration over NETCONF is **unknown** (Q
   sessions, not rows: both copies of the first `limit` distinct session ids are kept
   (`sessions_returned` counts distinct ids, `returned` counts rows). The Sessions view marks a copy
   as a backup when the device says `Backup`, or, **inferred**, when it is the zero-counter copy of a
-  session another node also lists, and hides backup copies unless the operator shows them. Whether
+  session another node also lists with traffic (all four counters present and zero; a missing or
+  invalid counter is not taken as zero), and hides backup copies unless the operator shows them. Whether
   both nodes report the same session id is **unknown**; the `cluster-lsys` fixture's two-node
   session table is synthetic.
 - Session counts (the gauge's active and max, the matching count, the list's `device_count`) are the

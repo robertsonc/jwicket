@@ -763,19 +763,32 @@ export function sessionRole(row) {
   return null;
 }
 
+// A counter value, or null when it is absent or not a non-negative finite number (Number(null) and
+// Number('') are 0, so those are tested first).
 const counter = (v) => {
+  if (v === null || v === undefined || typeof v === 'boolean' || (typeof v === 'string' && !v.trim())) return null;
   const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) && n >= 0 ? n : null;
 };
-const sessionTraffic = (row) => counter(wing(row, 'in').bytes) + counter(wing(row, 'out').bytes) + counter(wing(row, 'in').packets) + counter(wing(row, 'out').packets);
+const COUNTERS = [['in', 'bytes'], ['in', 'packets'], ['out', 'bytes'], ['out', 'packets']];
+/** 'busy' when any counter is above zero; 'zero' only when all four are present and zero; else 'unknown'. */
+const sessionTraffic = (row) => {
+  const values = COUNTERS.map(([side, key]) => counter(wing(row, side)[key]));
+  if (values.some((n) => n !== null && n > 0)) return 'busy';
+  return values.every((n) => n === 0) ? 'zero' : 'unknown';
+};
 
 /**
  * On a chassis cluster each node lists a session, so a list holds two copies of it. Which rows are
  * the backup copies: `{ backups: Set<row.id>, why: Map<row.id, string>, groups }`.
  *   1. A row the device marks Backup (sessionRole) is a backup copy.
  *   2. Rows with a location (a node) are grouped by session_id. In a group of 2 or more rows where no
- *      row carries a role, when at least one row has traffic (bytes and packets, both directions), the
- *      rows with zero counters are taken as backup copies (inferred: zero counters on the backup copy).
+ *      row carries a role, when at least one row has traffic (a byte or packet counter above zero),
+ *      the rows whose four counters (bytes and packets, both directions) are all present and zero are
+ *      taken as backup copies (inferred: zero counters on the backup copy). A row with a missing wing,
+ *      a missing counter or a value that is not a non-negative number is never inferred to be a
+ *      backup: it stays a possible primary, so Zone pairs counts the group as unresolved (Spec 009
+ *      section 6.2).
  *   3. Rows without a location (a standalone device) are never inferred to be backups.
  * `groups` counts session_id groups of 2 or more located rows. The CLI sample of "show security flow
  * session extensive node all" shows the same Session ID on both nodes, Active and Backup, with zero
@@ -803,13 +816,13 @@ export function sessionCopies(rows) {
     if (list.length < 2) continue;
     groups += 1;
     if (list.some((r) => sessionRole(r) !== null)) continue;
-    const busy = list.filter((r) => sessionTraffic(r) > 0);
-    if (!busy.length || busy.length === list.length) continue;
-    for (const r of list) {
-      if (sessionTraffic(r) > 0) continue;
+    const traffic = list.map(sessionTraffic);
+    if (!traffic.includes('busy')) continue;
+    list.forEach((r, i) => {
+      if (traffic[i] !== 'zero') return;
       backups.add(r.id);
       why.set(r.id, 'inferred: the same session on another node, with zero counters');
-    }
+    });
   }
   return { backups, why, groups };
 }
