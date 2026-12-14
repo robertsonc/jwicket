@@ -1,15 +1,16 @@
 # ADR 0018: The state directory in the daemon account's home, made by the installer
 
-Status: Proposed (2026-12-13). Written by a contributor at the owner's request in chat the same
-day ("Yes make a proposal and run the test"), after the owner asked whether moving the state
-directory could avoid the root requirement altogether. The owner accepts it by merging its pull
-request, which then sets `Status: Accepted (YYYY-MM-DD)`. It moves where J-Wicket's TLS key,
+Status: Accepted (2026-12-13, owner decision; confirmed by the merge of its pull request,
+[PR 139](https://github.com/robertsonc/jwicket/pull/139)). Written by a contributor at the owner's
+request in chat the same day ("Yes make a proposal and run the test"), after the owner asked whether
+moving the state directory could avoid the root requirement altogether. It moves where J-Wicket's TLS key,
 settings and audit trail live and changes the rules that protect them, so it is a security-relevant
-change: on acceptance it joins the review queue of
+change for the review queue of
 [governance 2.6](../governance.md#26-interim-sole-maintainer), and the security reviewer (D1,
-unnamed) has not reviewed it. Nothing here is built.
+unnamed) has not reviewed it, so this acceptance counts toward no gate. Nothing here is built: today's
+installers and daemon still use `/var/db/jwicket` and root's one-time step until it is implemented.
 
-If accepted, it supersedes [ADR 0011](0011-owner-decisions-lab-gated-install.md) decision 4 item 2
+It supersedes [ADR 0011](0011-owner-decisions-lab-gated-install.md) decision 4 item 2
 and [ADR 0012](0012-installer-design.md) decision 4 for new installs: the default state directory
 moves, and the installer makes it. It reopens and answers
 [Spec 006 open question 28](../specs/006-installation.md#21-open-questions-owner-decisions). It
