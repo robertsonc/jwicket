@@ -294,6 +294,18 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
   ids among them (the same number on one node). `device_count` is the reply's
   `displayed-session-count`, summed over one node's SPUs, of the largest node, or `null`; with more
   than one node the list also has `nodes: [{node, device_count}]`.
+- A list reply J-Wicket cannot read is `{status: "failed", reason: "unreadable-list", message,
+  rows: []}`, never `ok` with no rows, so the browser keeps the last good rows and read time and marks
+  no session ended ([`sessions._unreadable_list`](../../src/jwicket/junos/sessions.py)). It is
+  unreadable when the reply, or a node of it (`multi-routing-engine-item`), has no
+  `flow-session-information`; when a node's `displayed-session-count`, summed over its SPUs, is not
+  a number or differs from the `flow-session` elements it holds; or when a node has neither rows nor
+  a count. The check is within the one list reply, never against the earlier summary, whose active
+  count includes invalidated sessions and which flows may have changed since. A list with a count of
+  0 and no rows is a valid empty list. Both recorded lists carry a count equal to their rows
+  (**verified**: SRX4100 25.2R1-S1.4, vSRX 24.4R2-S3.5); that every release and a cluster's per-node
+  list do the same is **inferred** (Q-REL-01). The browser also reads an `ok` list with no rows and
+  a `device_count` above 0 as unreadable.
 - On one node, `rows` holds the first `limit` rows and `truncated` is true when `returned` exceeds
   `limit`. On a reply with more than one node, `limit` counts sessions: `rows` holds both copies of
   the first `limit` session ids, in the order the ids appear on the first node (then ids only a later

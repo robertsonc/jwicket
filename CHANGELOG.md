@@ -38,6 +38,14 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+### Changed
+
+- **Sessions no longer reads an unreadable list as every session ending.** A list reply with no `flow-session-information`, or whose `displayed-session-count` differs from the rows in the same reply (per node on a cluster), or that has neither rows nor a count, is now `failed` with reason `unreadable-list`, so the browser keeps the last rows and read time and retries; a list counting 0 with no rows is still a valid empty list, and the browser also treats an `ok` list with no rows and a positive count as unreadable (verified with synthetic replies in the HTTP and browser retention tests only).
+
+### Known limitations
+
+- That every Junos release, and a chassis cluster's per-node list, reports a `displayed-session-count` equal to the sessions it lists is inferred from the two recorded standalone lists (SRX4100 25.2R1-S1.4, vSRX 24.4R2-S3.5); a release that does not would see its session list fail as unreadable (Q-REL-01).
+
 ## v0.1.0.dev8 (2026-12-13)
 
 ### Changed
