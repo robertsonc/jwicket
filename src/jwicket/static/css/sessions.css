@@ -2105,3 +2105,52 @@ text.fd-hit:hover {
 }
 button.zp-row:hover { background: var(--hover); }
 .zp :focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+
+/* Polling diagnostics use the same observations in Table and Zone pairs. */
+.sx-poll-toggle[aria-expanded="true"] {
+  color: var(--text);
+  background: var(--sel-bg);
+  border-color: var(--line-strong);
+}
+
+.sx-poll-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sx-offscope .sx-poll-toggle, .sx-offscope .sx-poll, .sx-poll[hidden] { display: none; }
+
+.sx-poll {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(240px, 30%)), 1fr));
+  gap: var(--s2) var(--s5);
+  max-height: 29dvh;
+  overflow: auto;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  font-size: var(--fs-data);
+  color: var(--muted);
+}
+
+.sx-poll dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--s2);
+  margin: var(--s2) 0 0;
+}
+
+.sx-poll dd {
+  margin: 0;
+  color: var(--text);
+  text-align: end;
+  font-family: var(--font-mono);
+}
+
+.sx-poll > div:first-child dt:first-child + dd { color: var(--sky); }
+.sx-poll p { grid-column: 1 / -1; font-size: var(--fs-meta); }
+
+/* Keep both scroll regions reachable on short displays. */
+.view.sx-view:has(.sx-poll:not([hidden])) {
+  overflow: auto;
+}
+
+.sx-view:has(.sx-poll:not([hidden])) :is(.sx-body, .zp) { min-height: 180px; }
