@@ -158,7 +158,8 @@ class SessionParseTests(unittest.TestCase):
         forward wing is unavailable, and NAT is not inferred from one tuple."""
         row = self._wings_row(self._wing_xml("Out", "203.0.113.80", 443, "192.0.2.55", 55000, 2100))
         self.assertIsNone(row["in"])
-        self.assertEqual((row["out"]["direction"], row["out"]["src"], row["out"]["bytes"]), ("Out", "203.0.113.80", 2100))
+        out = row["out"]
+        self.assertEqual((out["direction"], out["src"], out["bytes"]), ("Out", "203.0.113.80", 2100))
         self.assertEqual(row["nat"], {"source": False, "destination": False})
 
     def test_lone_in_wing_is_used_once(self) -> None:
