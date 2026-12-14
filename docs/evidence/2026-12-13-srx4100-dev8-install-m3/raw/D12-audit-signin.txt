@@ -1,0 +1,13 @@
+# v0.1.0.dev8, commit a0a9ded7b9ac7b3fc9757f182ee4b819a5565560, payload 533f498608af0f1b. The owner's first sign-in: file show /var/db/jwicket/audit.jsonl, read 2026-12-13 18:34 device CST (about 00:01Z on 2026-12-14). One public address in a filter replaced by PUBLIC_IP.
+> file show /var/db/jwicket/audit.jsonl
+{"backend": "netconf", "event": "start", "payload_sha256": "533f498608af0f1b89ec0128a46ff8c6d8e5c5af0301db0485e748ddbc8e1aa2", "source": "local", "ts": "2026-12-13T23:57:07Z", "user": null, "version": "0.1.0.dev8"}
+{"backend": "netconf", "event": "login", "source": "LAB_SERVER_IP", "ts": "2026-12-14T00:28:31Z", "user": "ADMIN_C"}
+{"config": "ok", "event": "read_inventory", "policies": 3, "scope": "root", "source": "LAB_SERVER_IP", "ts": "2026-12-14T00:28:33Z", "user": "ADMIN_C"}
+{"event": "read_sessions", "filters": "summary-only", "rows": 0, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-14T00:28:34Z", "user": "ADMIN_C"}
+{"event": "read_health", "route_engine": "ok", "source": "LAB_SERVER_IP", "spu": "ok", "ts": "2026-12-14T00:28:35Z", "user": "ADMIN_C"}
+{"event": "read_sessions", "filters": "", "rows": 32, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-14T00:28:40Z", "user": "ADMIN_C"}
+{"event": "read_log", "log": "report", "report_type": "session-deny", "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-14T00:28:41Z", "user": "ADMIN_C"}
+{"event": "read_sessions", "filters": "destination-prefix=PUBLIC_IP/32", "rows": 1, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-14T00:31:58Z", "user": "ADMIN_C"}
+{"event": "read_sessions", "filters": "", "rows": 29, "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-14T00:32:41Z", "user": "ADMIN_C"}
+{"event": "read_log", "log": "report", "report_type": "session-deny", "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-14T00:32:43Z", "user": "ADMIN_C"}
+{"event": "read_log", "log": "report", "report_type": "session-deny", "source": "LAB_SERVER_IP", "status": "ok", "ts": "2026-12-14T00:34:35Z", "user": "ADMIN_C"}
