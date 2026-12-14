@@ -54,6 +54,24 @@ class Phase2Tests(unittest.TestCase):
         self.assertEqual((brief["rows"], brief["matching"], brief["table_status"]), (3, 3, "ok"))
         self.assertNotIn("198.51.100.100", repr(brief))
 
+        self.assertIsNone(brief["sample_id"])
+        self.assertEqual(brief["timing_ms"], {})
+
+    def test_summarize_separates_read_and_delivery_with_only_known_measurements(self) -> None:
+        meta = {"sample_id": "ad" * 16, "reused": True, "joined": True, "timing_ms": {
+            "list_wait": 0, "list_rpc": 42.5, "gauge_rpc": True, "read_total": float("inf"),
+            "normalize": -1, "summary_rpc": "unexpected", "unknown": 125}}
+        reply = {"status": 200, "seconds": 0.2, "bytes": 432, "retry_after": None,
+                 "payload": {"meta": meta}, "encode_ms": self.m._encode_ms("other;dur=13, encode;dur=0.350")}
+        brief = self.m.summarize(reply)
+        self.assertEqual(brief["sample_id"], "ad" * 16)
+        self.assertTrue(brief["reused"] and brief["joined"])
+        self.assertEqual(brief["timing_ms"], {"list_wait": 0, "list_rpc": 42.5})
+        self.assertEqual(brief["encode_ms"], 0.35)
+        meta["sample_id"] = "unexpected"
+        self.assertIsNone(self.m.summarize(reply)["sample_id"])
+        self.assertIsNone(self.m._encode_ms("encode;dur=-9"))
+
     def test_pin_refuses_any_other_certificate(self) -> None:
         der = b"certificate"
 
