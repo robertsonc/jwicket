@@ -267,7 +267,10 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
 {
   "meta": {"read_at": "2026-11-24T06:00:00Z", "read_as": {"user": "alice", "backend": "netconf"},
            "fixture": false, "suggested_interval_s": 5, "device_filters": {"destination-port": "443"},
-           "limit": 500, "min_interval_s": 1.5, "max_listed": 5000, "rows": "list"},
+           "limit": 500, "min_interval_s": 1.5, "max_listed": 500, "rows": "list",
+           "sample_id": "c2e46e4bf764e238b922bc2756af0d31",
+           "timing_ms": {"summary_rpc": 35.1, "list_wait": 0.012, "list_rpc": 450.5,
+                         "normalize": 7.3, "read_total": 493.8}},
   "summary": {"status": "ok", "active": 1342, "max": 65536, "failed": 0, "matching": null,
               "read_at": "2026-11-24T05:59:41Z", "cached": true},
   "matching": 87,
@@ -840,6 +843,49 @@ admitted session sends because the routing engine is busy, which is why layer 2 
 - A NETCONF connection refusal reaches the operator as a failed sign-in or a failed read, not as a
   pressure 429: J-Wicket cannot tell it apart from other refusals, and does not try.
 
+### 5.9 Polling diagnostics (AC-004-42 and AC-004-43)
+
+The **Polling diagnostics** disclosure in Sessions explains the last delivery and the original
+device read. It is a J-Wicket operator aid within the existing Sessions view. It has no separate
+parity row. Opening the panel does not initiate a read. The table, Zone pairs and detail share
+the same poll. The polling schedule, query, guard, concurrency limits and audit policy stay as in
+5.2 and 5.5. No additional RPC, route, setting, persistence or reporting destination is involved.
+
+Every HTTP 200 session **list** payload has an opaque `meta.sample_id` for the original attempt and
+a `meta.timing_ms` object. A joined response and a cache hit keep the original values. The random
+ID identifies one result, conveys no authority, contains no session or device fields and is never
+accepted as input. A panel failure or refusal can have an ID without a usable observation.
+Summary-only requests and HTTP errors have neither field. Skipped stages are omitted. A measured
+zero is valid. Durations use a monotonic clock, rounded to 0.001 ms on the server.
+
+| Field | What is timed |
+| --- | --- |
+| `summary_rpc` | Matching summary call, including the table-wide summary when unfiltered |
+| `gauge_rpc` | Extra unfiltered summary call only when a filtered read needs a gauge refresh |
+| `list_wait` | Waiting to acquire the daemon-wide list slot, before the second device turn |
+| `list_rpc` | Session list call through the device adapter, including any PyEZ XML decoding |
+| `normalize` | Field extraction and conversion from the returned XML tree, including validation and the row limit |
+| `read_total` | Entire table read, including both device turns as applicable, slot wait, summary parsing, guard and normalization. Excludes web-session admission, audit, encoding and delivery |
+
+RPC timings include the adapter and transport. They cannot isolate Junos execution or XML byte
+decoding. Failed attempts still have durations when the API returns a panel error. Each HTTP 200
+list **delivery** separately reports `Server-Timing: encode;dur=<ms>` around JSON response creation.
+This avoids a second encoding pass and measures even a reused response. Do not add nested durations.
+
+The browser measures the final fetch attempt through response headers, then body consumption
+including UTF-8 decoding, JSON parsing, and synchronous view work. Headers include time waiting
+for the server. Body time can include buffering. Neither is an isolated network measurement.
+The view measurement excludes subsequent layout, paint and animation. Response size comes from
+`Content-Length` when present. Missing measurements remain unavailable.
+
+Only successful new lists count toward the rolling window of 20 observations for this view and
+device query. A joined read can contribute once per tab. A cache hit or repeated ID never refreshes
+the receipt time. Report the timed count, nearest-rank p50 and p95 of original read totals, time
+since the last fresh receipt in this tab, and elapsed time between consecutive fresh receipts.
+Break the interval on pause, a hidden tab or a failed read. Reset on device query or scope change
+and discard the data when the view is destroyed. No wall-clock subtraction across machines.
+The existing traffic-rate and expiry rules in Spec 009 are unchanged.
+
 ## 6. Data sources
 
 | Read | RPC and parameters | Permission | Status |
@@ -1356,6 +1402,8 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | The hold-off key: the `api.js` `bucket` tests in [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs) (built). The rest: the AC-004-36 browser check (planned) | **Not met**: the key includes `rows`; the `high` line and the dimmed rows are not built |
 | AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
 | AC-004-41 | At `high` a session list with a device-side filter runs the filtered counted summary first and lists only when `matching` is at most P14; above P14 it gets the pressure 429 and no list RPC is sent | Planned: `PressureGuardTests.test_high_allows_a_narrow_list` | **Not met** (not built) |
+| AC-004-42 | Each 200 list identifies one original attempt with monotonic stage times, omits skipped work, preserves the observation on cache/join and times encoding per delivery. RPC counts, guards and summary-only responses are unchanged. | HTTP fixture tests, including concurrent reads, plus Q-LOAD-02 | Fixture checks only, device check pending |
+| AC-004-43 | Sessions shows original and delivery timings, sample count, receipt age, gap and rolling percentiles. No extra polling or stale sample promotion. Reset on device query change and break gaps on interruptions. | Node fetch and view tests, browser check and Q-LOAD-01 | Fixture checks only, browser and hardware qualification pending |
 
 ## 11. Qualification needed
 
