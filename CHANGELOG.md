@@ -41,10 +41,12 @@ commits between the tags, and say so.
 ### Changed
 
 - **Sessions no longer reads an unreadable list as every session ending.** A list reply with no `flow-session-information`, or whose `displayed-session-count` differs from the rows in the same reply (per node on a cluster), or that has neither rows nor a count, is now `failed` with reason `unreadable-list`, so the browser keeps the last rows and read time and retries; a list counting 0 with no rows is still a valid empty list, and the browser also treats an `ok` list with no rows and a positive count as unreadable (verified with synthetic replies in the HTTP and browser retention tests only).
+- **Sessions: a lone `Out` wing is used once** (#138). In `src/jwicket/junos/sessions.py` a wing labelled `In` or `Out` fills only its own side; only an unlabelled wing stands in for the forward wing. A reply with only an `Out` wing now has `in: null`, its bytes and packets are counted once, no source or destination NAT is inferred, and the detail panel says the forward wing is not in the reply. Verified with synthetic replies only (parser, HTTP harness and view model tests).
 
 ### Known limitations
 
 - That every Junos release, and a chassis cluster's per-node list, reports a `displayed-session-count` equal to the sessions it lists is inferred from the two recorded standalone lists (SRX4100 25.2R1-S1.4, vSRX 24.4R2-S3.5); a release that does not would see its session list fail as unreadable (Q-REL-01).
+- Whether an SRX ever lists a session with only one labelled wing is unknown: #138 was found with a synthetic reply, and no recorded device reply has one.
 
 ## v0.1.0.dev8 (2026-12-13)
 

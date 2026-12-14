@@ -277,3 +277,16 @@ test('scroll batches clone repeated labels independently and never share across 
     assert.notEqual(render(id).attrs.serial, render(id).attrs.serial);
   }
 });
+
+test('a lone Out wing (#138, synthetic API row) is counted once', async () => {
+  const out = { direction: 'Out', src: '203.0.113.80', sport: 443, dst: '192.0.2.55', dport: 55000, packets: 21, bytes: 2100 };
+  const row = { id: '7', session_id: '7', in: null, out, nat: { source: false, destination: false } };
+  const data = { meta: { read_at: '2026-12-01T00:00:05Z' }, sessions: { status: 'ok', rows: [row] } };
+  const { view } = pollFixture({ ok: true, status: 200, data });
+  view.zonesOf = () => null;
+  view.prevIds = null; // no new/ended diff against the fixture's earlier row
+  await view.poll();
+  assert.equal(view.current.length, 1);
+  assert.equal(view.current[0]._bytes, 2100);
+  assert.equal(view.current[0]._pkts, 21);
+});
