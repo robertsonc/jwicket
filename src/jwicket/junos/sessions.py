@@ -171,6 +171,32 @@ _KNOWN_WING_TAGS = {
     "direction", "source-address", "source-port", "destination-address", "destination-port", "protocol",
     "interface-name", "pkt-cnt", "byte-cnt", "tunnel-information",
 }
+_WING_WITH_ID = _KNOWN_WING_TAGS | {"tunnel-id"}
+
+
+def _fields(
+    node: Element, known: Set[str], wings: Optional[List[Json]] = None
+) -> Tuple[Dict[str, Optional[str]], Dict[str, str]]:
+    """Index the immediate children once instead of scanning the XML again for each field.
+
+    Named fields keep their first occurrence, even when empty, just like xmlutil.text. Unmodelled
+    scalars keep the last nonempty value until the 24-field budget is full. Only named fields and
+    bounded extras enter the dictionaries. Wings are repeated children, so preserve their order.
+    """
+    fields: Dict[str, Optional[str]] = {}
+    extra: Dict[str, str] = {}
+    for child in node:
+        tag = local(child.tag)
+        if tag == "flow-information" and wings is not None:
+            wings.append(_wing(child))
+        elif tag in known:
+            if tag not in fields:
+                fields[tag] = text_of(child)
+        elif tag and len(extra) < 24 and not len(child):
+            value = text_of(child)
+            if value is not None:
+                extra[tag] = value[:200]
+    return fields, extra
 
 
 def _wing(node: Element) -> Json:
@@ -180,24 +206,25 @@ def _wing(node: Element) -> Json:
     # ``tunnel`` falls back to ``tunnel-id``, verbatim ("0" on the recorded wings without a tunnel).
     # Treating that id as the wing's tunnel is inferred (Spec 004 sections 5.2 and 7.3). The other
     # unmodelled scalars, ``tunnel-type`` and ``tunnel-info`` among them, go to the wing's ``extra``.
-    tunnel = text(node, "tunnel-information")
-    known = _KNOWN_WING_TAGS
-    if tunnel is None:
-        tunnel = text(node, "tunnel-id")
-        if tunnel is not None:
-            known = known | {"tunnel-id"}
+    fields, extra = _fields(node, _WING_WITH_ID)
+    tunnel = fields.get("tunnel-information")
+    if tunnel is None and fields.get("tunnel-id") is not None:
+        tunnel = fields["tunnel-id"]
+    elif "tunnel-id" in fields:
+        # In the unusual case of an unused id, preserve its original position among capped extras.
+        _, extra = _fields(node, _KNOWN_WING_TAGS)
     return {
-        "direction": text(node, "direction"),
-        "src": text(node, "source-address"),
-        "sport": _int(text(node, "source-port")),
-        "dst": text(node, "destination-address"),
-        "dport": _int(text(node, "destination-port")),
-        "proto": text(node, "protocol"),
-        "iface": text(node, "interface-name"),
-        "packets": _int(text(node, "pkt-cnt")),
-        "bytes": _int(text(node, "byte-cnt")),
+        "direction": fields.get("direction"),
+        "src": fields.get("source-address"),
+        "sport": _int(fields.get("source-port")),
+        "dst": fields.get("destination-address"),
+        "dport": _int(fields.get("destination-port")),
+        "proto": fields.get("protocol"),
+        "iface": fields.get("interface-name"),
+        "packets": _int(fields.get("pkt-cnt")),
+        "bytes": _int(fields.get("byte-cnt")),
         "tunnel": tunnel,
-        "extra": _extra(node, known),
+        "extra": extra,
     }
 
 
@@ -223,21 +250,10 @@ _KNOWN_SESSION_TAGS = {
 }
 
 
-def _extra(node: Element, known: Set[str]) -> Dict[str, str]:
-    """Scalar fields the model does not name (reply tags vary by release); shown, never dropped."""
-    out: Dict[str, str] = {}
-    for child in kids(node):
-        tag = local(child.tag)
-        if tag in known or len(child):
-            continue
-        value = text_of(child)
-        if value is not None and len(out) < 24:
-            out[tag] = value[:200]
-    return out
-
-
 def _session(node: Element, location: Optional[str]) -> Json:
-    wings = [_wing(w) for w in kids(node, "flow-information")]
+    wings: List[Json] = []
+    fields, extra = _fields(node, _KNOWN_SESSION_TAGS, wings)
+
     # A wing labelled In or Out fills only that side, once. Only an unlabelled wing (legacy replies)
     # may stand in for the forward wing, so a lone Out wing is never also read as ``in``: the forward
     # wing is then unavailable (``None``) and NAT is not inferred (#138).
@@ -247,13 +263,13 @@ def _session(node: Element, location: Optional[str]) -> Json:
     unlabelled = [w for w in wings if not (w["direction"] or "").lower().startswith(("in", "out"))]
     inbound = labelled("in") or (unlabelled[0] if unlabelled else None)
     outbound = labelled("out")
-    policy, policy_index = _split_policy(text(node, "policy"))
+    policy, policy_index = _split_policy(fields.get("policy"))
     nat = {"source": False, "destination": False}
     if inbound and outbound:
         # The reverse wing of an un-NATed session mirrors the forward wing exactly.
         nat["source"] = outbound["dst"] != inbound["src"] or outbound["dport"] != inbound["sport"]
         nat["destination"] = outbound["src"] != inbound["dst"] or outbound["sport"] != inbound["dport"]
-    sid = text(node, "session-identifier")
+    sid = fields.get("session-identifier")
     # Two elements, two fields (owner decision 2026-11-26, Spec 004 section 5.2). ``state`` is the HA
     # state and reads ``session-state`` only: the 24.4R2 YANG describes it so (Spec 005 DF-05), and
     # neither recorded list has it, so ``state`` is None there. ``validity`` reads ``sess-state``,
@@ -263,20 +279,20 @@ def _session(node: Element, location: Optional[str]) -> Json:
         "id": f"{location}:{sid}" if location else sid,
         "session_id": sid,
         "location": location,
-        "status": text(node, "status"),
-        "state": text(node, "session-state"),
-        "validity": text(node, "sess-state"),
+        "status": fields.get("status"),
+        "state": fields.get("session-state"),
+        "validity": fields.get("sess-state"),
         "policy": policy,
         "policy_index": policy_index,
-        "timeout": _int(text(node, "timeout")),
-        "configured_timeout": _int(text(node, "configured-timeout")),
-        "start_time": text(node, "start-time"),
-        "duration": _int(text(node, "duration")),
-        "application": text(node, "application") or text(node, "dynamic-application-name"),
+        "timeout": _int(fields.get("timeout")),
+        "configured_timeout": _int(fields.get("configured-timeout")),
+        "start_time": fields.get("start-time"),
+        "duration": _int(fields.get("duration")),
+        "application": fields.get("application") or fields.get("dynamic-application-name"),
         "in": inbound,
         "out": outbound,
         "nat": nat,
-        "extra": _extra(node, _KNOWN_SESSION_TAGS),
+        "extra": extra,
     }
 
 
@@ -321,12 +337,8 @@ def _flow_sessions(reply: Element) -> List[Tuple[Element, Optional[str], int]]:
     return found
 
 
-def _node_count(reply: Element) -> int:
-    return sum(1 for e in reply.iter() if local(e.tag) == "multi-routing-engine-item")
-
-
-def _unreadable_list(reply: Element) -> Optional[str]:
-    """Why a list reply cannot be read as the matching sessions, or None when it can.
+def _list_counts(reply: Element) -> Tuple[List[Json], Optional[str]]:
+    """Validate the list and return the counts for the response, or a reason to withhold it.
 
     Checked within this one reply only, never against the earlier summary (its active count includes
     invalidated sessions, and flows change between the two RPCs). Each node (each
@@ -338,24 +350,34 @@ def _unreadable_list(reply: Element) -> Optional[str]:
     cluster's per-node layout do the same is inferred (Q-REL-01).
     """
     if not any(local(e.tag) == "flow-session-information" for e in reply.iter()):
-        return "no flow-session-information"
+        return [], "no flow-session-information"
     items = [e for e in reply.iter() if local(e.tag) == "multi-routing-engine-item"]
-    scopes = [(text(item, "re-name") or "a node", item) for item in items] if items else [("the reply", reply)]
-    for name, scope in scopes:
-        if not any(local(e.tag) == "flow-session-information" for e in scope.iter()):
-            return f"no flow-session-information for {name}"
-        rows = sum(1 for e in scope.iter() if local(e.tag) == "flow-session")
-        counts = [_int(text_of(e)) for e in scope.iter() if local(e.tag) == "displayed-session-count"]
+    scopes = [(text(item, "re-name"), item) for item in items] if items else [(None, reply)]
+    nodes: List[Json] = []
+    for node, scope in scopes:
+        name = (node or "a node") if items else "the reply"
+        has_list = False
+        rows = 0
+        counts: List[Optional[int]] = []
+        for element in scope.iter():
+            tag = local(element.tag)
+            if tag == "flow-session-information":
+                has_list = True
+            elif tag == "flow-session":
+                rows += 1
+            elif tag == "displayed-session-count":
+                counts.append(_int(text_of(element)))
+        if not has_list:
+            return [], f"no flow-session-information for {name}"
         if any(c is None for c in counts):
-            return f"a session count that is not a number for {name}"
-        if not counts:
-            if rows == 0:
-                return f"no sessions and no session count for {name}"
-            continue
-        count = sum(c for c in counts if c is not None)
-        if count != rows:
-            return f"{name} counts {count} sessions but lists {rows}"
-    return None
+            return [], f"a session count that is not a number for {name}"
+        if not counts and rows == 0:
+            return [], f"no sessions and no session count for {name}"
+        count = sum(c for c in counts if c is not None) if counts else None
+        if count is not None and count != rows:
+            return [], f"{name} counts {count} sessions but lists {rows}"
+        nodes.append({"node": node, "device_count": count})
+    return nodes, None
 
 
 def parse_sessions(reply: Element, limit: int) -> Json:
@@ -370,7 +392,7 @@ def parse_sessions(reply: Element, limit: int) -> Json:
     the per-node results is not recorded (Q-REL-01, inferred). A row without a session id counts as a
     session of its own.
     """
-    problem = _unreadable_list(reply)
+    per_node, problem = _list_counts(reply)
     if problem is not None:
         # Never an empty success: the browser would mark every listed session ended (issue #137).
         return {
@@ -381,8 +403,7 @@ def parse_sessions(reply: Element, limit: int) -> Json:
         }
     found = _flow_sessions(reply)
     total = len(found)
-    multi = _node_count(reply) > 1
-    if multi:
+    if len(per_node) > 1:
         keys: List[Any] = [
             text(node, "session-identifier") or ("no-id", index) for index, (node, _loc, _item) in enumerate(found)
         ]
@@ -403,8 +424,7 @@ def parse_sessions(reply: Element, limit: int) -> Json:
         # Each row of a one-node reply is one session.
         sessions_returned = total
         truncated = total > len(rows)
-    per_node = _per_node(reply, ("displayed-session-count",))
-    counts = [n["displayed-session-count"] for n in per_node if n["displayed-session-count"] is not None]
+    counts = [n["device_count"] for n in per_node if n["device_count"] is not None]
     out: Json = {
         "status": "ok",
         "rows": rows,
@@ -416,7 +436,7 @@ def parse_sessions(reply: Element, limit: int) -> Json:
         "device_count": max(counts) if counts else None,
     }
     if len(per_node) > 1:
-        out["nodes"] = [{"node": n["node"], "device_count": n["displayed-session-count"]} for n in per_node]
+        out["nodes"] = per_node
     return out
 
 
