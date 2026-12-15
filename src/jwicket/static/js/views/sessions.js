@@ -53,7 +53,8 @@ const SLOW_S = 30;
 const WAIT_NOTE_MS = 30000;
 
 // A waiter times out after 5 s. A fixed 5 s retry can miss a 9 s read entirely,
-// or arrive too early to join a 23 s read. Aim for the middle of the last 5 s.
+// or arrive too early to join a 23 s read. Preserve the ordinary retry rhythm
+// when skipping an attempt that would likely time out.
 // This estimates a retry time only. It never renews a sample or reserves a read.
 export function sessionRetryDelayMs(res, intervalMs, previous) {
   const retry = (res.retryAfter || 2) * 1000;
@@ -64,10 +65,13 @@ export function sessionRetryDelayMs(res, intervalMs, previous) {
       previous.min_interval_s !== 1.5 || (previous.reused && !previous.joined) ||
       !Number.isFinite(age) || age < 5000 || !Number.isFinite(total) || total > 30000) return usual;
   const remaining = total - age;
-  // Skip a predicted near miss. A guard of one second beyond Retry-After
-  // reduces the risk of starting a new read just after the original finishes.
-  if (remaining < retry + 1000) return usual;
-  return Math.max(retry, 2000, Math.min(20000, remaining - 2500));
+  if (retry > intervalMs) return usual;
+  const earliest = Math.max(retry, 2000);
+  // An ordinary retry would be too late. Leave 1 s for error in the estimate.
+  if (remaining >= earliest + 1000 && remaining < intervalMs) return earliest;
+  // Next attempts would start at +5 s and +15 s, with a 5 s server wait.
+  // Only skip the first if the second still has at least 1 s to join.
+  return remaining >= 16000 ? 15000 : usual;
 }
 
 const ZONE_KEYS = new Set(['zone', 'from', 'to']);

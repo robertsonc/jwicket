@@ -553,18 +553,25 @@ to audit a reply no device read produced).
   two-second Retry-After stay in force.
 - At the normal five-second cadence, [Sessions](../../src/jwicket/static/js/views/sessions.js)
   estimates the first retry after this timeout from the previous successful acquisition time
-  for the same filters and limit. It subtracts the current list's age and aims to join 2.5 s
-  before the estimated finish, midway through a waiter's five-second window. The estimate is
-  bounded to 2–20 s and always respects Retry-After. When less than one second of margin
-  remains beyond Retry-After, the view uses the usual delay. Manual refreshes, ordinary cache
-  hits, missing measurements, subsequent 429s and pressure backoff also use the usual rules.
+  for the same filters and limit. Subtract the current list's age from that duration.
+  If it would finish before the ordinary 5 s retry and there is at least 1 s to join after
+  the minimum wait (2 s or Retry-After, whichever is longer), retry at that minimum.
+  If at least 16 s remain, skip one likely timeout. Retrying in 15 s preserves the usual
+  second attempt time after a 5 s delay, a 5 s wait and a further 5 s delay.
+  Otherwise keep the normal delay. Retry-After always applies. Manual refreshes, ordinary
+  cache hits, missing measurements, subsequent 429s and pressure backoff keep the usual rules.
   This adjustment neither reserves the list nor extends observation freshness. If the original
   finishes early, the retry can still start another read. If the other tab stops, the waiter
-  can take up to 15 s longer than usual to retry.
+  can take up to 10 s longer than usual to retry.
 - The [fixed-delay replay](../../tests/js/sessions-join.test.mjs) models attempts started in
   ten minutes with the second tab 20 ms behind the first. At 9.23 s per read it changed list
   starts from 50 to 43. At 23 s it held starts at 22 and reduced busy replies from 44 to 23.
-  These are synthetic results. Q-LOAD-02 still needs browser and RPC traces under variable load.
+  A separate model cycles through the [vSRX durations from PR 165](https://github.com/robertsonc/jwicket/blob/1f0729660102a64262ff7bb5686c3cf84e92080a/docs/evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt)
+  as list delays, beginning at every position with second-tab offsets of 0, 20, 500, 2000, 4000
+  and 10000 ms. Across the 384 unfiltered scenarios, busy replies fell from 16,997 to 10,232.
+  The 318 filtered scenarios were unchanged. Both tabs' modeled receipt times stayed identical in
+  every scenario. Browser durations approximate acquisition times here. Q-LOAD-02 still needs live
+  browser and RPC traces under variable load.
 - A different request within the floor still gets the rate 429.
 - At most one stored read per endpoint (and log source) per web session, never shared between web
   sessions (login classes differ). It is not used after its window, and it is dropped when a request

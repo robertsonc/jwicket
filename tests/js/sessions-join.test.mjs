@@ -8,11 +8,15 @@ const prior = total => ({ suggested_interval_s: 5, min_interval_s: 1.5, limit: 5
 
 test('only a matching timeout at the normal cadence uses the estimate', () => {
   const slow = prior(23000);
-  assert.equal(sessionRetryDelayMs(pending(5000), 5000, slow), 15500);
-  assert.equal(sessionRetryDelayMs(pending(5000), 5000, { ...slow, reused: true, joined: true }), 15500);
-  assert.equal(sessionRetryDelayMs(pending(6000), 5000, slow), 14500);
-  assert.equal(sessionRetryDelayMs(pending(5000), 5000, prior(30000)), 20000);
+  assert.equal(sessionRetryDelayMs(pending(5000), 5000, slow), 15000);
+  assert.equal(sessionRetryDelayMs(pending(5000), 5000, { ...slow, reused: true, joined: true }), 15000);
+  assert.equal(sessionRetryDelayMs(pending(6000), 5000, slow), 15000);
+  assert.equal(sessionRetryDelayMs(pending(5000), 5000, prior(30000)), 15000);
   assert.equal(sessionRetryDelayMs(pending(5000), 5000, prior(9230)), 2000);
+  assert.equal(sessionRetryDelayMs(pending(5000), 5000, prior(10000)), 5000);
+  assert.equal(sessionRetryDelayMs(pending(5000), 5000, prior(20999)), 5000);
+  assert.equal(sessionRetryDelayMs(pending(5000), 5000, prior(21000)), 15000);
+  assert.equal(sessionRetryDelayMs({ ...pending(5000), retryAfter: 8 }, 5000, slow), 8000);
   assert.equal(sessionRetryDelayMs({ ...pending(5000), retryAfter: 3 }, 5000, prior(9230)), 3000);
   assert.equal(sessionRetryDelayMs({ ...pending(5000), retryAfter: 30 }, 5000, slow), 30000);
   for (const age of [undefined, null, NaN, -1, 4900, '5000', 22000]) {
@@ -54,19 +58,20 @@ test('a real Sessions poll adapts once and falls back after repeated waits and a
   view.limit = 500;
   view.deviceKey = '{"dport":"9001"}';
   await view.poll();
-  assert.deepEqual(waits, [15500, 5000, 5000, 5000, 5000]);
+  assert.deepEqual(waits, [15000, 5000, 5000, 5000, 5000]);
 });
 
 // Model two active windows of the same web session. Each attempt starts a new
 // list or waits up to 5 s. All these list durations exceed the cache window.
 // Count attempts started within 10 minutes and include their eventual outcomes.
-function replay(duration, offset, adaptive) {
+function replay(durations, offset, adaptive, receipts = null) {
   const tabs = [{ next: 0 }, { next: offset }];
-  let started = -Infinity, lists = 0, joined = 0, busy = 0;
+  let started = -Infinity, duration = 0, lists = 0, joined = 0, busy = 0;
   while (Math.min(tabs[0].next, tabs[1].next) < 600000) {
     const tab = tabs[0].next <= tabs[1].next ? tabs[0] : tabs[1];
     const now = tab.next;
     if (now >= started + duration) {
+      duration = Array.isArray(durations) ? durations[lists % durations.length] : durations;
       started = now;
       lists++;
     } else if (now + 5000 >= started + duration) {
@@ -78,6 +83,7 @@ function replay(duration, offset, adaptive) {
       tab.prior = null; // no second adjustment in the same busy streak
       continue;
     }
+    if (receipts) receipts[tabs.indexOf(tab)].push(started + duration);
     tab.next = started + duration + 5000;
     tab.prior = prior(duration);
   }
@@ -94,6 +100,26 @@ test('fixed-delay replay reduces duplicate acquisitions at 9.23 s and busy repli
       const before = replay(duration, offset, false), after = replay(duration, offset, true);
       assert.ok(after.lists <= before.lists);
       assert.ok(after.joined >= before.joined);
+    }
+  }
+});
+
+// Model a slow read followed by a shorter one. A retry pegged to the previous
+// finish time can miss the join entirely when the duration falls by 3 s.
+test('skipping an early timeout preserves the later join under variable load', () => {
+  // Rounded vSRX B delivery durations in milliseconds from #165 serve as list delays here.
+  const durations = [22830, 21970, 23930, 23210, 23240, 23230, 23210, 24210, 23530,
+    23080, 22740, 23160, 20130, 23450, 23510, 23120, 23240, 23130, 22990, 22130, 22830];
+  for (let i = 0; i < durations.length; i++) {
+    const cycle = [...durations.slice(i), ...durations.slice(0, i)];
+    for (const offset of [0, 20, 500, 2000, 4000, 10000]) {
+      const original = [[], []], adapted = [[], []];
+      const before = replay(cycle, offset, false, original);
+      const after = replay(cycle, offset, true, adapted);
+      assert.deepEqual(adapted, original);
+      assert.equal(after.lists, before.lists);
+      assert.equal(after.joined, before.joined);
+      assert.ok(after.busy < before.busy);
     }
   }
 });

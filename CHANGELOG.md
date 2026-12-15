@@ -48,7 +48,7 @@ commits between the tags, and say so.
 ### Known limitations
 
 - Polling diagnostics have fixture coverage only. RPC time includes transport and XML handling. Browser update time excludes paint. Hardware overhead, rendered layout and SRX4100 performance remain unverified.
-- The dev9 lab run exceeded the informal SRX4100 RE budget at the default interval. B1 remains open. Missing local pressure data limits lists to 200 matches. Live pressure transitions, two-window retry timing and drill-down recovery need device checks. A retry can wait up to 15 s longer than usual if the original reader disappears.
+- The dev9 lab run exceeded the informal SRX4100 RE budget at the default interval. B1 remains open. Missing local pressure data limits lists to 200 matches. Live pressure transitions, two-window retry timing and drill-down recovery need device checks. A retry can wait up to 10 s longer than usual if the original reader disappears.
 
 ## v0.1.0.dev9 (2026-12-14)
 
