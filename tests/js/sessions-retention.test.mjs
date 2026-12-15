@@ -73,7 +73,8 @@ test('an explicit empty list is a valid successful read and replaces stale state
   assert.ok(view.lastOkAt > lastGoodTime);
   assert.ok(view.readAt > lastGoodTime);
   assert.equal(view.failure, null);
-  assert.deepEqual(scheduled, [5000]);
+  // No suggestion in the reply: the 15 s floor for session reads.
+  assert.deepEqual(scheduled, [15_000]);
 });
 
 test('legitimate session denial and transient summary responses keep their existing handling', async () => {
@@ -100,13 +101,14 @@ test('sign-in expiry, rate limiting and abort keep their existing handling', asy
     await view.poll();
     assertRetained();
     assert.equal(view.failure, undefined);
-    assert.deepEqual(scheduled, response.status === 429 ? [7000] : []);
+    // A 429 waits the longer of its Retry-After and the paced wait (15 s before any reply).
+    assert.deepEqual(scheduled, response.status === 429 ? [15_000] : []);
     assert.equal(view.limited?.reason, response.reason);
   }
 });
 
-test('the first reply sets the floor for the next poll, even with a shorter user interval', async () => {
-  for (const [every, wait] of [[undefined, 10000], [2, 8000], [30, 30000]]) {
+test('the first reply sets the wait for the next poll; a user interval only lengthens it', async () => {
+  for (const [every, wait] of [[undefined, 10000], [null, 10000], [2, 10000], [30, 30000], [60, 60000]]) {
     const data = { meta: { min_interval_s: 8, suggested_interval_s: 10 }, sessions: { status: 'ok', rows: [] } };
     const { view, scheduled } = pollFixture({ ok: true, status: 200, data });
     view.payload = null;

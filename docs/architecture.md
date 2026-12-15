@@ -1006,7 +1006,8 @@ Every log parameter is checked before any device read, so a malformed request co
 read slot. A request that waits more than 5 s for the operator's previous read gets 429 instead of
 queuing. A request identical to one the same web session made within the floor (another tab, say;
 not system health or export) gets that read instead, at no device cost ([section 3.3](#33-a-read)).
-The server suggests a 5 s interval to the browser (`suggested_interval_s`; 10 s for health), and
+The server suggests a 5 s interval to the browser (`suggested_interval_s`; 10 s for health; for a
+session list, three times that read's `read_s` and at least 15 s, Spec 004 section 5.5), and
 the browser stops polling while its tab is hidden
 ([`static/js/api.js`](../src/jwicket/static/js/api.js)). The Overview reads the session gauge every
 30 s and the session list every 120 s, 3 RPCs a minute, which is owner decision OD-10's default
