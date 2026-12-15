@@ -20,7 +20,7 @@ import threading
 from pathlib import Path
 from typing import Any, Iterator, List, Optional
 
-from jwicket import __version__
+from jwicket import __version__, pressure
 from jwicket.api import (
     App,
     build_router,
@@ -188,9 +188,21 @@ def serve(settings: Settings, app: App) -> int:
     )
     app.audit.record("start", user=None, source="local", version=__version__, backend=app.backend.name,
                      payload_sha256=payload)
+    sampler = None
     try:
+        # Use only local CPU sources. A fixture server must never gate its synthetic
+        # responses based on the workstation's load.
+        if not app.fixture:
+            sampler = pressure.Sampler(pressure.choose_source(), app.mono_clock, app.wall_clock)
+            app.pressure = sampler.pressure
+            app.pressure.on_change = lambda before, after, why: app.audit.record(
+                "read_pressure", user=None, source="local", **{"from": before, "to": after, "reasons": ",".join(why)}
+            )
+            sampler.start()
         httpd.serve_forever(poll_interval=0.5)
     finally:
+        if sampler is not None:
+            sampler.stop()
         stop.set()
         httpd.server_close()
         app.sessions.close_all()

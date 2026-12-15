@@ -67,6 +67,7 @@ from jwicket.junos.inventory import (
 from jwicket.junos.xmlutil import Element, local
 from jwicket.junos.session import MNHA_FILTER, DeviceSession, open_config
 from jwicket.logs import AuditTrail
+from jwicket.pressure import Pressure
 from jwicket.web.http import Request, Response, clear_cookie, session_cookie
 from jwicket.web.server import Router
 
@@ -112,6 +113,7 @@ class App:
     mono_clock: Callable[[], float] = time.monotonic
     extra_warnings: List[str] = field(default_factory=list)
     max_account_reads: int = MAX_ACCOUNT_READS
+    pressure: Optional[Pressure] = None
     _active_account_reads: Dict[str, int] = field(default_factory=dict, init=False, repr=False)
     _account_reads_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     # At most one session-list RPC in flight for the whole daemon, across accounts and views.
@@ -256,12 +258,15 @@ def list_slot(app: App) -> Iterator[None]:
         app._list_slot.release()
 
 
-def busy(error: str = "Another read for your session is still running. Try again shortly.") -> Response:
-    return Response.json(
-        429,
-        {"error": error, "reason": "busy", "retry_after_s": BUSY_RETRY_S},
-        [("Retry-After", str(BUSY_RETRY_S))],
-    )
+def busy(
+    error: str = "Another read for your session is still running. Try again shortly.",
+    *,
+    join_age_ms: Optional[int] = None,
+) -> Response:
+    body: Json = {"error": error, "reason": "busy", "retry_after_s": BUSY_RETRY_S}
+    if join_age_ms is not None:
+        body["join_age_ms"] = join_age_ms
+    return Response.json(429, body, [("Retry-After", str(BUSY_RETRY_S))])
 
 
 def add_read_route(router: Router, path: str, app: App, handler: Callable[[App, Request], Response]) -> None:
@@ -293,18 +298,20 @@ def add_read_route(router: Router, path: str, app: App, handler: Callable[[App, 
     router.add("GET", path, admitted)
 
 
-def throttle_read(app: App, sess: WebSession, bucket: str, interval_s: float) -> Optional[Response]:
+def throttle_read(
+    app: App, sess: WebSession, bucket: str, interval_s: float, *, pressure_level: Optional[str] = None
+) -> Optional[Response]:
     """One device read per ``interval_s`` per endpoint per signed-in operator. The floor is per session,
     so every tab and window holding the same cookie shares it."""
     now = app.mono_clock()
     last = sess.last_read.get(bucket)
     if last is not None and now - last < interval_s:
         wait = max(1, int(interval_s - (now - last) + 0.999))
-        return Response.json(
-            429,
-            {"error": "Reading too often.", "reason": "rate", "retry_after_s": wait, "interval_s": float(interval_s)},
-            [("Retry-After", str(wait))],
-        )
+        data: Json = {"error": "Reading too often.", "reason": "rate", "retry_after_s": wait,
+                      "interval_s": float(interval_s)}
+        if pressure_level is not None:
+            data["pressure_level"] = pressure_level
+        return Response.json(429, data, [("Retry-After", str(wait))])
     sess.last_read[bucket] = now
     return None
 
@@ -357,7 +364,9 @@ def reuse_hit(app: App, sess: WebSession, bucket: str, key: Any, window_s: float
     return value
 
 
-def _wait_for_read(sess: WebSession, bucket: str, read: PendingRead) -> Tuple[Optional[Any], Optional[Response]]:
+def _wait_for_read(
+    app: App, sess: WebSession, bucket: str, read: PendingRead
+) -> Tuple[Optional[Any], Optional[Response]]:
     """Wait for this specific read without holding the session or device lock."""
     try:
         ready = read.done.wait(SESSION_WAIT_S)
@@ -369,14 +378,21 @@ def _wait_for_read(sess: WebSession, bucket: str, read: PendingRead) -> Tuple[Op
             else:
                 del sess.reuse_waiters[bucket]
             value = None if sess.reuse_closed else read.value
+            pending = not sess.reuse_closed and not read.done.is_set()
     if ready and value is not None:
         return value, None
+    # Only an identical list still running in this web session offers a chance to rejoin.
+    # No hint on teardown, completion without a result, or waits for unrelated device work.
+    if not ready and pending and bucket == "sessions":
+        age_ms = max(0, int((app.mono_clock() - read.started_at) * 1000))
+        return None, busy(join_age_ms=age_ms)
     return None, busy()
 
 
 @contextmanager
 def reuse_or_wait(
-    app: App, sess: WebSession, bucket: str, key: Any, window_s: float, *, reuse: bool = True
+    app: App, sess: WebSession, bucket: str, key: Any, window_s: float, *, reuse: bool = True,
+    floor_s: Optional[float] = None, pressure_level: Optional[str] = None,
 ) -> Iterator[Tuple[Optional[Any], Optional[Response], bool]]:
     """Yield (reused value, refusal, joined a live read). With neither value nor refusal, read the device.
 
@@ -398,16 +414,17 @@ def reuse_or_wait(
             else:
                 sess.reuse_waiters[bucket] = waiting + 1
         elif hit is None:
-            refusal = throttle_read(app, sess, bucket, window_s)
+            # Raised floors must never extend the original start-based reuse window (OD-07).
+            refusal = throttle_read(app, sess, bucket, floor_s or window_s, pressure_level=pressure_level)
             if refusal is None and reuse:
-                read = PendingRead()
+                read = PendingRead(started_at=sess.last_read[bucket])
                 sess.inflight[token] = read
                 owner = True
 
     if read is None or hit is not None or refusal is not None:
         yield hit, refusal, False
     elif not owner:
-        value, refusal = _wait_for_read(sess, bucket, read)
+        value, refusal = _wait_for_read(app, sess, bucket, read)
         yield value, refusal, value is not None
     else:
         try:

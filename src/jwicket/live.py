@@ -16,8 +16,9 @@ filters; file logs return only lines after the cursor; report and buffer reads m
 time forward.
 
 RPCs per poll: a sessions poll costs 2 (a summary and the list; 1 when the list is refused), plus
-1 unfiltered summary for the gauge at most every 30 s when the poll is filtered. A summary-only read
-costs 1 RPC, or 0 when the gauge was read in the last 5 s. A log poll costs 1,
+1 unfiltered summary for the gauge at most every 30 s when the poll is filtered. At high pressure
+an unfiltered list sends no RPC. A summary-only read costs 1 RPC, or 0 when the gauge was read in
+the last 5 s (30 s at high pressure). A log poll costs 1,
 plus the sources refresh: 1 configuration read at most every 60 s and 1 software read at most every
 10 min. A health poll costs 2 (routing engine, security monitoring), at most every 5 s per operator.
 Junos logs each RPC (UI_NETCONF_CMD), which is why the browser defaults to a 5 s interval.
@@ -32,9 +33,11 @@ from __future__ import annotations
 
 import secrets
 import threading
+import time
 from contextlib import contextmanager
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
+from jwicket import pressure
 from jwicket.api import (
     App,
     Json,
@@ -106,25 +109,69 @@ def _store(app: App, sess: WebSession, key: str, value: Any) -> None:
 # --- sessions -------------------------------------------------------------------------------------
 
 
+# Some Junos builds may lack this optional clock. A process clock would charge
+# other requests and transport threads to this request, so it is never a fallback.
+_THREAD_CLOCK: Optional[Callable[[], int]] = getattr(time, "thread_time_ns", None)
+
+
+def _thread_ns() -> Optional[int]:
+    if _THREAD_CLOCK is None:
+        return None
+    try:
+        value = _THREAD_CLOCK()
+    except (NotImplementedError, OSError, OverflowError, ValueError):
+        return None
+    return value if value >= 0 else None
+
+
+def _thread_ms(started: Optional[int]) -> Optional[float]:
+    if started is None:
+        return None
+    end = _thread_ns()
+    if end is None or end < started:
+        return None
+    return round((end - started) / 1_000_000, 3)
+
+
 def _elapsed_ms(app: App, started: float) -> float:
     return round(max(0.0, app.mono_clock() - started) * 1000, 3)
 
 
+class _ReadTimings:
+    """Per-observation wall and request-thread CPU durations. Omit unmeasured stages."""
+
+    def __init__(self) -> None:
+        self.wall_ms: Dict[str, float] = {}
+        self.thread_cpu_ms: Dict[str, float] = {}
+
+    def finish(self, app: App, stage: str, started: float, cpu_start: Optional[int]) -> None:
+        cpu = _thread_ms(cpu_start)
+        self.wall_ms[stage] = _elapsed_ms(app, started)
+        if cpu is not None:
+            self.thread_cpu_ms[stage] = cpu
+
+
 @contextmanager
-def _timed(app: App, timings: Dict[str, float], stage: str) -> Iterator[None]:
+def _timed(app: App, timings: _ReadTimings, stage: str) -> Iterator[None]:
     """Record even a failed attempt. A skipped stage has no entry, unlike a fast one."""
     started = app.mono_clock()
+    cpu_start = _thread_ns()
     try:
         yield
     finally:
-        timings[stage] = _elapsed_ms(app, started)
+        timings.finish(app, stage, started, cpu_start)
 
 
 def _list_response(app: App, payload: Json) -> Response:
     """Each delivery encodes its own JSON, including a cache hit or joined result."""
     started = app.mono_clock()
+    cpu_start = _thread_ns()
     response = Response.json(200, payload)
-    response.headers.append(("Server-Timing", f"encode;dur={_elapsed_ms(app, started):.3f}"))
+    cpu = _thread_ms(cpu_start)
+    timing = f"encode;dur={_elapsed_ms(app, started):.3f}"
+    if cpu is not None:
+        timing += f", encode-thread-cpu;dur={cpu:.3f}"
+    response.headers.append(("Server-Timing", timing))
     return response
 
 
@@ -154,6 +201,56 @@ def _cached_gauge(app: App, sess: WebSession, ttl: float) -> Optional[Json]:
     return cached
 
 
+class _PressureRefusal(Exception):
+    """The RE became busy while the request waited or its summary ruled out a narrow list."""
+
+
+def _level(app: App) -> str:
+    if app.pressure is None:
+        return pressure.NORMAL  # Fixture servers have no sampler unless the test supplies one.
+    # A stalled sampler cannot age its own observation.
+    return app.pressure.tick(app.mono_clock(), app.wall_clock())
+
+
+def _pressure_response() -> Response:
+    return Response.json(
+        429,
+        {"error": "The routing engine is very busy, so J-Wicket is not reading the session list for now.",
+         "reason": "pressure", "retry_after_s": pressure.P13_RETRY_S, "pressure": {"level": pressure.HIGH}},
+        [("Retry-After", str(pressure.P13_RETRY_S))],
+    )
+
+
+def _list_cap(level: str) -> int:
+    if level == pressure.NORMAL:
+        return sessmod.MAX_UNFILTERED
+    cap = pressure.P14_FILTERED_CAP if level == pressure.HIGH else pressure.P12_ELEVATED_CAP
+    return min(cap, sessmod.MAX_UNFILTERED)
+
+
+def _admit_high(level: str, filters: Dict[str, str], counted: Json) -> None:
+    """At high, require an explicit matching count for each node. A small active gauge is insufficient."""
+    if level != pressure.HIGH:
+        return
+    if not filters or counted.get("status") != "ok":
+        raise _PressureRefusal()
+    for node in counted.get("nodes") or [counted]:
+        matching = node.get("matching")
+        if not isinstance(matching, int) or not 0 <= matching <= _list_cap(level):
+            raise _PressureRefusal()
+
+
+def _session_meta(level: str, *, summary: bool = False) -> Json:
+    reduced = level != pressure.NORMAL and not summary
+    floor = 5.0 if summary and level == pressure.HIGH else 3.0 if reduced else SESSIONS_INTERVAL_S
+    return {
+        "pressure": {"level": level},
+        "min_interval_s": floor,
+        "suggested_interval_s": 10 if reduced else SUGGESTED_INTERVAL_S,
+        "max_listed": _list_cap(level),
+    }
+
+
 def sessions(app: App, req: Request) -> Response:
     sess = _session(app, req)
     if sess is None:
@@ -172,8 +269,14 @@ def sessions(app: App, req: Request) -> Response:
         limit = sessmod.parse_limit(req.query.get("limit"))
     except sessmod.FilterError as exc:
         return Response.error(400, str(exc))
-    key = (tuple(sorted(filters.items())), limit)
-    with reuse_or_wait(app, sess, "sessions", key, SESSIONS_INTERVAL_S) as (hit, refusal, joined):
+    level = _level(app)
+    if level == pressure.HIGH and not filters:
+        return _pressure_response()
+    key = (tuple(sorted(filters.items())), limit, level)
+    with reuse_or_wait(
+        app, sess, "sessions", key, SESSIONS_INTERVAL_S,
+        floor_s=_session_meta(level)["min_interval_s"], pressure_level=level if level != pressure.NORMAL else None,
+    ) as (hit, refusal, joined):
         if hit is not None:
             shared = reused_payload(hit)
             if joined:
@@ -183,13 +286,16 @@ def sessions(app: App, req: Request) -> Response:
             return _list_response(app, shared)
         if refusal is not None:
             return refusal
-        timings: Dict[str, float] = {}
+        timings = _ReadTimings()
         started = app.mono_clock()
+        cpu_start = _thread_ns()
         try:
             gauge, matching, table = _read_table(app, sess, filters, limit, timings)
-            timings["read_total"] = _elapsed_ms(app, started)
+            timings.finish(app, "read_total", started, cpu_start)
         except SessionLost as err:
             return session_lost(app, sess, req, err)
+        except _PressureRefusal:
+            return _pressure_response()
         except ListBusy:
             return busy("Another session list is still running. Try again shortly.")
         except SessionBusy:
@@ -205,11 +311,13 @@ def sessions(app: App, req: Request) -> Response:
                 "read_sessions", user=sess.user, source=req.client,
                 filters=filter_text, rows=len(table.get("rows") or []), status=table["status"],
             )
-        # The original read owns the ID and timings. A joined delivery or cache hit reuses both.
+        # Each RPC stage runs at most once, and _timed records even a zero-time or failed attempt.
+        # Joined and cached responses keep these counts with the original sample ID.
+        attempts = {name: int(name + "_rpc" in timings.wall_ms) for name in ("summary", "gauge", "list")}
         payload: Json = {
-            "meta": _meta(app, sess, device_filters=filters, limit=limit, min_interval_s=SESSIONS_INTERVAL_S,
-                          max_listed=sessmod.MAX_UNFILTERED, rows="list", sample_id=secrets.token_hex(16),
-                          timing_ms=timings),
+            "meta": _meta(app, sess, device_filters=filters, limit=limit, rows="list",
+                          sample_id=secrets.token_hex(16), rpc_attempts=attempts, timing_ms=timings.wall_ms,
+                          thread_cpu_ms=timings.thread_cpu_ms, **_session_meta(_level(app))),
             "summary": gauge,
             "matching": matching,
             "sessions": table,
@@ -219,22 +327,30 @@ def sessions(app: App, req: Request) -> Response:
 
 
 def _read_table(
-    app: App, sess: WebSession, filters: Dict[str, str], limit: int, timings: Dict[str, float]
+    app: App, sess: WebSession, filters: Dict[str, str], limit: int, timings: _ReadTimings
 ) -> Tuple[Json, Any, Json]:
     """(gauge, matching, sessions panel) for one list request. RPC times include PyEZ XML handling."""
     kwargs = sessmod.rpc_kwargs(filters)
     gauge: Json
     table: Json
     with device_turn(sess):
+        if not filters and _level(app) == pressure.HIGH:
+            raise _PressureRefusal()
         # 1. How many sessions match: a (filtered) summary, which is cheap for the device.
         try:
             with _timed(app, timings, "summary_rpc"):
                 summary_reply = _summary_reply(sess, **kwargs)
             counted = sessmod.parse_summary(summary_reply)
+            if app.pressure is not None:
+                app.pressure.summary_latency(
+                    timings.wall_ms["summary_rpc"] / 1000, bool(filters), app.mono_clock(), app.wall_clock()
+                )
         except SessionLost:
             raise
         except JunosError as err:
             counted = _panel_error(err, "session summary")
+        # Reject unusable high-pressure counts before any optional gauge turn.
+        _admit_high(_level(app), filters, counted)
         # 2. The table-wide gauge (active of max): the same reply when unfiltered, else cached.
         if not filters:
             gauge = _store_gauge(app, sess, counted)
@@ -256,16 +372,27 @@ def _read_table(
             matching = counted.get("active")
         # 3. Rows, only when the match count is known to be safe to pull through the routing
         # engine. The guard fails closed: no count, no list.
-        refusal = _guard(counted, gauge, matching, filters)
+        level = _level(app)
+        _admit_high(level, filters, counted)
+        refusal = _guard(counted, gauge, matching, filters, _list_cap(level))
     if refusal is not None:
         return gauge, matching, refusal
     # The list waits for the daemon's one list slot without holding this operator's device session,
     # so their health, summary and log reads are not queued behind another operator's list (#145).
     # Locks are always taken slot first, then session; no path takes them the other way round.
     waiting = app.mono_clock()
+    cpu_waiting = _thread_ns()
     with list_slot(app):
-        timings["list_wait"] = _elapsed_ms(app, waiting)
+        timings.finish(app, "list_wait", waiting, cpu_waiting)
         with device_turn(sess):
+            # The daemon slot and the device lock can each take five seconds.
+            # Recheck immediately before listing in case a new sample tightened admission.
+            current = _level(app)
+            if current != level:
+                _admit_high(current, filters, counted)
+                refusal = _guard(counted, gauge, matching, filters, _list_cap(current))
+                if refusal is not None:
+                    return gauge, matching, refusal
             try:
                 with _timed(app, timings, "list_rpc"):
                     reply = sess.device.rpc("get-flow-session-information", **kwargs)
@@ -280,17 +407,23 @@ def _read_table(
 
 def _summary_only(app: App, sess: WebSession, req: Request) -> Response:
     """``rows=none``: the table-wide summary for gauges, no list. 1 RPC, or 0 when the gauge was read
-    within SUGGESTED_INTERVAL_S. Its own read bucket, so it never makes a Sessions poll answer 429."""
+    within SUGGESTED_INTERVAL_S (GAUGE_TTL_S at high pressure). Its own read bucket."""
     bucket = "sessions-summary"
-    key = ()
-    with reuse_or_wait(app, sess, bucket, key, SESSIONS_INTERVAL_S) as (hit, refusal, _):
+    level = _level(app)
+    high = level == pressure.HIGH
+    key = (level,)
+    meta = _session_meta(level, summary=True)
+    with reuse_or_wait(
+        app, sess, bucket, key, SESSIONS_INTERVAL_S,
+        floor_s=meta["min_interval_s"], pressure_level=level if high else None,
+    ) as (hit, refusal, _):
         if hit is not None:
             return Response.json(200, reused_payload(hit))
         if refusal is not None:
             return refusal
         started = app.mono_clock()
         summary: Json
-        cached_gauge = _cached_gauge(app, sess, SUGGESTED_INTERVAL_S)
+        cached_gauge = _cached_gauge(app, sess, GAUGE_TTL_S if high else SUGGESTED_INTERVAL_S)
         if cached_gauge is not None:
             summary = cached_gauge
         else:
@@ -313,8 +446,7 @@ def _summary_only(app: App, sess: WebSession, req: Request) -> Response:
             app.audit.record("read_sessions", user=sess.user, source=req.client, filters="summary-only", rows=0,
                              status=summary.get("status"))
         payload: Json = {
-            "meta": _meta(app, sess, device_filters={}, limit=sessmod.DEFAULT_LIMIT, min_interval_s=SESSIONS_INTERVAL_S,
-                          max_listed=sessmod.MAX_UNFILTERED, rows="none"),
+            "meta": _meta(app, sess, device_filters={}, limit=sessmod.DEFAULT_LIMIT, rows="none", **meta),
             "summary": summary,
             "matching": active if isinstance(active, int) else None,
             "sessions": {"status": "not-requested", "rows": []},
@@ -323,9 +455,8 @@ def _summary_only(app: App, sess: WebSession, req: Request) -> Response:
     return Response.json(200, payload)
 
 
-def _guard(counted: Json, gauge: Json, matching: Any, filters: Dict[str, str]) -> Optional[Json]:
+def _guard(counted: Json, gauge: Json, matching: Any, filters: Dict[str, str], limit: int) -> Optional[Json]:
     """The sessions panel to answer instead of listing, or None when listing is safe."""
-    limit = sessmod.MAX_UNFILTERED
     filtered = bool(filters)
     if counted.get("status") in ("denied", "unsupported"):
         if filtered and gauge.get("status") == "ok":

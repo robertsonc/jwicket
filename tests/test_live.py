@@ -1355,7 +1355,10 @@ class SlowListTests(LiveHttpBase):
         self.assertEqual(shared["meta"]["read_at"], original["meta"]["read_at"])
         self.assertEqual(shared["meta"]["sample_id"], original["meta"]["sample_id"])
         self.assertEqual(shared["meta"]["timing_ms"], original["meta"]["timing_ms"])
+        self.assertEqual(shared["meta"]["thread_cpu_ms"], original["meta"]["thread_cpu_ms"])
         self.assertEqual(shared["meta"]["timing_ms"]["list_rpc"], elapsed * 1000)
+        self.assertEqual(shared["meta"]["rpc_attempts"], original["meta"]["rpc_attempts"])
+        self.assertEqual(shared["meta"]["rpc_attempts"], {"summary": 1, "gauge": 0, "list": 1})
         self.assertEqual(shared["sessions"], original["sessions"])
         self.assertEqual(len(self.device.calls), 2)  # one summary and one list
         self.assertEqual(self.session.inflight, {})
@@ -1391,6 +1394,7 @@ class SlowListTests(LiveHttpBase):
         self.device.listing = SessionLost("lost")
         (status, _, _), (other, _, error) = self.pair(2.2)
         self.assertEqual((status, other, error["reason"]), (401, 429, "busy"))
+        self.assertNotIn("join_age_ms", error)
         self.assertEqual(self.session.reuse_waiters, {})
         self.assertEqual(self.session.inflight, {})
         self.assertEqual(self.session.reuse, {})
@@ -1412,9 +1416,17 @@ class SlowListTests(LiveHttpBase):
                 self.assertNotIn("reused", data["meta"])
                 self.assertEqual(data["sessions"]["status"], "refused")
                 self.assertEqual(len(other.calls), 1)
+                self.clock.now += 6.25  # the timeout reports age from the leader's start
                 with patch.object(api, "SESSION_WAIT_S", 0):
                     status, headers, data = self.get("/api/sessions", self.op)
                 self.assertEqual((status, headers["retry-after"], data["reason"]), (429, "2", "busy"))
+                self.assertEqual(data["join_age_ms"], 6250)
+                self.assertEqual(set(data), {"error", "reason", "retry_after_s", "join_age_ms"})
+                with patch.object(api, "SESSION_WAIT_S", 0):
+                    # A new query waits for the same device turn, but cannot join this list.
+                    status, _, unrelated = self.get("/api/sessions?dport=443", self.op)
+                self.assertEqual((status, unrelated["reason"]), (429, "busy"))
+                self.assertNotIn("join_age_ms", unrelated)
                 self.assertEqual(self.session.reuse_waiters, {})
             finally:
                 self.release.set()

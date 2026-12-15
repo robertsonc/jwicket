@@ -218,7 +218,8 @@ class Operator:
         except ValueError:
             payload = {}
         return {"status": status, "seconds": round(seconds, 3), "bytes": len(raw), "retry_after": retry,
-                "payload": payload, "encode_ms": _encode_ms(timing)}
+                "payload": payload, "encode_ms": _encode_ms(timing),
+                "encode_thread_cpu_ms": _encode_ms(timing, cpu=True)}
 
     def sign_in(self) -> Dict[str, Any]:
         got = self._call("POST", "/api/login", {"username": self.user, "password": self._password})
@@ -233,9 +234,10 @@ class Operator:
         return self._call("GET", "/api/sessions" + query)
 
 
-def _encode_ms(header: str) -> Optional[float]:
+def _encode_ms(header: str, *, cpu: bool = False) -> Optional[float]:
     """Only the server's own encoding duration. Never log a raw header."""
-    match = re.search(r"(?:^|,)\s*encode;dur=([0-9]+(?:\.[0-9]+)?)\s*(?:,|$)", header)
+    metric = "encode-thread-cpu" if cpu else "encode"
+    match = re.search(r"(?:^|,)\s*" + metric + r";dur=([0-9]+(?:\.[0-9]+)?)\s*(?:,|$)", header)
     if match:
         duration = float(match.group(1))
         if math.isfinite(duration):
@@ -243,9 +245,9 @@ def _encode_ms(header: str) -> Optional[float]:
     return None
 
 
-def _stages(meta: Dict[str, Any]) -> Dict[str, float]:
+def _stages(meta: Dict[str, Any], key: str = "timing_ms") -> Dict[str, float]:
     """Keep only measured durations. A missing stage differs from zero elapsed."""
-    source = meta.get("timing_ms")
+    source = meta.get(key)
     stages: Dict[str, float] = {}
     if isinstance(source, dict):
         for name in ("summary_rpc", "gauge_rpc", "list_wait", "list_rpc", "normalize", "read_total"):
@@ -255,15 +257,33 @@ def _stages(meta: Dict[str, Any]) -> Dict[str, float]:
     return stages
 
 
+def _rpc_attempts(meta: Dict[str, Any]) -> Dict[str, int]:
+    """Accept just the three original-read counts. Missing or invalid counts are unknown."""
+    counts = meta.get("rpc_attempts")
+    if not isinstance(counts, dict):
+        return {}
+    attempts: Dict[str, int] = {}
+    for name in ("summary", "gauge", "list"):
+        n = counts.get(name)
+        if not isinstance(n, int) or isinstance(n, bool) or n not in (0, 1):
+            return {}
+        attempts[name] = n
+    return attempts
+
+
 def summarize(reply: Dict[str, Any]) -> Dict[str, Any]:
     """What the record keeps of one Sessions answer: never the rows."""
     payload = reply["payload"]
     meta = payload.get("meta") or {}
     table = payload.get("sessions") or {}
     summary = payload.get("summary") or {}
+    attempts = _rpc_attempts(meta)
+    new_calls = 0 if meta.get("reused") is True else sum(attempts.values())
     sample = meta.get("sample_id")
     return {
         "sample_id": sample if isinstance(sample, str) and re.fullmatch("[0-9a-f]{32}", sample) else None,
+        "rpc_attempts": attempts, "new_rpc_attempts": new_calls if attempts else None,
+        "thread_cpu_ms": _stages(meta, "thread_cpu_ms"), "encode_thread_cpu_ms": reply.get("encode_thread_cpu_ms"),
         "timing_ms": _stages(meta), "encode_ms": reply.get("encode_ms"), "joined": meta.get("joined") is True,
         "status": reply["status"], "seconds": reply["seconds"], "bytes": reply["bytes"],
         "retry_after": reply["retry_after"], "reason": payload.get("reason"),
