@@ -11,7 +11,7 @@ Runs on the desk host, never on the device, and is not part of the bundle. For e
    one operator unfiltered; one operator filtered to destination port 9001 (a fixed 100
    matches); then four operators at once, unfiltered;
 3. at 10k and 20k only, and only with ``--direct-pulls``, makes up to three direct list pulls as the
-   collector account, at least 60 s apart (J-Wicket itself refuses lists above 5,000);
+   collector account, at least 60 s apart (J-Wicket itself refuses lists above 500);
 4. holds the rest of the size's ``--hold``.
 
 Throughout, a collector thread reads ``get-route-engine-information`` and
@@ -41,6 +41,7 @@ import hashlib
 import http.client
 import http.cookiejar
 import json
+import math
 import re
 import ssl
 import subprocess
@@ -202,11 +203,13 @@ class Operator:
             req.add_header("Content-Type", "application/json")
         if self.csrf:
             req.add_header("X-CSRF-Token", self.csrf)
+        timing = ""
         started = time.monotonic()
         try:
             with self.opener.open(req, timeout=60) as resp:
                 raw = resp.read()
                 status, retry = resp.status, resp.headers.get("Retry-After")
+                timing = resp.headers.get("Server-Timing", "")
         except urllib.error.HTTPError as err:
             raw, status, retry = err.read(), err.code, err.headers.get("Retry-After")
         seconds = time.monotonic() - started
@@ -215,7 +218,7 @@ class Operator:
         except ValueError:
             payload = {}
         return {"status": status, "seconds": round(seconds, 3), "bytes": len(raw), "retry_after": retry,
-                "payload": payload}
+                "payload": payload, "encode_ms": _encode_ms(timing)}
 
     def sign_in(self) -> Dict[str, Any]:
         got = self._call("POST", "/api/login", {"username": self.user, "password": self._password})
@@ -230,13 +233,38 @@ class Operator:
         return self._call("GET", "/api/sessions" + query)
 
 
+def _encode_ms(header: str) -> Optional[float]:
+    """Only the server's own encoding duration. Never log a raw header."""
+    match = re.search(r"(?:^|,)\s*encode;dur=([0-9]+(?:\.[0-9]+)?)\s*(?:,|$)", header)
+    if match:
+        duration = float(match.group(1))
+        if math.isfinite(duration):
+            return duration
+    return None
+
+
+def _stages(meta: Dict[str, Any]) -> Dict[str, float]:
+    """Keep only measured durations. A missing stage differs from zero elapsed."""
+    source = meta.get("timing_ms")
+    stages: Dict[str, float] = {}
+    if isinstance(source, dict):
+        for name in ("summary_rpc", "gauge_rpc", "list_wait", "list_rpc", "normalize", "read_total"):
+            value = source.get(name)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < math.inf:
+                stages[name] = value
+    return stages
+
+
 def summarize(reply: Dict[str, Any]) -> Dict[str, Any]:
     """What the record keeps of one Sessions answer: never the rows."""
     payload = reply["payload"]
     meta = payload.get("meta") or {}
     table = payload.get("sessions") or {}
     summary = payload.get("summary") or {}
+    sample = meta.get("sample_id")
     return {
+        "sample_id": sample if isinstance(sample, str) and re.fullmatch("[0-9a-f]{32}", sample) else None,
+        "timing_ms": _stages(meta), "encode_ms": reply.get("encode_ms"), "joined": meta.get("joined") is True,
         "status": reply["status"], "seconds": reply["seconds"], "bytes": reply["bytes"],
         "retry_after": reply["retry_after"], "reason": payload.get("reason"),
         "table_status": table.get("status"), "rows": len(table.get("rows") or []),

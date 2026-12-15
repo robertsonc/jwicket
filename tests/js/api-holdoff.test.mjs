@@ -17,6 +17,7 @@ function reply(status, body = {}, headers = {}) {
     status,
     headers: { get: (k) => lower[String(k).toLowerCase()] ?? null },
     json: async () => body,
+    text: async () => JSON.stringify(body),
     blob: async () => ({ size: 1 }),
   };
 }

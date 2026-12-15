@@ -33,6 +33,7 @@
 import { csvCell, safeName } from '../format.js';
 import { Gauge } from '../widgets/gauge.js';
 import { ZonePairs } from '../widgets/zonepairs.js';
+import { PollingDiagnostics } from '../widgets/polling.js';
 import { Sparkline } from '../widgets/sparkline.js';
 import { FlowDiagram, flowModel } from '../widgets/flowdiagram.js';
 
@@ -754,7 +755,10 @@ export class SessionsView {
       ctx.store.on('inventory-state', () => this.pairs.render()),
     ];
     this.listeners = [
-      ['visibilitychange', () => this.pairs.interrupt()],
+      ['visibilitychange', () => {
+        this.pairs.interrupt();
+        this.diagnostics.interrupt();
+      }],
       ['jwicket:toggle-live', () => this.togglePause()],
       ['jwicket:refresh', () => this.poll(true)],
       ['jwicket:density', () => this.fitRows()],
@@ -790,6 +794,7 @@ export class SessionsView {
   onScope() {
     if (this.dead) return;
     this.pairs.reset();
+    this.diagnostics?.reset();
     if (this.ctx.store.scope === 'root') {
       this.poll(true);
     } else {
@@ -813,6 +818,7 @@ export class SessionsView {
   destroy() {
     this.dead = true;
     this.pairs.destroy();
+    this.diagnostics?.reset();
     clearTimeout(this.timer);
     clearInterval(this.ageTimer);
     if (this.inflight) this.inflight.abort();
@@ -848,6 +854,7 @@ export class SessionsView {
     }
     if (limit !== this.limit) {
       this.limit = limit;
+      this.diagnostics?.reset();
       if (!first) this.poll(true);
     }
     // The hash holds the last query that parsed; a bar holding a query with an error is left alone.
@@ -912,11 +919,13 @@ export class SessionsView {
     // Keep the read stamp with the title, even when the summary or the read-as line is hidden.
     this.readTime = h('span', { class: 'sx-read-t num' }, DASH);
     this.readAgo = h('span', { class: 'sx-read-ago' }, '');
+    this.diagnostics = new PollingDiagnostics(h, icon);
     const title = h(
       'div',
       { class: 'sx-heading' },
       h('h1', { class: 'view-title' }, 'Sessions'),
       h('div', { class: 'sx-read' }, h('span', { class: 'sx-cap' }, 'Last read'), this.readTime, this.readAgo),
+      this.diagnostics.button,
     );
     const head = h(
       'div',
@@ -1023,7 +1032,7 @@ export class SessionsView {
     this.facets = h('aside', { class: 'sx-facets', id: 'sx-facets', 'aria-label': 'Facets' });
     this.body = h('div', { class: 'sx-body' }, this.gridCard, this.facets);
 
-    this.el.append(head, this.readProgress, this.strip, this.qbHost, this.notices, tools, this.body);
+    this.el.append(head, this.readProgress, this.diagnostics.el, this.strip, this.qbHost, this.notices, tools, this.body);
     this.pairs = new ZonePairs(this);
 
     this.list = new RowWindow({
@@ -1474,9 +1483,10 @@ export class SessionsView {
     const key = this.deviceKey;
     this.strip.classList.add('reading');
     this.renderReadProgress();
-    let res;
+    let res, receivedAt;
     try {
       res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal });
+      receivedAt = performance.now();
     } finally {
       // A superseded read must not remove the new read's status or timer.
       if (this.inflight === ctl) {
@@ -1487,8 +1497,12 @@ export class SessionsView {
         }
       }
     }
-    if (this.dead || res.aborted || seq !== this.pollSeq) return;
-    if (res.status === 401) return; // the shell returns to sign-in
+    if (this.dead || ctl.signal.aborted || res.aborted || seq !== this.pollSeq) return;
+    if (res.status === 401) {
+      this.diagnostics?.reset();
+      return; // the shell returns to sign-in
+    }
+    let accepted = false;
     let wait = this.intervalS() * 1000;
     if (res.status !== 429 && this.limited) {
       this.limited = null;
@@ -1496,6 +1510,9 @@ export class SessionsView {
     }
     if (res.ok) {
       const data = res.data || {};
+      const reader = data.meta?.read_as;
+      const previous = this.payload?.meta?.read_as;
+      if (reader && (reader.user !== previous?.user || reader.backend !== previous?.backend)) this.diagnostics?.reset();
       const table = data.sessions;
       const st = table?.status;
       // A list that counts sessions but carries none contradicts itself: never read it as every
@@ -1522,6 +1539,7 @@ export class SessionsView {
         this.failure = null;
         if (key === this.deviceKey) {
           this.apply(data, { recovered });
+          accepted = st === 'ok';
           // Use this reply's minimum and suggested interval for the very next poll.
           wait = this.intervalS() * 1000;
         }
@@ -1554,6 +1572,7 @@ export class SessionsView {
       this.serverError = (res.data && res.data.error) || 'The device filter was not accepted.';
       if (this.bar) this.bar.setError(this.serverError);
       this.renderAll();
+      this.diagnostics?.record(res, receivedAt, false, false);
       return; // no retry until the query changes
     } else {
       this.failure = {
@@ -1564,6 +1583,7 @@ export class SessionsView {
       wait = Math.max(wait, RETRY_S * 1000);
       this.renderAll();
     }
+    this.diagnostics?.record(res, receivedAt, accepted, !this.paused && !this.idle && !document.hidden);
     this.schedule(wait);
   }
 
@@ -1571,6 +1591,7 @@ export class SessionsView {
     if (this.dead || idle === this.idle) return;
     this.idle = idle;
     this.pairs.interrupt();
+    this.diagnostics?.interrupt();
     this.renderLive();
   }
 
@@ -1590,6 +1611,7 @@ export class SessionsView {
   togglePause() {
     this.paused = !this.paused;
     this.pairs.interrupt();
+    this.diagnostics?.interrupt();
     this.renderLive();
     this.ctx.ui.announce(this.paused ? 'Sessions paused.' : 'Sessions live.');
     if (this.paused) {
@@ -1612,6 +1634,7 @@ export class SessionsView {
 
   resetDiff() {
     this.pairs.reset();
+    this.diagnostics?.reset();
     this.known.clear();
     this.sampleStamp = null;
     this.ended.clear();
@@ -2264,6 +2287,7 @@ export class SessionsView {
   }
 
   renderAge() {
+    this.diagnostics?.tick();
     this.pairs?.expire();
     this.renderReadProgress();
     this.renderActiveOf();

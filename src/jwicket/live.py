@@ -33,8 +33,10 @@ read's payload (``meta.reused``) instead of a 429; see ``api.reuse_or_wait``.
 from __future__ import annotations
 
 import math
+import secrets
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from jwicket.api import (
     App,
@@ -63,6 +65,7 @@ from jwicket.junos import sessions as sessmod
 from jwicket.junos.errors import JunosError, SessionLost
 from jwicket.junos.inventory import configuration_root
 from jwicket.junos.session import LOGS_FILTER
+from jwicket.junos.xmlutil import Element
 from jwicket.web.http import Request, Response
 from jwicket.web.server import Router
 
@@ -113,8 +116,30 @@ def _store(app: App, sess: WebSession, key: str, value: Any) -> None:
 # --- sessions -------------------------------------------------------------------------------------
 
 
-def _summary(sess: WebSession, **kwargs: str) -> Json:
-    return sessmod.parse_summary(sess.device.rpc("get-flow-session-information", summary=True, **kwargs))
+def _elapsed_ms(app: App, started: float) -> float:
+    return round(max(0.0, app.mono_clock() - started) * 1000, 3)
+
+
+@contextmanager
+def _timed(app: App, timings: Dict[str, float], stage: str) -> Iterator[None]:
+    """Record even a failed attempt. A skipped stage has no entry, unlike a fast one."""
+    started = app.mono_clock()
+    try:
+        yield
+    finally:
+        timings[stage] = _elapsed_ms(app, started)
+
+
+def _list_response(app: App, payload: Json) -> Response:
+    """Each delivery encodes its own JSON, including a cache hit or joined result."""
+    started = app.mono_clock()
+    response = Response.json(200, payload)
+    response.headers.append(("Server-Timing", f"encode;dur={_elapsed_ms(app, started):.3f}"))
+    return response
+
+
+def _summary_reply(sess: WebSession, **kwargs: str) -> Element:
+    return sess.device.rpc("get-flow-session-information", summary=True, **kwargs)
 
 
 _GAUGE = "sessions-gauge"
@@ -165,12 +190,14 @@ def sessions(app: App, req: Request) -> Response:
                 # A waiting tab also observed this list at completion. Mark only its copy so a
                 # later cache hit cannot refresh Zone pairs rates with old counters (#160, #161).
                 shared["meta"]["joined"] = True
-            return Response.json(200, shared)
+            return _list_response(app, shared)
         if refusal is not None:
             return refusal
+        timings: Dict[str, float] = {}
         started = app.mono_clock()
         try:
-            gauge, matching, table = _read_table(app, sess, filters, limit)
+            gauge, matching, table = _read_table(app, sess, filters, limit, timings)
+            timings["read_total"] = _elapsed_ms(app, started)
         except SessionLost as err:
             return session_lost(app, sess, req, err)
         except ListBusy:
@@ -188,17 +215,18 @@ def sessions(app: App, req: Request) -> Response:
                 "read_sessions", user=sess.user, source=req.client,
                 filters=filter_text, rows=len(table.get("rows") or []), status=table["status"],
             )
-        read_s = round(max(0.0, app.mono_clock() - started), 3)
+        # The original read owns the ID, timings and pace. A joined delivery or cache hit reuses them all.
+        read_s = round(timings["read_total"] / 1000, 3)
         payload: Json = {
             "meta": _meta(app, sess, device_filters=filters, limit=limit, min_interval_s=SESSIONS_INTERVAL_S,
-                          max_listed=sessmod.MAX_UNFILTERED, rows="list", read_s=read_s,
-                          suggested_interval_s=sessions_interval_s(read_s)),
+                          max_listed=sessmod.MAX_UNFILTERED, rows="list", sample_id=secrets.token_hex(16),
+                          timing_ms=timings, read_s=read_s, suggested_interval_s=sessions_interval_s(read_s)),
             "summary": gauge,
             "matching": matching,
             "sessions": table,
         }
         remember(app, sess, "sessions", key, started, payload)
-    return Response.json(200, payload)
+    return _list_response(app, payload)
 
 
 def sessions_interval_s(read_s: float) -> int:
@@ -210,15 +238,19 @@ def sessions_interval_s(read_s: float) -> int:
     return max(SESSIONS_SUGGESTED_S, int(math.ceil(SESSIONS_READ_PACE * max(0.0, read_s) - 0.001)))
 
 
-def _read_table(app: App, sess: WebSession, filters: Dict[str, str], limit: int) -> Tuple[Json, Any, Json]:
-    """(gauge, matching, sessions panel) for one list request, in one device turn."""
+def _read_table(
+    app: App, sess: WebSession, filters: Dict[str, str], limit: int, timings: Dict[str, float]
+) -> Tuple[Json, Any, Json]:
+    """(gauge, matching, sessions panel) for one list request. RPC times include PyEZ XML handling."""
     kwargs = sessmod.rpc_kwargs(filters)
     gauge: Json
     table: Json
     with device_turn(sess):
         # 1. How many sessions match: a (filtered) summary, which is cheap for the device.
         try:
-            counted = _summary(sess, **kwargs)
+            with _timed(app, timings, "summary_rpc"):
+                summary_reply = _summary_reply(sess, **kwargs)
+            counted = sessmod.parse_summary(summary_reply)
         except SessionLost:
             raise
         except JunosError as err:
@@ -232,7 +264,9 @@ def _read_table(app: App, sess: WebSession, filters: Dict[str, str], limit: int)
                 gauge = cached_gauge
             else:
                 try:
-                    gauge = _store_gauge(app, sess, _summary(sess))
+                    with _timed(app, timings, "gauge_rpc"):
+                        gauge_reply = _summary_reply(sess)
+                    gauge = _store_gauge(app, sess, sessmod.parse_summary(gauge_reply))
                 except SessionLost:
                     raise
                 except JunosError as err:
@@ -248,14 +282,19 @@ def _read_table(app: App, sess: WebSession, filters: Dict[str, str], limit: int)
     # The list waits for the daemon's one list slot without holding this operator's device session,
     # so their health, summary and log reads are not queued behind another operator's list (#145).
     # Locks are always taken slot first, then session; no path takes them the other way round.
-    with list_slot(app), device_turn(sess):
-        try:
-            reply = sess.device.rpc("get-flow-session-information", **kwargs)
-            table = sessmod.parse_sessions(reply, limit)
-        except SessionLost:
-            raise
-        except JunosError as err:
-            table = {**_panel_error(err, "session list"), "rows": []}
+    waiting = app.mono_clock()
+    with list_slot(app):
+        timings["list_wait"] = _elapsed_ms(app, waiting)
+        with device_turn(sess):
+            try:
+                with _timed(app, timings, "list_rpc"):
+                    reply = sess.device.rpc("get-flow-session-information", **kwargs)
+                with _timed(app, timings, "normalize"):
+                    table = sessmod.parse_sessions(reply, limit)
+            except SessionLost:
+                raise
+            except JunosError as err:
+                table = {**_panel_error(err, "session list"), "rows": []}
     return gauge, matching, table
 
 
@@ -278,7 +317,7 @@ def _summary_only(app: App, sess: WebSession, req: Request) -> Response:
             try:
                 with device_turn(sess):
                     try:
-                        summary = _store_gauge(app, sess, _summary(sess))
+                        summary = _store_gauge(app, sess, sessmod.parse_summary(_summary_reply(sess)))
                     except SessionLost:
                         raise
                     except JunosError as err:

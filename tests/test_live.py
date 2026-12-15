@@ -1396,9 +1396,13 @@ class SlowListTests(LiveHttpBase):
         self.assertIs(shared["meta"]["joined"], True)
         self.assertNotIn("joined", original["meta"])
         self.assertEqual(shared["meta"]["read_at"], original["meta"]["read_at"])
+        self.assertEqual(shared["meta"]["sample_id"], original["meta"]["sample_id"])
+        self.assertEqual(shared["meta"]["timing_ms"], original["meta"]["timing_ms"])
+        self.assertEqual(shared["meta"]["timing_ms"]["list_rpc"], elapsed * 1000)
         # The waiter paces itself by the read it shared, not by its own wait.
         for key in ("read_s", "suggested_interval_s"):
             self.assertEqual(shared["meta"][key], original["meta"][key])
+        self.assertEqual(shared["meta"]["read_s"], round(original["meta"]["timing_ms"]["read_total"] / 1000, 3))
         self.assertEqual(shared["sessions"], original["sessions"])
         self.assertEqual(len(self.device.calls), 2)  # one summary and one list
         self.assertEqual(self.session.inflight, {})

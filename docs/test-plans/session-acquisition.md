@@ -1,0 +1,129 @@
+# How should J-Wicket collect live sessions?
+
+**Phase 2B · SRX4100 · Junos 25.2R1-S1.4 · research only**
+
+Keep the guarded brief list as the source of active sessions and both directions of traffic.
+First measure **explicit device-side filters** on realistic operator queries. For a user who
+wants to watch just one session, investigate the single-ID RPC in an isolated lab. None of the
+documented alternatives reviewed here establishes a complete five-second per-session feed on
+this target. No new RPC, event subscriber, collector, device configuration or cadence ships
+from this investigation.
+
+## What the SRX4100 measurements already separate
+
+The December 7 [first run][raw] and [repeat][repeat] contain separate clocks for the summary
+and list. In the larger unfiltered windows, the **list call accounted for 97.7% and 97.4%**
+of read time by median per-read share. In the same two runs, a destination-port filter returning
+100 rows brought median total times down to about 2.2 s. One filtered read still took 15.46 s.
+A small result does not guarantee a fast read.
+
+| Run | Step | Returned rows | OK / attempted | Summary median (s) | List median (s) | Total median (s) | Total p95 (s) | Max (s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Low count | 18–70 | 38/38 | 0.3175 | 2.4315 | 2.7190 | 3.946 | 7.973 |
+| Repeat | Low count | 19–80 | 38/38 | 0.3205 | 2.4600 | 2.7965 | 4.159 | 4.800 |
+| First | Unfiltered | 505–561 | 16/16 | 0.3135 | 13.8915 | 14.2125 | 17.667 | 17.667 |
+| Repeat | Unfiltered | 503–541 | 17/17 | 0.3410 | 13.6900 | 14.0490 | 17.876 | 17.876 |
+| First | Filtered | 100 | 37/37 | 0.3030 | 1.8150 | 2.2010 | 12.696 | 15.460 |
+| Repeat | Filtered | 100 | 40/41 | 0.3055 | 1.6820 | 2.1755 | 3.815 | 4.113 |
+
+**Verified from historical records.** In each file, select `kind=read` and group by `step`
+(`0:one`, `480:one`, `480:filtered`). Include all attempts in the denominator. For `status=ok`,
+use the independent medians of `summary_s`, `list_s` and `seconds`, and the median of
+`list_s / seconds`. Use the nearest rank for p95, which selects the maximum for 16 or 17 samples.
+The filtered step used `dport:9001` on a rig with 480 generated sessions, not 480 matches.
+The repeat had one filtered error. Separate windows, different scopes and a changing background
+prevent a matched speedup claim.
+
+[Emulated.read][driver] timed PyEZ including transport and XML handling. Its summary time
+includes summary parsing. Total time includes any gauge refresh and counting the returned
+elements. It excluded J-Wicket session normalization, HTTP and browser work. These [older
+experiments][b1] used a 1,000-match cap. Today's 500-match guard would reject the large
+unfiltered cases. They cannot qualify the new build or isolate SPU, mgd or wire time.
+
+## Acquisition options
+
+The statements about syntax and field shapes below are verified against the linked documentation
+or schema. Performance and applicability on the exact maintenance build remain unknown until
+measured. The proposed uses are engineering judgments.
+
+| Candidate | Evidence | Decision and limitation |
+| --- | --- | --- |
+| Filter before listing | [25.2R1 RPC schema][list] and [CLI reference][cli]. Brief is already the default. The level options shown have no counters-only form. [J-Wicket's planner][planner] can push supported predicates such as destination port. | **First experiment.** Verify the device chips and matching count. Keep the whole query visible. A browser filter or lower display limit leaves the original device read intact. A zone, NAT or application selector needs demonstrated semantic equivalence before broader pushdown. |
+| One selected flow | [get-flow-session-by-identifier][single] accepts one mandatory identifier. This is a separate RPC, outside the current [allowlist][allow]. | **Prototype only for pinned detail.** Compare one lookup with a narrow list. Verify both directions, node, identity, start time, NAT, counter resets, expiry and ID reuse. Never fan out one request per row. A specific flow cannot discover new sessions. |
+| Bounded pages | [count and start-identifier][page] exist in the 25.2R1 XML model. No snapshot guarantee or change cursor follows from those names. | **Hold under OD-01.** Test inclusion of the boundary ID, order, gaps, duplicates, node and SPU scope, churn, total RPCs and RE cost. A page can hide flows that would look falsely ended. Keep the count guard and full-list semantics until Q-REL-01 and Q-LOAD-02 settle this. |
+| PyEZ XML selection | [PyEZ documents filtered SAX parsing][sax]. The current adapter returns an XML tree to the session normalizer. | **Offline experiment.** Check installed PyEZ support. Compare CPU, peak memory and deep output equality on the same replies, including cluster counts and both wings. Client-side filtering alone gives no evidence of lower device work. |
+| RT_FLOW events | [Policy logging][policy] can record starts and closes. [Close records][close] can give final counts. [Policy session updates][update] use whole minutes with zero disabling them. | **Supplement snapshots.** Already available events could recover short flows between reads. Loss, rotation, policy selection and delivery delay make silence ambiguous. Do not infer live rates or a complete open-session set from the log. |
+| AppTrack | [Volume updates][app] for long-lived sessions carry counters on a [minute-based interval][appint]. | **Historical context.** First qualify the decoder against actual records. Minute-scale updates cannot establish five-second counter changes. |
+| JTI, gNMI or JET | The [25.2R1 SPU model][jti] groups statistics by SPU and logical system. [Feature Explorer][sensor] lists the corresponding sensor for SRX5400, 5600 and 5800. [JET][jet] documents commands and notifications. | **No verified SRX4100 per-flow stream in these sources.** Require the exact supported sensor, row identity, both directional counters, initial snapshot and resync semantics. Changing the transport of an operational command does not establish cheaper collection. |
+| J-Flow / IPFIX | [SRX4100 IPv4/IPv6 IPFIX templates][export] are documented. The [services active timeout][timeout] spans 10–600 seconds in this [25.2R1 template][template]. [NAT event templates][nat] are listed from 25.4R1 for this platform. | **External comparison only.** Even a 10 s active timeout cannot promise a five-second continuous view. Validate sampling, reverse-flow correlation, lost exports and NAT fields. An external collector would change deployment and data handling. |
+
+The [SRX4100 fixture notes][fixture] and [later populated CLOSE report][populated] show why
+log availability needs a per-source check. Use only sources already available to the signed-in
+operator. The file viewer can return a short tail from a whole-file RPC. It cannot be assumed
+cheaper than a narrow session read. Any proposal for an additional RPC family, off-box collector
+or write would need its own design and review.
+
+## Smallest useful comparison
+
+1. **Prove the display on fixtures.** In Sessions, expand **Polling diagnostics** and compare
+   Latest, p50 and p95. Check Table, Zone pairs and detail. Switching the statistic must not send
+   another request. Compare the count at the same query before and after a normal cache hit or a
+   joined delivery. The [timing contract][spec] separates original work from delivery.
+2. **Choose the lab path.** Under the [load plan][plan], keep management responsiveness separate
+   from path health. Two existing hosts on an allowed path through the SRX can run the low-rate
+   ping and small TCP canary. Establish their loss and latency baseline before polling. Keep
+   canary traffic and telemetry cadence constant across windows. Stop on any section 5 condition.
+   With no suitable pair, use a disposable vSRX for UI and collector checks and leave physical
+   SRX4100 performance open.
+3. **Compare like with like.** On an approved lab build, use one visible tab, one operator,
+   one scope and the same five-second wait. Start with a matched idle baseline. Choose a stable
+   subset with an existing device selector. Alternate full and narrow windows within the guard,
+   comparing the overlapping rows with that same subset selected in the browser. Record query
+   scope, matched and returned counts, number of successes and failures, and background load.
+   Repeat each condition with at least 20 fresh reads where feasible. Keep forced load and
+   alternative RPC trials out of this browser comparison.
+4. **Measure observation quality.** Record p50, p95 and max of total read, slot wait, list RPC,
+   normalization and receipt gaps. Compare RE busy over idle, response bytes, service refusals,
+   RPCs and log growth per minute. Report missing samples and time without usable rates separately
+   from measured zero. Count unique original reads within the same authorized query using the
+   sample ID. A tab may consume a joined delivery once. A cache hit adds no new sample. Separate
+   device clocks from monotonic client receipt times. Use a browser profile trace for layout and
+   paint. The diagnostics panel measures synchronous updates only.
+5. **Decide from the split.** If list time dominates, prioritize proven device selectors or
+   test one pinned flow. If queue time dominates, examine concurrent operator demand. If browser
+   work dominates, profile row and matrix updates before changing acquisition. With a five-second
+   wait after completion, a five-second receipt gap requires a near-zero read time. Do not shorten
+   the delay to obscure this constraint. Check the [earlier vSRX log budget results][logcost] first.
+
+B1 remains a separate one-operator test at 500 matches, with at most 15 additional percentage
+points of sustained RE busy, every list within 20 seconds, and no abort. Neither a management
+baseline nor a filtered sub-cap result qualifies B1. No acceptance gate is closed by this note.
+
+[raw]: ../evidence/2026-12-07-srx4100-re-load-b1-500/raw/samples.jsonl
+[repeat]: ../evidence/2026-12-07-srx4100-re-load-b1-500/raw/repeat/samples.jsonl
+[b1]: ../evidence/2026-12-07-srx4100-re-load-b1-500/README.md
+[driver]: ../../tools/lab/re_load_phase2.py
+[planner]: ../../src/jwicket/static/js/query.js
+[allow]: ../../src/jwicket/junos/session.py
+[fixture]: ../../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md
+[populated]: ../../tests/fixtures/recorded-srx4100-25.2R1-S1.4/get-sec-log-report-detail-session-close-populated.xml
+[spec]: ../specs/004-live-sessions-and-logs.md#59-polling-diagnostics-ac-004-43-and-ac-004-44
+[plan]: srx4100-re-load.md
+[logcost]: ../evidence/2026-12-08-vsrx-dev6-browser-polling/README.md
+[list]: https://github.com/Juniper/yang/blob/7a619c35c7d59d87fc224d96bd215aaa4e02ed25/25.2/25.2R1/native/conf-and-rpcs/junos-es/rpc/models/junos-es-rpc-security@2025-01-01.yang#L35920-L35977
+[cli]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/command/show-security-flow-session.html
+[single]: https://github.com/Juniper/yang/blob/7a619c35c7d59d87fc224d96bd215aaa4e02ed25/25.2/25.2R1/native/conf-and-rpcs/junos-es/rpc/models/junos-es-rpc-security@2025-01-01.yang#L36740-L36790
+[page]: https://github.com/Juniper/yang/blob/7a619c35c7d59d87fc224d96bd215aaa4e02ed25/25.2/25.2R1/native/conf-and-rpcs/junos-es/rpc/models/junos-es-rpc-security@2025-01-01.yang#L36166-L36187
+[sax]: https://www.juniper.net/documentation/us/en/software/junos-pyez/junos-pyez-developer/topics/task/junos-pyez-xml-parser-specifying.html
+[policy]: https://www.juniper.net/documentation/us/en/software/junos/network-mgmt/topics/topic-map/monitoring-security-policies.html
+[close]: https://apps.juniper.net/feature-explorer/feature/4716
+[update]: https://github.com/Juniper/yang/blob/7a619c35c7d59d87fc224d96bd215aaa4e02ed25/25.2/25.2R1/native/conf-and-rpcs/junos-es/conf/models/junos-es-conf-security@2025-01-01.yang#L21432-L21454
+[app]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/application-identification/topics/topic-map/security-application-tracking.html
+[appint]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/security-edit-session-update-interval.html
+[jti]: https://github.com/Juniper/yang/blob/7a619c35c7d59d87fc224d96bd215aaa4e02ed25/25.2/25.2R1/native/jti/models/junos-spu-flow.yang#L25-L195
+[sensor]: https://apps.juniper.net/feature-explorer/feature/8400
+[jet]: https://www.juniper.net/documentation/us/en/software/junos/jet-api/topics/concept/jet-apis.html
+[export]: https://apps.juniper.net/feature-explorer/feature/4715
+[timeout]: https://networkingdocs.hpe.com/documentation/us/en/software/junos/cli-reference/topics/ref/statement/flow-active-timeout-edit-forwarding-options.html
+[template]: https://github.com/Juniper/yang/blob/7a619c35c7d59d87fc224d96bd215aaa4e02ed25/25.2/25.2R1/native/conf-and-rpcs/junos-es/conf/models/junos-es-conf-services@2025-01-01.yang#L15508-L15538
+[nat]: https://apps.juniper.net/feature-explorer/feature/5935
