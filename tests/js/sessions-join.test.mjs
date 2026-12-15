@@ -37,8 +37,9 @@ test('a busy reply waits the paced interval or Retry-After, whatever the running
 // Model two tabs of one web session for an hour. A request that finds a list running waits up to
 // 5 s to join it, else gets the busy 429; a finished list starts the tab's paced wait. The list
 // durations are browser read times (they include the network, so they approximate acquisition):
-// 21 vSRX reads from PR 165 (operator report, B series) and the 146 complete unfiltered SRX4100 reads
-// of the 15 December interval test (data/srx4100_interval_browser_reads.txt at 6b32fa61 on PR 165).
+// 21 vSRX reads (B series) and the 146 complete unfiltered SRX4100 reads of the 15 December interval
+// test, from docs/evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt and
+// srx4100_interval_browser_reads.txt.
 const VSRX = [22830, 21970, 23930, 23210, 23240, 23230, 23210, 24210, 23530, 23080, 22740, 23160, 20130,
   23450, 23510, 23120, 23240, 23130, 22990, 22130, 22830];
 const SRX4100 = [

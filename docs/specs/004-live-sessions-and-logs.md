@@ -520,7 +520,7 @@ read took on the server, from the counted summary to the end of the list, includ
 daemon's list slot; its `suggested_interval_s` is three times that, rounded up to whole seconds, and
 at least 15 (`live.sessions_interval_s`). On the SRX4100 the routing engine ran about 54 points
 busier while a list read was running, at 100 and at about 400 rows (verified, 15 December 2026;
-[evidence in PR 165](https://github.com/robertsonc/jwicket/pull/165)),
+[evidence](../evidence/2026-12-15-session-polling/operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december)),
 so a wait of three times the read keeps a read in flight about a quarter of the time and its added
 busy near 13.5 points, whatever the row count (predicted, not yet measured). A refused or quick read
 waits 15 s. A joined or reused reply carries the original read's figures. The Sessions view waits
@@ -574,10 +574,12 @@ to audit a reply no device read produced).
   previous read of the same query, so that the retry joined the list instead of starting another.
   At the paced rhythm a [replay model](../../tests/js/sessions-join.test.mjs) of two tabs of one web
   session for an hour, on measured browser read times, found no aim that helps on both platforms:
-  - On 21 vSRX reads of 20 to 24 s (PR 165, B series; 210 scenarios), the paced retry started
-    12,679 lists. A retry aimed 4 s before the estimated end started 15,392 (21 % more), and one
-    aimed 2.5 s before it started 12,774 (0.7 % more).
-  - On the 146 complete unfiltered SRX4100 reads of 5 to 13 s from the 15 December interval test
+  - On 21 vSRX reads of 20 to 24 s
+    ([B series](../evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt);
+    210 scenarios), the paced retry started 12,679 lists. A retry aimed 4 s before the estimated
+    end started 15,392 (21 % more), and one aimed 2.5 s before it started 12,774 (0.7 % more).
+  - On the 146 complete unfiltered SRX4100 reads of 5 to 13 s from the
+    [15 December interval test](../evidence/2026-12-15-session-polling/operator-report/data/srx4100_interval_browser_reads.txt)
     (1,460 scenarios), the paced retry started 231,658 lists. The 4 s aim started 221,743 (4.3 %
     fewer), and the 2.5 s aim started 240,987 (4.0 % more).
 

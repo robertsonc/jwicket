@@ -173,7 +173,7 @@ this plan. This plan is not evidence and records nothing; it does not edit exist
 ## 9. Paced reads, and sizes above the cap (draft, 2026-12-15)
 
 **Nothing in this section has run.** It follows the
-[15 December interval test](https://github.com/robertsonc/jwicket/pull/165) (operator report section 13),
+[15 December interval test](../evidence/2026-12-15-session-polling/operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december),
 which found that the routing engine runs about 54 points busier while a session list read is running,
 at 100 and at about 400 rows, and that the wait between reads, not the cost of each read, moved the
 added busy: +32.4 at 5 s, +22.7 at 10 s, +10.5 at 30 s (means, verified). The paced build waits three
