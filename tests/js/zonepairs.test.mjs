@@ -165,8 +165,9 @@ test('Sessions hands a slow read to the widget and clears motion before receivin
   const pairs = view.pairs = Object.assign(Object.create(ZonePairs.prototype), {
     view, active: true, samples: new SessionSamples(), lanes: [new PulseLane()], el: {},
   });
+  // A 5 s suggestion (a quick read under the old default) keeps this test's display expiry at 10 s.
   const reply = () => ({ ok: true, status: 200, data: {
-    meta: { read_at: new Date(1700000000000 + now).toISOString() },
+    meta: { read_at: new Date(1700000000000 + now).toISOString(), suggested_interval_s: 5 },
     sessions: { status: 'ok', truncated: false, rows: [row(1, now)] },
   } });
   view.ctx.api.get = async () => reply();

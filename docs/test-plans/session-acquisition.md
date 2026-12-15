@@ -153,7 +153,7 @@ baseline nor a filtered sub-cap result qualifies B1. No acceptance gate is close
 [allow]: ../../src/jwicket/junos/session.py
 [fixture]: ../../tests/fixtures/recorded-srx4100-25.2R1-S1.4/SOURCE.md
 [populated]: ../../tests/fixtures/recorded-srx4100-25.2R1-S1.4/get-sec-log-report-detail-session-close-populated.xml
-[spec]: ../specs/004-live-sessions-and-logs.md#59-polling-diagnostics-ac-004-42-and-ac-004-43
+[spec]: ../specs/004-live-sessions-and-logs.md#59-polling-diagnostics-ac-004-43-and-ac-004-44
 [plan]: srx4100-re-load.md
 [logcost]: ../evidence/2026-12-08-vsrx-dev6-browser-polling/README.md
 [list]: https://github.com/Juniper/yang/blob/7a619c35c7d59d87fc224d96bd215aaa4e02ed25/25.2/25.2R1/native/conf-and-rpcs/junos-es/rpc/models/junos-es-rpc-security@2025-01-01.yang#L35920-L35977

@@ -163,7 +163,8 @@ test('the real poll uses a single request, times the synchronous view update and
   await view.poll();
   await view.poll();
   assert.equal(calls, 2);
-  assert.deepEqual(schedules, [5000, 5000]);
+  // The fixture replies carry no suggestion, so each wait is the 15 s floor for a session read.
+  assert.deepEqual(schedules, [15000, 15000]);
   assert.equal(value('count'), '2');
   assert.equal(value('gap'), '7 s');
   assert.equal(value('update'), '15 ms');

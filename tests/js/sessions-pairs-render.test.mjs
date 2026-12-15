@@ -141,7 +141,8 @@ function detailFixture(t) {
         bytes: now, packets: Math.floor(now / 100) },
       out: { src: '198.51.100.1', dst: '192.0.2.1', bytes: 0, packets: 0 },
     }));
-    view.apply({ meta: { read_at: new Date(now).toISOString(), read_as: { user, backend: 'fixture' } },
+    // A 5 s suggestion (a quick read under the old default) keeps these tests' display expiry at 10 s.
+    view.apply({ meta: { read_at: new Date(now).toISOString(), read_as: { user, backend: 'fixture' }, suggested_interval_s: 5 },
       sessions: { status, rows, truncated } });
   }
   const cell = () => pairs.el.descendants().find(n => n.attrs.class === 'zp-cell');

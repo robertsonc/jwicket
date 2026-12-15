@@ -91,7 +91,8 @@ class PressureGuardTests(LiveHttpBase):
         status, _, data = self.get(LIST)
         self.assertEqual((status, data["sessions"]["status"]), (200, "ok"))
         meta = data["meta"]
-        self.assertEqual((meta["max_listed"], meta["min_interval_s"], meta["suggested_interval_s"]), (200, 3, 10))
+        # The list is paced by its own cost at every level: elevated's 10 s is under the 15 s floor.
+        self.assertEqual((meta["max_listed"], meta["min_interval_s"], meta["suggested_interval_s"]), (200, 3, 15))
         self.assertEqual(self.get(LIST)[2]["meta"]["reused"], True)
         self.clock.now += 1.5
         status, _, data = self.get(LIST)

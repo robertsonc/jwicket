@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readProgressAnnouncement, sessionReadProgress } from '../../src/jwicket/static/js/views/sessions.js';
+import { readProgressAnnouncement, sessionReadProgress, sessionWaitS } from '../../src/jwicket/static/js/views/sessions.js';
 
 const FIRST = 'Waiting for Sessions…';
 const PREVIOUS = 'Waiting for Sessions… using the last read from the previous device filters.';
@@ -158,4 +158,29 @@ test('the last read stamp stays in the heading on small screens and on stopped r
   assert.doesNotMatch(css, /\.sx-read\s*\{[^}]*display:\s*none/);
   // A previous root read must remain hidden when viewing a logical or tenant system.
   assert.match(css, /\.sx-offscope \.sx-read,[^{]*\{\s*display: none;/);
+});
+
+test('the wait after a session read is the server\'s paced suggestion, which a choice only lengthens', () => {
+  const meta = (suggested, read) => ({ min_interval_s: 1.5, suggested_interval_s: suggested, read_s: read });
+  // Auto: what the server suggests (three times the read, at least 15 s; live.sessions_interval_s).
+  assert.equal(sessionWaitS(meta(15, 2.24), null), 15);
+  assert.equal(sessionWaitS(meta(26, 8.34), null), 26);
+  assert.equal(sessionWaitS(meta(69, 23), null), 69);
+  // A fixed choice is a floor, never a way under the suggestion.
+  assert.equal(sessionWaitS(meta(26, 8.34), 30), 30);
+  assert.equal(sessionWaitS(meta(69, 23), 30), 69);
+  assert.equal(sessionWaitS(meta(69, 23), 60), 69);
+  assert.equal(sessionWaitS(meta(15, 1), 60), 60);
+  // Before any reply, and with a reply that has no suggestion: the 15 s floor.
+  assert.equal(sessionWaitS({}, null), 15);
+  assert.equal(sessionWaitS(null, null), 15);
+  assert.equal(sessionWaitS({}, 30), 30);
+  // The server's floor still applies.
+  assert.equal(sessionWaitS({ min_interval_s: 40, suggested_interval_s: 15 }, 30), 40);
+});
+
+test('the Sessions view offers Auto, 30 s and 60 s and keeps no shorter choice', () => {
+  const src = readFileSync(new URL('../../src/jwicket/static/js/views/sessions.js', import.meta.url), 'utf8');
+  assert.match(src, /^const INTERVALS = \[30, 60\];$/m);
+  assert.match(src, /^const DEFAULT_WAIT_S = 15;$/m);
 });

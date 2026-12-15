@@ -21,7 +21,9 @@ an unfiltered list sends no RPC. A summary-only read costs 1 RPC, or 0 when the 
 the last 5 s (30 s at high pressure). A log poll costs 1,
 plus the sources refresh: 1 configuration read at most every 60 s and 1 software read at most every
 10 min. A health poll costs 2 (routing engine, security monitoring), at most every 5 s per operator.
-Junos logs each RPC (UI_NETCONF_CMD), which is why the browser defaults to a 5 s interval.
+Junos logs each RPC (UI_NETCONF_CMD), which is why the browser defaults to a 5 s interval for logs.
+A session list's reply suggests a wait three times as long as the read took and at least 15 s
+(``meta.read_s``, ``meta.suggested_interval_s``), so a slow table is read less often.
 At most one session-list RPC is in flight for the whole daemon, across operators and views: another
 list waits up to 5 s for that slot and is then answered the busy 429 (``api.list_slot``).
 Request parameters are checked before any device read, so a malformed request costs no RPC and no
@@ -31,6 +33,7 @@ read's payload (``meta.reused``) instead of a 429; see ``api.reuse_or_wait``.
 
 from __future__ import annotations
 
+import math
 import secrets
 import threading
 import time
@@ -78,6 +81,13 @@ _LOG_AUDIT_LOCK = threading.Lock()
 HEALTH_INTERVAL_S = 5.0
 HEALTH_SUGGESTED_S = 10
 SUGGESTED_INTERVAL_S = 5
+# Session lists are paced by their own cost (Spec 004 5.5). While a list read is running the routing
+# engine runs about 54 points busier (SRX4100, 15 December 2026, measured at 100 and about 400 rows),
+# so the wait after a read is at least SESSIONS_READ_PACE times as long as the read took: a read is
+# then in flight about a quarter of the time, whatever the row count (inferred). SESSIONS_SUGGESTED_S is the
+# floor for quick reads, refusals and fixtures.
+SESSIONS_SUGGESTED_S = 15
+SESSIONS_READ_PACE = 3
 GAUGE_TTL_S = 30.0
 SOURCES_TTL_S = 60.0
 # A failed sources read other than denied/unsupported (a timeout, say) is retried sooner.
@@ -312,18 +322,31 @@ def sessions(app: App, req: Request) -> Response:
                 filters=filter_text, rows=len(table.get("rows") or []), status=table["status"],
             )
         # Each RPC stage runs at most once, and _timed records even a zero-time or failed attempt.
-        # Joined and cached responses keep these counts with the original sample ID.
+        # The original read owns the ID, counts, timings and pace. A joined delivery or cache hit reuses them all.
         attempts = {name: int(name + "_rpc" in timings.wall_ms) for name in ("summary", "gauge", "list")}
+        read_s = round(timings.wall_ms["read_total"] / 1000, 3)
+        paced = _session_meta(_level(app))
+        # A list is paced by its own cost at every level; a level's own suggestion can only lengthen it.
+        paced["suggested_interval_s"] = max(paced["suggested_interval_s"], sessions_interval_s(read_s))
         payload: Json = {
             "meta": _meta(app, sess, device_filters=filters, limit=limit, rows="list",
                           sample_id=secrets.token_hex(16), rpc_attempts=attempts, timing_ms=timings.wall_ms,
-                          thread_cpu_ms=timings.thread_cpu_ms, **_session_meta(_level(app))),
+                          thread_cpu_ms=timings.thread_cpu_ms, read_s=read_s, **paced),
             "summary": gauge,
             "matching": matching,
             "sessions": table,
         }
         remember(app, sess, "sessions", key, started, payload)
     return _list_response(app, payload)
+
+
+def sessions_interval_s(read_s: float) -> int:
+    """The wait to suggest after a session list read that took ``read_s`` seconds, in whole seconds:
+    ``SESSIONS_READ_PACE`` times the read, and never under ``SESSIONS_SUGGESTED_S``. The read time runs
+    from the counted summary to the end of the list, including any wait for the daemon's list slot,
+    so another operator's list also lengthens the wait."""
+    # The millisecond allowance keeps float error from adding a second (3 x 23.0000000001 is 69).
+    return max(SESSIONS_SUGGESTED_S, int(math.ceil(SESSIONS_READ_PACE * max(0.0, read_s) - 0.001)))
 
 
 def _read_table(

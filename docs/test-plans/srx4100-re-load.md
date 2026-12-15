@@ -169,3 +169,46 @@ B2 also into Q-LOAD-02.
 The owner or the lab owner files the results under `docs/evidence/<date>-srx4100-<release>/` as
 [CONTRIBUTING](../../CONTRIBUTING.md#add-a-qualification-result) says, with every deviation from
 this plan. This plan is not evidence and records nothing; it does not edit existing evidence.
+
+## 9. Paced reads, and sizes above the cap (draft, 2026-12-15)
+
+**Nothing in this section has run.** It follows the
+[15 December interval test](https://github.com/robertsonc/jwicket/pull/165) (operator report section 13),
+which found that the routing engine runs about 54 points busier while a session list read is running,
+at 100 and at about 400 rows, and that the wait between reads, not the cost of each read, moved the
+added busy: +32.4 at 5 s, +22.7 at 10 s, +10.5 at 30 s (means, verified). The paced build waits three
+times as long as the last read and at least 15 s (Spec 004 5.5, AC-004-42). Each part below needs the
+owner's go on the day, as sections 3 to 5 require.
+
+**9.1 The paced build at today's size.** Install the paced build. At about 400 rows (370 generated
+flows), with the same baseline method as the interval test, run one tab on Sessions for 10 min each at
+Auto, 30 s and 60 s, then 10 min at Auto with the `dport:9001` filter (100 rows), then 10 min with
+two windows at Auto. It settles whether Auto keeps the added busy near the predicted 13.5 points
+(inferred from the interval test) and what two windows add under the rule.
+
+**9.2 Above the cap.** At 500, 750 and 1,000 rows, hold each size 10 min with one tab at Auto. The
+released build refuses lists above 500 matching sessions, so this needs a lab-only build with
+`MAX_UNFILTERED` raised to 1,000, never published, and a generator count above the owner's earlier
+approval of about 500 flows (about 0.9 flows per listed row at the interval test's load, **inferred**).
+It settles whether read time still justifies the cap now that pacing bounds the busy figure: D25 set
+500 because "time set the cap", from emulated off-box reads. The cap stays 500 unless the owner decides
+otherwise from these results.
+
+**Measure, for every window in 9.1 and 9.2:**
+
+| Metric | How |
+| --- | --- |
+| Added routing-engine busy | Mean of the 5 s samples, both endpoints, minus the same session's no-browser baseline mean; median, p95 and maximum alongside |
+| Read time | Median, p95 and maximum per list, against B1's 20 s and the 30 s RPC timeout |
+| Staleness | Time between completed lists, median and maximum; the wait the server suggested (`meta.suggested_interval_s`, `meta.read_s`) |
+| Longest busy stretch | The longest run of consecutive samples at or above 90 %, and above baseline plus 50 points |
+| Per-process CPU | Cumulative CPU seconds per process, last snapshot minus first, for J-Wicket's process, mgd and sshd; J-Wicket's resident memory |
+| RPCs | Summary and list RPCs per window from the device's `interactive-commands` log (`UI_NETCONF_CMD`) |
+| Refusals | Every count-only answer with its `reason`, and the summary's valid and invalidated counts at the same moment (operator report defect 19) |
+
+**Stop** for any criterion in section 5, and also stop a size, without going larger, when one list
+takes more than 30 s or a single read holds busy at or above 90 % for more than one sample in a row.
+
+**What the results decide.** B1 as written specifies a five-second delay after each list. Whether B1
+keeps that condition, or is restated for the paced rule, is the owner's decision; these runs record
+numbers against both readings and pass nothing by themselves ([governance 4.1](../governance.md#41-how-to-read-an-entry)).

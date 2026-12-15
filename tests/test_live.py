@@ -14,7 +14,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
-from jwicket import api
+from jwicket import api, live
 from jwicket.api import App, build_router
 from jwicket.auth.sessions import SessionStore
 from jwicket.auth.throttle import LoginThrottle
@@ -1076,6 +1076,49 @@ class SharedListDevice(SessionsDevice):
                 self.tally["now"] -= 1
 
 
+class ReadPaceTests(LiveHttpBase):
+    """Spec 004 5.5: a session list suggests a wait three times as long as its read, and at least
+    15 s, so a slow table is read less often and a quick one no more often than every 15 s."""
+
+    def timed_session(self, list_s: float, active: int = 1) -> str:
+        device = SessionsDevice(xml(SUMMARY_OK.format(n=active)))
+        rpc = device.rpc
+
+        def timed(name: str, **params: Any) -> Any:
+            self.clock.now += 0.25 if params.get("summary") else list_s
+            return rpc(name, **params)
+
+        device.rpc = timed  # type: ignore[method-assign]
+        token, _ = self.app.sessions.create(user="op", backend="fixture", device=device, source="127.0.0.1")
+        return f"{COOKIE_PLAIN}={token}"
+
+    def test_the_interval_rule(self) -> None:
+        for read_s, wait in ((0, 15), (2.5, 15), (5, 15), (5.01, 16), (8.34, 26), (23, 69), (-1, 15)):
+            with self.subTest(read_s=read_s):
+                self.assertEqual(live.sessions_interval_s(read_s), wait)
+
+    def test_a_list_reply_carries_its_read_time_and_paced_suggestion(self) -> None:
+        for list_s, read_s, wait in ((8.09, 8.34, 26), (1.0, 1.25, 15), (22.75, 23.0, 69)):
+            with self.subTest(list_s=list_s):
+                cookie = self.timed_session(list_s)
+                status, _, data = self.get("/api/sessions", cookie)
+                self.assertEqual((status, data["sessions"]["status"]), (200, "ok"))
+                self.assertEqual(data["meta"]["read_s"], read_s)
+                self.assertEqual(data["meta"]["suggested_interval_s"], wait)
+                self.assertEqual(data["meta"]["min_interval_s"], live.SESSIONS_INTERVAL_S)
+
+    def test_a_refused_list_suggests_the_floor(self) -> None:
+        cookie = self.timed_session(9.0, active=S.MAX_UNFILTERED + 1)
+        _, _, data = self.get("/api/sessions", cookie)
+        self.assertEqual(data["sessions"]["status"], "refused")
+        self.assertEqual((data["meta"]["read_s"], data["meta"]["suggested_interval_s"]), (0.25, 15))
+
+    def test_other_reads_keep_their_suggestions(self) -> None:
+        _, _, summary = self.get("/api/sessions?rows=none")
+        self.assertEqual(summary["meta"]["suggested_interval_s"], live.SUGGESTED_INTERVAL_S)
+        self.assertNotIn("read_s", summary["meta"])
+
+
 class ListSlotTests(LiveHttpBase):
     """AC-004-32 (Spec 004 section 5.8.3): one session-list RPC in flight for the whole daemon."""
 
@@ -1359,6 +1402,10 @@ class SlowListTests(LiveHttpBase):
         self.assertEqual(shared["meta"]["timing_ms"]["list_rpc"], elapsed * 1000)
         self.assertEqual(shared["meta"]["rpc_attempts"], original["meta"]["rpc_attempts"])
         self.assertEqual(shared["meta"]["rpc_attempts"], {"summary": 1, "gauge": 0, "list": 1})
+        # The waiter paces itself by the read it shared, not by its own wait.
+        for key in ("read_s", "suggested_interval_s"):
+            self.assertEqual(shared["meta"][key], original["meta"][key])
+        self.assertEqual(shared["meta"]["read_s"], round(original["meta"]["timing_ms"]["read_total"] / 1000, 3))
         self.assertEqual(shared["sessions"], original["sessions"])
         self.assertEqual(len(self.device.calls), 2)  # one summary and one list
         self.assertEqual(self.session.inflight, {})

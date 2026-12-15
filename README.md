@@ -175,7 +175,7 @@ Reply formats are J-Wicket's reading of Juniper documentation, checked against n
 
 ### Live sessions
 
-Open **Sessions → Polling diagnostics** to see how long the last list took, how much time passed between fresh receipts and whether this tab joined a read or received a cached result. Switch **Original read** from Latest to p50 or p95 for each stage over up to 20 fresh observations. Expanding the panel requires no additional device reads. See the [timing definitions](docs/specs/004-live-sessions-and-logs.md#59-polling-diagnostics-ac-004-42-and-ac-004-43) and [Junos acquisition comparison](docs/test-plans/session-acquisition.md).
+Open **Sessions → Polling diagnostics** to see how long the last list took, how much time passed between fresh receipts and whether this tab joined a read or received a cached result. Switch **Original read** from Latest to p50 or p95 for each stage over up to 20 fresh observations. Expanding the panel requires no additional device reads. See the [timing definitions](docs/specs/004-live-sessions-and-logs.md#59-polling-diagnostics-ac-004-43-and-ac-004-44) and [Junos acquisition comparison](docs/test-plans/session-acquisition.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/live/sessions-filter-dark.webp">
