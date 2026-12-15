@@ -40,11 +40,15 @@ commits between the tags, and say so.
 
 ### Changed
 
-- **Sessions → Polling diagnostics** separates the original device read from delivery to this tab. It shows the last stage timings, fresh receipt gap and age, plus p50 and p95 over up to 20 fresh reads for the current query. Session list responses include a sample ID, stage durations and a JSON encoding time. No additional device reads are issued.
+- **Sessions → Polling diagnostics** separates the original device read from delivery to this tab. It shows the last stage timings, fresh receipt gap and age, plus p50 and p95 over up to 20 fresh reads for the current query. Session list responses include a sample ID, stage durations and a JSON encoding time. No additional device reads are issued for these measurements.
+- The panel distinguishes RPC attempts on the original read from new work on this delivery and shows request-thread CPU where the runtime supports it. After a matching read times out, the first retry can use its age and the previous read duration.
+- Sessions uses local routing engine load to limit list size and defer expensive reads. The table-wide gauge can refresh while the list is on hold.
+- Zone pairs can retain a dated snapshot without expired rates during a slow read and restore drill-down selections after a transient gap. The idle pause hides the read timer.
 
 ### Known limitations
 
 - Polling diagnostics have fixture coverage only. RPC time includes transport and XML handling. Browser update time excludes paint. Hardware overhead, rendered layout and SRX4100 performance remain unverified.
+- The dev9 lab run exceeded the informal SRX4100 RE budget at the default interval. B1 remains open. Missing local pressure data limits lists to 200 matches. Live pressure transitions, two-window retry timing and drill-down recovery need device checks. A retry can wait up to 15 s longer than usual if the original reader disappears.
 
 ## v0.1.0.dev9 (2026-12-14)
 

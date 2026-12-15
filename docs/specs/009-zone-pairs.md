@@ -65,6 +65,13 @@ The current routing-engine safeguard is **500 matching sessions**. Use `meta.max
 Each successful list updates the matrix or detail view once after filtering and sorting.
 Local filter edits, inventory updates, pause and read failures still refresh it independently.
 
+For a temporary inventory failure or a size refusal in the same context, keep the operator's
+navigation in memory. Hide unavailable assignments and never project prior rows through a refusal.
+When a valid inventory and a complete list are available again, revalidate the pair, apply the
+selected host and application (including **Unidentified**) and clamp the page to the result size.
+A missing pair of endpoints in the recovered inventory, denial, change of reader, device, device
+filter or scope, or teardown clears the saved navigation. Explicit navigation supersedes it.
+
 ### 6.3 Directional measurement
 
 For each continuous session, calculate each direction (`in` and `out`) and counter independently. Use elapsed monotonic seconds between receipt of fresh lists as the sampling interval. Display it as approximate. `meta.read_at` has whole-second precision and helps detect cached or out-of-order replies. A repeated reply does not advance the sample or extend its expiry.
@@ -82,7 +89,8 @@ Sum valid rates **after** per-session subtraction. Subtracting group totals conf
 | Valid unchanged packet counter | 0 pps, idle | Keep the path, clear its pulses |
 | Missing, negative, unsafe or decreasing counter | Unavailable for that metric and direction | Rebaseline it. Never clamp a reset to zero. |
 | Some contributors missing | Measured subtotal and contributor count | Show the measured portion. Never describe an incomplete zero subtotal as an idle group. |
-| Timeout, failed read, pressure backoff, pause, hidden tab or stale sample | Stopped with reason and sample time | Clear motion, discard baselines, resume with a fresh baseline |
+| Display expired during a timely read | Dated, static matrix or detail from the previous complete list | Remove live rates and pulses. Keep navigation and compact counters until the collection deadline |
+| Timeout, failed read, pressure backoff, pause, hidden tab or expired collection | Stopped with reason and sample time | Clear motion, discard baselines, resume with a fresh baseline |
 | Denied, summary-only, refused or truncated | Server state and appropriate controls | No current pair totals or live motion |
 | Sign-out, context change or teardown | Remove data, paths and selection | Drop all cached samples and cancel frames |
 
@@ -92,11 +100,15 @@ A successful, complete empty list is the only basis for “No sessions in this s
 With a five-second wait and a six-second read, the two observations are eleven seconds apart.
 [Zone pairs](../../src/jwicket/static/js/zonepairs.js) uses that full elapsed time to calculate rates.
 
-- Stop motion and remove displayed traffic when two polling delays have elapsed since receipt.
-  The delay includes the minimum set by the server. In the example, the display expires at ten seconds.
-- If one uninterrupted poll started before the display expired, keep only the prior counter and identity
-  data for that poll. Show that the list is still being read. The poll must complete in under 30 seconds
-  from its start, matching the browser request timeout. A fresh list at eleven seconds can then supply a rate.
+- Stop motion and remove live rates when two polling delays have elapsed since receipt.
+  The delay includes the minimum set by the server. In the example, live rates expire at ten seconds.
+- If one uninterrupted poll started before that deadline, allow the matrix and detail to project the
+  table's last complete list with a **Stale snapshot** notice showing device read time in UTC.
+  Keep local navigation available, hide rates and animation and disable opening a row as a live session.
+  Hide the snapshot if inventory is unavailable or the request or context changes.
+- Keep only the prior counter and identity data in the sampler during this hold. The poll must complete
+  in under 30 seconds from its start, matching the browser request timeout. A fresh list at eleven seconds
+  can then supply a rate. At timeout, remove the snapshot and discard the baseline.
 - A late start, replacement, timeout or interruption breaks continuity. A duplicate timestamp or
   cache hit cannot extend either deadline. A tab waiting for a new list receives `meta.joined: true`
   on completion and can use the fresh counters once, with the same timestamp checks as the reader.
@@ -181,6 +193,10 @@ Proposed fixture additions include two successive counter snapshots, reused IDs,
 | AC-009-07 | Verify direction, timing uncertainty, NAT, policy mapping and HA against repeated recorded replies on each claimed platform. | Q-REL-01 and Q-AUTH-03 | Not met |
 
 ## 15. Qualification needed
+
+Use `tests/js/sessions-pairs-render.test.mjs` for synthetic slow reads and navigation recovery. During the
+browser check, record time with a readable matrix, time with usable rates and age of the last unique
+observation separately. A static snapshot contributes only to readability.
 
 Use Q-REL-01 to capture repeated lists for a long-running controlled flow with known packet counts in both directions. Include an idle interval, unequal packet sizes, a short-lived flow, a session restart, NAT and a role change. Compare deltas against the same session's CLI counters over aligned windows, record collection latency and counter lag, and explain discrepancies before setting tolerances. Q-AUTH-03 checks restricted reads. Q-LOAD-02 and Q-LOAD-04 compare read cost and backoff against Table. Q-SEC-01 covers the browser checks in section 13.
 
