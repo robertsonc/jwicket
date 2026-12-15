@@ -215,3 +215,49 @@ test('original stage percentiles omit skipped work and never change latest deliv
   assert.equal(value('gauge_rpc'), '—');
   assert.equal(value('list_rpc'), '580 ms');
 });
+
+test('latest RPC counts include failed attempts and exclude new work on shared delivery', t => {
+  const { diag, value, read, toggle } = fixture(t);
+  toggle();
+  const rpc_attempts = { summary: 1, gauge: 1, list: 1 };
+  read(response('a', { rpc_attempts }), 0);
+  assert.equal(value('attempts'), '1 / 1 / 1');
+  assert.equal(value('newCalls'), '3');
+  for (const joined of [false, true]) {
+    read(response('b', { rpc_attempts, reused: true, joined }), 1000);
+    assert.equal(value('attempts'), '1 / 1 / 1');
+    assert.equal(value('newCalls'), '0');
+  }
+  diag.statistic.value = '95';
+  read(response('c', { rpc_attempts: { summary: 1, gauge: 0, list: 0 } }), 2000, false);
+  assert.equal(value('attempts'), '1 / 0 / 0');
+  assert.equal(value('newCalls'), '1');
+  for (const missing of [undefined, { summary: 1 }, { ...rpc_attempts, list: true }]) {
+    read(response('d', { rpc_attempts: missing }), 3000);
+    assert.equal(value('attempts'), '—');
+    assert.equal(value('newCalls'), '—');
+  }
+  read(response('e', { rpc_attempts }), 4000);
+  diag.reset();
+  assert.equal(value('attempts'), '—');
+  assert.equal(value('newCalls'), '—');
+});
+
+test('optional handler CPU stays separate from wall time and follows each delivery', t => {
+  const { read, value, toggle } = fixture(t);
+  toggle();
+  const res = response('a', { thread_cpu_ms: { read_total: 14, list_rpc: 0 } });
+  res.timingMs.encodeCPU = 1.2;
+  read(res, 1000);
+  assert.equal(value('readCPU'), '14 ms');
+  assert.equal(value('listCPU'), '0 ms');
+  assert.equal(value('encodeCPU'), '1.2 ms');
+  res.data.meta.reused = true;
+  res.timingMs.encodeCPU = 2;
+  read(res, 1100);
+  assert.equal(value('readCPU'), '14 ms');
+  assert.equal(value('encodeCPU'), '2 ms');
+  assert.equal(value('count'), '1');
+  read(response('b'), 7000);
+  for (const key of ['readCPU', 'listCPU', 'encodeCPU']) assert.equal(value(key), '—');
+});

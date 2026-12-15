@@ -72,6 +72,35 @@ class Phase2Tests(unittest.TestCase):
         self.assertIsNone(self.m.summarize(reply)["sample_id"])
         self.assertIsNone(self.m._encode_ms("encode;dur=-9"))
 
+    def test_rpc_counts_exclude_reused_deliveries_and_unknown_fields(self) -> None:
+        counts = {"summary": 1, "gauge": 1, "list": 0}
+        reply = {"status": 200, "seconds": 0.2, "bytes": 432, "retry_after": None, "payload": {}}
+        for flags, n in (({}, 2), ({"reused": True}, 0), ({"joined": True, "reused": True}, 0)):
+            reply["payload"] = {"meta": {**flags, "rpc_attempts": {**counts, "extra": "sensitive"}}}
+            brief = self.m.summarize(reply)
+            self.assertEqual(brief["rpc_attempts"], counts)
+            self.assertEqual(brief["new_rpc_attempts"], n)
+            self.assertNotIn("sensitive", repr(brief))
+        for missing in (None, {}, "unexpected", {**counts, "list": True}, {**counts, "summary": -1}):
+            reply["payload"] = {"meta": {"rpc_attempts": missing}}
+            brief = self.m.summarize(reply)
+            self.assertEqual(brief["rpc_attempts"], {})
+            self.assertIsNone(brief["new_rpc_attempts"])
+
+    def test_cpu_metrics_are_optional_and_separate_from_elapsed_and_reuse(self) -> None:
+        header = "encode;dur=2.3, encode-thread-cpu;dur=0.125"
+        self.assertEqual(self.m._encode_ms(header), 2.3)
+        self.assertIsNone(self.m._encode_ms("encode;dur=2.3", cpu=True))
+        reply = {"status": 200, "seconds": 3, "bytes": 32, "retry_after": None,
+                 "encode_thread_cpu_ms": self.m._encode_ms(header, cpu=True),
+                 "payload": {"meta": {"reused": True, "timing_ms": {"list_rpc": 501},
+                                      "thread_cpu_ms": {"list_rpc": 0, "unknown": "private", "normalize": False}}}}
+        brief = self.m.summarize(reply)
+        self.assertEqual(brief["thread_cpu_ms"], {"list_rpc": 0})
+        self.assertEqual(brief["timing_ms"], {"list_rpc": 501})
+        self.assertEqual(brief["encode_thread_cpu_ms"], 0.125)
+        self.assertNotIn("private", repr(brief))
+
     def test_pin_refuses_any_other_certificate(self) -> None:
         der = b"certificate"
 

@@ -107,6 +107,7 @@ Peer = Union[str, AnyPeer]
 class PendingRead:
     """A single device read and the result for its waiting tab, independent of cache lifetime."""
 
+    started_at: float
     done: threading.Event = field(default_factory=threading.Event)
     value: Any = field(default=None, repr=False)
 

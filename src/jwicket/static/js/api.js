@@ -340,7 +340,10 @@ function listDelivery(res, sent, headers, body, parsed) {
   const timing = { headers: headers - sent, body: body - headers, parse: parsed - body };
   const length = res.headers.get('Content-Length');
   if (/^[0-9]+$/.test(length) && Number.isSafeInteger(Number(length))) timing.bytes = Number(length);
-  const match = /(?:^|,)\s*encode;dur=(\d+(?:\.\d+)?)\s*(?:,|$)/.exec(res.headers.get('Server-Timing'));
+  const server = res.headers.get('Server-Timing');
+  const cpu = /(?:^|,)\s*encode-thread-cpu;dur=(\d+(?:\.\d+)?)\s*(?:,|$)/.exec(server);
+  if (cpu && Number.isFinite(Number(cpu[1]))) timing.encodeCPU = Number(cpu[1]);
+  const match = /(?:^|,)\s*encode;dur=(\d+(?:\.\d+)?)\s*(?:,|$)/.exec(server);
   if (match && Number.isFinite(Number(match[1]))) timing.encode = Number(match[1]);
   return timing;
 }

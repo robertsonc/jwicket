@@ -292,3 +292,60 @@ test('a lone Out wing (#138, synthetic API row) is counted once', async () => {
   assert.equal(view.current[0]._bytes, 2100);
   assert.equal(view.current[0]._pkts, 21);
 });
+
+test('pressure keeps the last list and polls only the table-wide gauge until Retry-After', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const { view, assertRetained, scheduled } = pollFixture(null);
+  view.device = { dport: '9001' };
+  const requests = [];
+  view.renderStrip = () => {};
+  view.ctx.api.get = async (path, params) => {
+    requests.push({ path, params });
+    if (requests.length === 1) return { status: 429, reason: 'pressure', retryAfter: 30 };
+    if (params.rows === 'none') return { ok: true, status: 200, data: {
+      meta: { rows: 'none' }, summary: { status: 'ok', active: 124 },
+      sessions: { status: 'not-requested', rows: [] },
+    } };
+    return { ok: true, status: 200, data: { sessions: { status: 'ok', rows: [] } } };
+  };
+  await view.poll();
+  assert.equal(view.limited.reason, 'pressure');
+  // The gauge is polled at the view's interval (the 15 s floor before any list reply), never past Retry-After.
+  assert.equal(scheduled.pop(), 15000);
+  assertRetained();
+  for (now of [5000, 10000, 15000, 20000, 25000, 29000]) {
+    await view.poll(now === 29000);
+    assertRetained();
+    assert.deepEqual(requests.at(-1), { path: '/api/sessions', params: { scope: 'root', rows: 'none' } });
+    assert.equal(view.pressureGauge.summary.active, 124);
+    assert.equal(scheduled.pop(), Math.min(30000 - now, 15000));
+  }
+  now = 30000;
+  await view.poll();
+  assert.deepEqual(requests.at(-1).params, { scope: 'root', dport: '9001' });
+  assert.equal(view.limited, null);
+  assert.equal(view.pressureGauge, null);
+  assert.equal(view.polls, 2);
+});
+
+test('a pressure refusal before the first list does not manufacture rows or allow a late gauge', async t => {
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  const { view } = pollFixture({ status: 429, reason: 'pressure', retryAfter: 30 });
+  view.payload = null;
+  let gauges = 0;
+  view.renderStrip = () => { gauges++; };
+  await view.poll();
+  now = 5000;
+  let complete;
+  view.ctx.api.get = () => new Promise(resolve => { complete = resolve; });
+  const pending = view.poll();
+  view.inflight.abort();
+  complete({ ok: true, status: 200, data: { meta: { rows: 'none' }, summary: { active: 11 } } });
+  await pending;
+  assert.equal(view.payload, null);
+  assert.equal(gauges, 0);
+  assert.equal(view.inflight, null);
+  assert.equal(view.limited.until, 30000);
+});

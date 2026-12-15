@@ -1,7 +1,7 @@
 """Routing-engine read pressure: the local CPU sampler and the level (Spec 004 sections 5.8.1 and 5.8.2).
 
-Not yet wired into admission: nothing in ``api`` or ``live`` consults the level. That is the next
-change (Spec 004 sections 5.8.3 and 5.8.4).
+Session list admission consults this level. Only the coarse level reaches the client.
+The log and Overview-specific policies are still pending (Spec 004 section 5.8.3).
 
 Sources, in order, the first that passes its start-up check is kept for the daemon's life:
 
@@ -15,7 +15,7 @@ Sources, in order, the first that passes its start-up check is kept for the daem
 
 The spec's other ``cp_time`` path, running ``/sbin/sysctl``, is left out: the bundle starts no
 subprocess (SECURITY.md, environment-manipulation class). The ``rpc`` fallback needs an operator's
-NETCONF session and comes with the wiring; until then a device where neither source works is at
+NETCONF session and is deferred. A device where neither local source works is at
 ``unknown``.
 
 Every number marked P*n* is Spec 004's provisional default.
@@ -50,6 +50,9 @@ P8_CONSECUTIVE = 3
 P9_DWELL_S = 60.0
 P10_INTERVAL_S = 5.0
 P11_STALE_S = 60.0
+P12_ELEVATED_CAP = 200
+P13_RETRY_S = 30
+P14_FILTERED_CAP = 100
 SUSTAINED_TAU_S = 60.0
 LATENCY_BASELINE_N = 20
 LATENCY_CONSECUTIVE = 2
@@ -68,7 +71,7 @@ def ctypes_cp_time() -> Optional[Tuple[Reader, int]]:
     """A reader of ``kern.cp_time`` through ``sysctlbyname``, and the counters' width in bits; or None."""
     try:
         import ctypes
-    except ImportError:
+    except (ImportError, OSError):
         return None
     try:
         libc = ctypes.CDLL(None, use_errno=True)
@@ -190,6 +193,7 @@ class Pressure:
 
     def __init__(self, source: Optional[str], now: float, wall: float) -> None:
         self._lock = threading.Lock()
+        self.on_change: Optional[Callable[[str, str, List[str]], None]] = None
         self.source = source
         self.level = UNKNOWN if source is None else NORMAL
         self.reasons: List[str] = ["sample-unavailable"] if source is None else []
@@ -216,6 +220,8 @@ class Pressure:
             if self.source is None:
                 return
             if not sample.ok:
+                if sample.seconds > P6_SLOW_SAMPLE_S:
+                    self._set(HIGH, ["sample-slow"], now, wall)
                 self._failed(now, wall)
                 return
             self._failures = 0
@@ -241,14 +247,15 @@ class Pressure:
             if self._slow_runs >= LATENCY_CONSECUTIVE and _RANK.get(self.level, 1) < _RANK[ELEVATED]:
                 self._set(ELEVATED, ["summary-latency"], now, wall)
 
-    def tick(self, now: float, wall: float) -> None:
-        """Ages the level: no good sample for P11 makes it ``unknown`` (a stalled or failing sampler)."""
+    def tick(self, now: float, wall: float) -> str:
+        """Read and age the level atomically. A stalled sampler becomes unknown after P11."""
         with self._lock:
             if self.source is None or self.level == UNKNOWN:
-                return
+                return self.level
             last = self._good_at if self._good_at is not None else self._since_mono
             if now - last > P11_STALE_S:
                 self._set(UNKNOWN, ["sample-unavailable"], now, wall)
+            return self.level
 
     # Output
 
@@ -332,6 +339,8 @@ class Pressure:
     def _set(self, level: str, reasons: List[str], now: float, wall: float) -> None:
         if level != self.level:
             LOG.info("pressure: %s -> %s (%s)", self.level, level, ", ".join(reasons) or "clear")
+            if self.on_change is not None:
+                self.on_change(self.level, level, list(reasons))
             self._since_mono, self._since_wall = now, wall
             self._below_el = self._below_hi = 0
         self.level = level

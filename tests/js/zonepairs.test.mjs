@@ -314,3 +314,48 @@ test('matrix focus matches exact keys even when a zone name contains punctuation
   assert.equal(focusTarget(controls, '["dept:1","untrust"]'), controls[1]);
   assert.equal(focusTarget(controls, '["dept:1","stale"]'), controls[0]);
 });
+
+// #175. Chosen send phases illustrate a possible source of short-window differences.
+// They do not reconstruct either physical-device observation. Each flow sends once
+// every 20 s, so the integrated rate over 40 s must account for exactly two packets.
+test('Zone pairs integrates uneven, paced and synchronized UDP counters across slow reads', () => {
+  for (const [count, firstMs, early, firstPps] of [[370, 13120, 270, '20.58'], [400, 13770, 286, '20.77']]) {
+    for (const pattern of ['uneven', 'paced', 'synchronized']) {
+      const phases = Array.from({ length: count }, (_, i) => {
+        if (pattern === 'synchronized') return 16000;
+        if (pattern === 'paced') return (i + 0.5) * 20000 / count;
+        return i < early ? (i + 0.5) * firstMs / early
+          : firstMs + (i - early + 0.5) * (20000 - firstMs) / (count - early);
+      });
+      const samples = new SessionSamples();
+      let last = 0, packets = 0;
+      for (const ms of [0, firstMs, 27000, 40000]) {
+        const rows = phases.map((phase, i) => {
+          const sent = 10 + Math.floor((ms - phase) / 20000) + 1;
+          const r = row(i + 1, sent, sent * 100);
+          Object.assign(r.in, { proto: 'udp', sport: 40000 + i, dport: 9001 });
+          Object.assign(r.out, { proto: 'udp', sport: 9001, dport: 40000 + i, packets: 0, bytes: 0 });
+          r.duration = 200 + Math.floor(ms / 1000);
+          return r;
+        });
+        if (ms) {
+          samples.begin(last + 5000);
+          samples.expire(last + 10000);
+        }
+        const sample = read(samples, ms / 1000, rows);
+        const sum = totals(sample.unique, sample.rates);
+        if (!ms) {
+          assert.equal(sum.in.pps, null);
+          continue;
+        }
+        assert.equal(sum.in.ppsCount, count);
+        assert.equal(sum.out.pps, 0);
+        if (ms === firstMs && pattern === 'uneven') assert.equal(sum.in.pps.toFixed(2), firstPps);
+        if (ms === firstMs && pattern === 'synchronized') assert.equal(sum.in.pps, 0);
+        packets += sum.in.pps * sample.seconds;
+        last = ms;
+      }
+      assert.ok(Math.abs(packets - 2 * count) < 1e-8);
+    }
+  }
+});

@@ -1,4 +1,4 @@
-"""Spec 004 sections 5.8.1 and 5.8.2: the local CPU sampler and the pressure level (not yet wired)."""
+"""Spec 004 sections 5.8.1 and 5.8.2: the local CPU sampler and the pressure level."""
 
 from __future__ import annotations
 

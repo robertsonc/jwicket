@@ -8,9 +8,11 @@ import * as q from '../../src/jwicket/static/js/query.js';
 import * as fmt from '../../src/jwicket/static/js/format.js';
 
 const noop = () => {};
-function element(tag, attrs, ...children) {
+function element(tag, attrs = {}, ...children) {
   return {
-    tag, attrs, children, classList: { toggle: noop }, setAttribute: noop, prepend: noop,
+    tag, attrs, children, classList: { toggle: noop }, setAttribute(k, v) { this.attrs[k] = v; }, prepend: noop,
+    set textContent(text) { this.children = [text]; },
+    get textContent() { return this.children.flat(Infinity).map(n => n?.tag ? n.textContent : n).join(''); },
     append(...nodes) { this.children.push(...nodes); },
     replaceChildren(...nodes) { this.children = nodes; },
     descendants() {
@@ -28,7 +30,7 @@ function element(tag, attrs, ...children) {
   };
 }
 
-test('one Zone pairs replacement per list preserves focus, scrolling and a single animation', (t) => {
+function fixture(t) {
   const frames = new Map();
   let nextFrame = 0, now = 0;
   t.mock.method(performance, 'now', () => now);
@@ -46,7 +48,7 @@ test('one Zone pairs replacement per list preserves focus, scrolling and a singl
   const index = new Map([['web', { from: ['trust'], to: ['untrust'] }]]);
   const view = Object.assign(Object.create(SessionsView.prototype), {
     ctx: {
-      ui: { noteFixture: noop, announce: noop }, dom: { icon: noop }, QueryBar: true,
+      ui: { noteFixture: noop, announce: noop }, dom: { icon: noop, put: noop, stateCard: noop }, QueryBar: true,
       store: { scope: 'root', setSessionsLast: noop, policyIndex: () => index,
         lastInventory: { scope: { policies: { status: 'ok' } } } },
     },
@@ -54,7 +56,7 @@ test('one Zone pairs replacement per list preserves focus, scrolling and a singl
     polls: 0, known: new Map(), ended: new Map(), prevIds: null, current: [], match: () => true,
     sort: 'dur', colKey: 'fixture', sigs: { state: null }, history: [],
     el: element('main'), grid: element('div'), tools: element('div'), body: {},
-    gridState: {}, skel: {}, waitNote: {}, exportBtn: {}, staleChip: {},
+    gridState: element('div'), skel: {}, waitNote: {}, exportBtn: {}, staleChip: {},
     list: { scrollTop: 0, setCount: noop, keepAnchor: noop, sync: noop },
     renderSub: noop, renderStrip: noop, renderNotices: noop, renderLive: noop, renderStats: noop,
     fitColumns: noop, tryOpenWanted: noop, reshowHover: noop, renderPlan: noop, saveRoute: noop,
@@ -62,9 +64,15 @@ test('one Zone pairs replacement per list preserves focus, scrolling and a singl
   const pairs = new ZonePairs(view);
   view.pairs = pairs;
   pairs.switch(true);
+  return { frames, view, pairs, advance(ms) { return now += ms; } };
+}
+
+test('one Zone pairs replacement per list preserves focus, scrolling and a single animation', (t) => {
+  const { frames, view, pairs, advance } = fixture(t);
+  let now;
   const replace = t.mock.method(pairs.el, 'replaceChildren');
   const poll = () => {
-    now += 5000;
+    now = advance(5000);
     const wing = { src: '192.0.2.1', dst: '198.51.100.1', packets: now, bytes: now * 100 };
     const row = { id: '1', session_id: '1', policy: 'web', start_time: 'fixed',
       in: wing, out: { ...wing, src: wing.dst, dst: wing.src } };
@@ -75,6 +83,8 @@ test('one Zone pairs replacement per list preserves focus, scrolling and a singl
   };
   poll();
   const cell = () => pairs.el.descendants().find(n => n.attrs.class === 'zp-cell');
+  assert.equal(cell().attrs['aria-label'], 'trust to untrust, 1 session, 1 host');
+  assert.equal(cell().descendants().find(n => n.tag === 'span').textContent, '1 host');
   cell().focus();
   poll();
   assert.equal(document.activeElement, cell());
@@ -82,6 +92,7 @@ test('one Zone pairs replacement per list preserves focus, scrolling and a singl
   assert.equal(cell().scrollOptions.block, 'nearest');
   assert.equal(frames.size, 0);
   cell().attrs.on.click();
+  assert.ok(pairs.el.descendants().some(n => n.tag === 'b' && n.textContent === '1 session'));
   const choices = () => pairs.el.querySelectorAll('.zp-choices');
   choices()[0].scrollTop = 43;
   choices()[1].scrollTop = 17;
@@ -112,4 +123,199 @@ test('one Zone pairs replacement per list preserves focus, scrolling and a singl
   assert.match(pairs.el.textContent, /paused/);
   pairs.destroy();
   assert.equal(frames.size, 0);
+});
+
+// Synthetic analogue of the SRX4100 C selection. Use the same host and
+// unclassified application on every row, so there are several pages.
+function detailFixture(t) {
+  const f = fixture(t);
+  const { view, pairs, advance } = f;
+  const store = view.ctx.store;
+  store.lastInventory.device = { hostname: 'fixture' };
+  store.lastInventory.scope.zones = { status: 'ok', rows: [{ name: 'trust' }, { name: 'untrust' }] };
+  function deliver({ delay = 5000, status = 'ok', count = 370, user = 'admin', truncated = false } = {}) {
+    const now = advance(delay);
+    const rows = Array.from({ length: status === 'ok' ? count : 0 }, (_, i) => ({
+      id: String(i + 1), session_id: String(i + 1), policy: 'web', start_time: 'fixed',
+      in: { src: '192.0.2.1', dst: '198.51.100.1', sport: 10000 + i, dport: 9001, proto: 'udp',
+        bytes: now, packets: Math.floor(now / 100) },
+      out: { src: '198.51.100.1', dst: '192.0.2.1', bytes: 0, packets: 0 },
+    }));
+    // A 5 s suggestion (a quick read under the old default) keeps these tests' display expiry at 10 s.
+    view.apply({ meta: { read_at: new Date(now).toISOString(), read_as: { user, backend: 'fixture' }, suggested_interval_s: 5 },
+      sessions: { status, rows, truncated } });
+  }
+  const cell = () => pairs.el.descendants().find(n => n.attrs.class === 'zp-cell');
+  const click = key => pairs.el.descendants().find(n => n.focusKey === key).attrs.on.click();
+  function drill() {
+    cell().attrs.on.click();
+    click('src"192.0.2.1"');
+    click('appnull');
+    click('next');
+  }
+  deliver();
+  drill();
+  return { ...f, store, deliver, cell, click, drill,
+    selection: () => [pairs.from, pairs.to, pairs.src, pairs.app, pairs.page] };
+}
+
+test('same-context gaps suspend the pair and restore a valid selection without old rates', t => {
+  const { view, pairs, store, deliver, click, selection, frames } = detailFixture(t);
+  const selected = ['trust', 'untrust', '192.0.2.1', null, 1];
+  assert.deepEqual(selection(), selected);
+  store.inventoryError = { scope: 'root', status: 'busy' };
+  pairs.render();
+  assert.equal(pairs.el.descendants().some(n => n.tag === 'h2' || n.tag === 'canvas'), false);
+  assert.equal(frames.size, 0);
+  assert.deepEqual(selection(), selected);
+  const inventory = store.lastInventory;
+  store.lastInventory = null;
+  pairs.render();
+  assert.deepEqual(selection(), selected);
+  store.lastInventory = inventory;
+  store.inventoryError = null;
+  pairs.render();
+  assert.ok(pairs.el.descendants().some(n => n.focusKey === 'row26'));
+  assert.deepEqual(selection(), selected);
+  deliver({ status: 'refused' });
+  assert.equal(pairs.el.hidden, true);
+  assert.equal(pairs.el.children.length, 0);
+  assert.equal(pairs.samples.last.size, 0);
+  deliver();
+  assert.deepEqual(selection(), selected);
+  assert.equal(pairs.samples.sample.pending.size, 370);
+  deliver({ count: 10 });
+  assert.deepEqual(selection(), [...selected.slice(0, 4), 0]);
+  click('back');
+  deliver();
+  assert.equal(pairs.from, '');
+  view.pairs.destroy();
+});
+
+test('denial or a different reader, device, filter, scope or recovered mapping clears navigation', t => {
+  const { pairs, view, store, deliver, drill, selection } = detailFixture(t);
+  const cleared = () => assert.deepEqual(selection(), ['', '', undefined, undefined, 0]);
+  deliver({ status: 'denied' });
+  cleared();
+  deliver();
+  drill();
+  deliver({ user: 'auditor' });
+  cleared();
+  drill();
+  store.lastInventory.device = { hostname: 'other' };
+  pairs.render();
+  cleared();
+  assert.equal(pairs.samples.sample, null);
+  deliver();
+  drill();
+  view.deviceKey = 'different';
+  deliver();
+  cleared();
+  drill();
+  store.inventoryError = { scope: 'root', status: 403 };
+  pairs.render();
+  cleared();
+  store.inventoryError = null;
+  deliver();
+  drill();
+  store.lastInventory.scope.zones.rows.pop();
+  deliver({ count: 0 });
+  cleared();
+  deliver();
+  drill();
+  store.scope = 'another';
+  pairs.render();
+  cleared();
+  pairs.destroy();
+});
+
+function startSlowList({ view, pairs, advance }) {
+  view.inflight = Object.assign(new AbortController(), { key: view.deviceKey });
+  pairs.begin(advance(5000));
+  advance(5000);
+  pairs.expire();
+}
+
+test('slow polls show a dated snapshot, retain navigation and resume live rates exactly once', t => {
+  const fixture = detailFixture(t);
+  const { view, pairs, deliver, frames, click, cell, selection } = fixture;
+  const replace = t.mock.method(pairs.el, 'replaceChildren');
+  const selected = selection();
+  const nodes = () => pairs.el.descendants();
+  for (const latency of [8100, 9230, 23000]) {
+    const oldStamp = fmt.stamp(pairs.samples.stamp);
+    pairs.motion.matches = latency === 9230; // reduced motion
+    startSlowList(fixture);
+    assert.equal(pairs.samples.sample, null);
+    assert.equal(pairs.samples.last.size, 370);
+    assert.equal(frames.size, 0);
+    assert.match(pairs.el.textContent, /Stale snapshot/);
+    assert.ok(pairs.el.textContent.includes(oldStamp));
+    assert.doesNotMatch(pairs.el.textContent, /Measured|pps|Mbps/);
+    assert.equal(nodes().some(n => n.tag === 'canvas' || n.attrs.class === 'zp-rate'), false);
+    const rows = nodes().filter(n => n.attrs.class === 'zp-row');
+    assert.equal(rows.length, 25);
+    assert.ok(rows.every(n => n.tag === 'div'));
+    assert.deepEqual(selection(), selected);
+    const writes = replace.mock.callCount();
+    pairs.expire();
+    assert.equal(replace.mock.callCount(), writes);
+    view.inflight = null;
+    deliver({ delay: latency - 5000 });
+    assert.equal(replace.mock.callCount(), writes + 1);
+    assert.deepEqual(selection(), selected);
+    assert.equal(pairs.samples.sample.seconds, (latency + 5000) / 1000);
+    assert.doesNotMatch(pairs.el.textContent, /Stale snapshot/);
+    assert.match(pairs.el.textContent, /Measured/);
+    assert.equal(frames.size, 1);
+  }
+  click('back');
+  startSlowList(fixture);
+  assert.equal(cell().attrs['aria-label'], 'trust to untrust, 370 sessions, 1 host');
+  cell().attrs.on.click();
+  assert.match(pairs.el.textContent, /Stale snapshot/);
+  assert.equal(frames.size, 0);
+  pairs.destroy();
+});
+
+test('expiry and interruptions release the static display and prevent bridging counters', t => {
+  const fixture = detailFixture(t);
+  const { view, advance, pairs, deliver, frames } = fixture;
+  const cleared = () => {
+    assert.doesNotMatch(pairs.el.textContent, /Stale snapshot|192\.0\.2\.1/);
+    assert.equal(pairs.samples.last.size, 0);
+    assert.equal(frames.size, 0);
+  };
+  startSlowList(fixture);
+  advance(25000);
+  pairs.expire();
+  cleared();
+  for (const flag of ['paused', 'idle', 'failure', 'limited', 'hidden']) {
+    view.inflight = null;
+    deliver();
+    assert.equal(pairs.samples.sample.seconds, null);
+    startSlowList(fixture);
+    assert.match(pairs.el.textContent, /Stale snapshot/);
+    const target = flag === 'hidden' ? document : view;
+    target[flag] = true;
+    pairs.interrupt();
+    cleared();
+    target[flag] = false;
+  }
+  view.inflight = null;
+  deliver();
+  startSlowList(fixture);
+  deliver({ truncated: true });
+  cleared();
+  pairs.destroy();
+});
+
+test('matrix labels describe multiple sessions and hosts in the same cell', t => {
+  const { pairs, view, click, cell } = detailFixture(t);
+  click('back');
+  view.current[0].in.src = '192.0.2.2';
+  pairs.render();
+  assert.equal(cell().attrs['aria-label'], 'trust to untrust, 370 sessions, 2 hosts');
+  assert.equal(cell().descendants().find(n => n.tag === 'span').textContent, '2 hosts');
+  pairs.destroy();
 });
