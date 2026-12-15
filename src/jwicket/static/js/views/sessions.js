@@ -2,8 +2,10 @@
 //
 // One poll = GET /api/sessions with the device-side part of the query (plan(): src, dst, sport, dport,
 // proto, app, iface), then the rest of the query runs here over the rows the device returned
-// (compile()). Every poll is a NETCONF read that Junos logs, so the default interval is the server's
-// suggested one (5 s) and never faster than meta.min_interval_s.
+// (compile()). Every poll is a NETCONF read that Junos logs and that loads the routing engine for as
+// long as it runs, so the wait after a read is the server's suggestion: three times as long as that
+// read took and at least 15 s (meta.suggested_interval_s, from meta.read_s; Spec 004 5.5). The
+// operator can only lengthen it (30 s or 60 s), and it is never shorter than meta.min_interval_s.
 //
 // Live diff: rows are keyed by id. New rows wash gold; rows that disappeared stay one poll struck
 // through, then leave. Each session's byte counters are remembered (memory only, this tab, for the
@@ -35,7 +37,11 @@ import { PollingDiagnostics } from '../widgets/polling.js';
 import { Sparkline } from '../widgets/sparkline.js';
 import { FlowDiagram, flowModel } from '../widgets/flowdiagram.js';
 
-const INTERVALS = [2, 5, 10, 30];
+// Fixed waits the operator can choose instead of Auto. Each is a floor: a slower read still waits
+// three times its own length. Shorter choices were removed: they loaded a slow device past its budget.
+const INTERVALS = [30, 60];
+// The wait before the first reply says otherwise (the server's floor for a session list).
+const DEFAULT_WAIT_S = 15;
 const LIMITS = [500, 1000, 2000];
 const DEFAULT_LIMIT = 500;
 const POLL_HISTORY = 72;
@@ -92,6 +98,18 @@ export const view = {
 };
 
 // ---- helpers -------------------------------------------------------------------------------------
+
+/**
+ * The wait in whole seconds before the next session read, given the last reply's meta and the
+ * operator's choice (`every`: 30 or 60 s, or null for Auto). The server's suggestion already holds
+ * the pacing rule (three times the read, at least 15 s), so a choice only ever lengthens the wait,
+ * and nothing goes under meta.min_interval_s.
+ */
+export function sessionWaitS(meta, every) {
+  const suggested = Number(meta && meta.suggested_interval_s) || DEFAULT_WAIT_S;
+  const min = Number(meta && meta.min_interval_s) || 0;
+  return Math.max(Number(every) || 0, suggested, min);
+}
 
 /**
  * The read-progress line for a read in flight: { text, elapsed, announce }, or null for nothing.
@@ -659,7 +677,7 @@ export class SessionsView {
     this.P = (value) => ctx.format.plain(value === null || value === undefined ? '' : value, { all: true });
 
     const every = Number(prefGet(PREF.every));
-    this.every = INTERVALS.includes(every) ? every : null; // null: the server's suggestion
+    this.every = INTERVALS.includes(every) ? every : null; // null: Auto, the server's suggestion
     this.paused = false;
     this.hold = false;
     this.showBackups = false;
@@ -1436,10 +1454,7 @@ export class SessionsView {
   // ---- polling ---------------------------------------------------------------------------------
 
   intervalS() {
-    const meta = (this.payload && this.payload.meta) || {};
-    const min = Number(meta.min_interval_s) || 0;
-    const base = this.every || Number(meta.suggested_interval_s) || 5;
-    return Math.max(base, min);
+    return sessionWaitS((this.payload && this.payload.meta) || {}, this.every);
   }
 
   async poll(force = false) {
@@ -2032,7 +2047,7 @@ export class SessionsView {
     const mode = !running ? (stopped ? 'stopped' : 'paused') : this.idle ? 'idle' : this.failure ? 'retry' : !this.payload ? 'reading' : 'live';
     const s = this.slowS || this.intervalS();
     const countFail = Boolean(this.failure && this.failure.status === 'count-unknown');
-    const sig = `${mode}|${s}|${this.halted}|${scopeOk}|${countFail}`;
+    const sig = `${mode}|${s}|${this.every}|${this.halted}|${scopeOk}|${countFail}`;
     if (sig === this.liveSig) return;
     this.liveSig = sig;
     const text = { live: 'LIVE', reading: 'READING…', retry: 'RETRY', paused: 'PAUSED', idle: 'PAUSED', stopped: 'STOPPED' }[mode];
@@ -2043,7 +2058,7 @@ export class SessionsView {
     const label = {
       live: this.slowS
         ? `Live: the session table is read every ${s} s while the filtered count is not known (the table-wide count it depends on is read at most every ${SLOW_S} s). Pause (space).`
-        : `Live: the session table is read every ${s} s. Pause (space).`,
+        : `Live: J-Wicket waits ${s} s after each read of the session table${this.every ? '' : ' (Auto: three times the read, at least 15 s)'}. Pause (space).`,
       reading: 'Waiting for the first Sessions response. Pause (space).',
       retry: countFail
         ? `The session count could not be read, so sessions were not listed; J-Wicket tries again every ${Math.max(RETRY_S, s)} s. Pause (space).`
@@ -2065,18 +2080,29 @@ export class SessionsView {
     const meta = (this.payload && this.payload.meta) || {};
     const min = Number(meta.min_interval_s) || 0;
     const cur = this.intervalS();
-    const key = `${min}|${cur}|${meta.suggested_interval_s}`;
+    const auto = sessionWaitS(meta, null);
+    const read = Number(meta.read_s);
+    const key = `${min}|${cur}|${auto}|${this.every}|${read}`;
     if (key === this.intervalKey) return;
     this.intervalKey = key;
+    const took = Number.isFinite(read) && this.payload ? ` The last read took ${this.fmt.num(Math.round(read * 10) / 10)} s, so the wait is now ${auto} s.` : '';
+    const autoTitle = `Auto: wait three times as long as the last read took, and at least ${DEFAULT_WAIT_S} s. Each read loads the device's routing engine while it runs and adds lines to its log.${took}`;
     this.intervalSeg.replaceChildren(
+      h(
+        'button',
+        { type: 'button', 'aria-pressed': this.every ? 'false' : 'true', title: autoTitle, on: { click: () => this.setEvery(null) } },
+        'Auto',
+      ),
       ...INTERVALS.map((s) =>
         h(
           'button',
           {
             type: 'button',
-            'aria-pressed': s === cur ? 'true' : 'false',
+            'aria-pressed': s === this.every ? 'true' : 'false',
             disabled: s < min ? true : null,
-            title: s < min ? `The device allows a read every ${min} s at most` : `Read every ${s} s${s === Number(meta.suggested_interval_s) ? ' (suggested: each read adds a line to the device log)' : ''}`,
+            title: s < min
+              ? `The device allows a read every ${min} s at most`
+              : `Wait at least ${s} s after each read, or three times the read if that is longer.${s < auto ? ` Auto already waits ${auto} s.` : ''}`,
             on: { click: () => this.setEvery(s) },
           },
           `${s}s`,
