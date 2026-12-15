@@ -1,0 +1,181 @@
+{
+ "source": "show system processes extensive every 30 s on the SRX4100; times UTC",
+ "method": "cpu_seconds: last minus first cumulative TIME per PID in the window, summed by command; percent_of_re = cpu_seconds / span / 2 CPUs. wcpu_mean: mean of top's WCPU per command over the snapshots, divided by 2. TIME for long-running daemons is shown in 0.1-minute or 0.1-hour steps, so only WCPU is given for them. Short-lived uspinfo processes start per read and are missed by the TIME deltas.",
+ "windows": {
+  "BASE": {
+   "first": "03:09:13",
+   "last": "03:18:45",
+   "span_s": 572.0,
+   "snapshots": 20,
+   "cpu_seconds": {
+    "cscript": 0.0,
+    "mgd": 5.0,
+    "sshd": 2.0
+   },
+   "percent_of_re": {
+    "cscript": 0.0,
+    "mgd": 0.4,
+    "sshd": 0.2
+   },
+   "wcpu_mean_percent_of_re": {
+    "cscript": 0.0,
+    "mgd": 0.5,
+    "sshd": 0.1,
+    "uspinfo": 0.0,
+    "eventd": 6.7,
+    "nstraced": 4.3,
+    "sysctlrelayd": 3.6
+   }
+  },
+  "U5": {
+   "first": "03:50:20",
+   "last": "03:59:52",
+   "span_s": 572.0,
+   "snapshots": 20,
+   "cpu_seconds": {
+    "cscript": 157.0,
+    "mgd": 41.0,
+    "sshd": 39.0
+   },
+   "percent_of_re": {
+    "cscript": 13.7,
+    "mgd": 3.6,
+    "sshd": 3.4
+   },
+   "wcpu_mean_percent_of_re": {
+    "cscript": 14.4,
+    "mgd": 3.3,
+    "sshd": 3.0,
+    "uspinfo": 3.3,
+    "eventd": 6.9,
+    "nstraced": 4.7,
+    "sysctlrelayd": 3.3
+   }
+  },
+  "U10": {
+   "first": "04:00:52",
+   "last": "04:10:23",
+   "span_s": 571.0,
+   "snapshots": 20,
+   "cpu_seconds": {
+    "cscript": 107.0,
+    "mgd": 30.0,
+    "sshd": 28.0
+   },
+   "percent_of_re": {
+    "cscript": 9.4,
+    "mgd": 2.6,
+    "sshd": 2.5
+   },
+   "wcpu_mean_percent_of_re": {
+    "cscript": 9.1,
+    "mgd": 1.9,
+    "sshd": 1.7,
+    "uspinfo": 2.5,
+    "eventd": 6.6,
+    "nstraced": 4.5,
+    "sysctlrelayd": 3.5
+   }
+  },
+  "U30": {
+   "first": "04:11:23",
+   "last": "04:25:56",
+   "span_s": 873.0,
+   "snapshots": 30,
+   "cpu_seconds": {
+    "cscript": 78.0,
+    "mgd": 26.0,
+    "sshd": 19.0
+   },
+   "percent_of_re": {
+    "cscript": 4.5,
+    "mgd": 1.5,
+    "sshd": 1.1
+   },
+   "wcpu_mean_percent_of_re": {
+    "cscript": 4.2,
+    "mgd": 1.2,
+    "sshd": 0.8,
+    "uspinfo": 1.2,
+    "eventd": 6.9,
+    "nstraced": 4.8,
+    "sysctlrelayd": 3.7
+   }
+  },
+  "F10": {
+   "first": "04:26:56",
+   "last": "04:36:28",
+   "span_s": 572.0,
+   "snapshots": 20,
+   "cpu_seconds": {
+    "cscript": 55.0,
+    "mgd": 15.0,
+    "sshd": 14.0
+   },
+   "percent_of_re": {
+    "cscript": 4.8,
+    "mgd": 1.3,
+    "sshd": 1.2
+   },
+   "wcpu_mean_percent_of_re": {
+    "cscript": 4.8,
+    "mgd": 1.2,
+    "sshd": 0.9,
+    "uspinfo": 0.0,
+    "eventd": 6.6,
+    "nstraced": 4.5,
+    "sysctlrelayd": 4.3
+   }
+  },
+  "U5b": {
+   "first": "04:37:58",
+   "last": "04:47:30",
+   "span_s": 572.0,
+   "snapshots": 20,
+   "cpu_seconds": {
+    "cscript": 153.0,
+    "mgd": 40.0,
+    "sshd": 38.0
+   },
+   "percent_of_re": {
+    "cscript": 13.4,
+    "mgd": 3.5,
+    "sshd": 3.3
+   },
+   "wcpu_mean_percent_of_re": {
+    "cscript": 11.6,
+    "mgd": 2.4,
+    "sshd": 2.1,
+    "uspinfo": 1.9,
+    "eventd": 6.9,
+    "nstraced": 4.8,
+    "sysctlrelayd": 3.8
+   }
+  },
+  "POST": {
+   "first": "04:48:30",
+   "last": "04:53:01",
+   "span_s": 271.0,
+   "snapshots": 10,
+   "cpu_seconds": {
+    "cscript": 0.0,
+    "mgd": 3.0,
+    "sshd": 1.0
+   },
+   "percent_of_re": {
+    "cscript": 0.0,
+    "mgd": 0.6,
+    "sshd": 0.2
+   },
+   "wcpu_mean_percent_of_re": {
+    "cscript": 0.0,
+    "mgd": 0.5,
+    "sshd": 0.1,
+    "uspinfo": 0.0,
+    "eventd": 6.0,
+    "nstraced": 4.6,
+    "sysctlrelayd": 4.8
+   }
+  }
+ }
+}

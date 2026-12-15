@@ -58,11 +58,13 @@ ax.set_title("Effective freshness: elapsed time between completed reads",loc="le
 fig.tight_layout(); fig.savefig(f"{R}/fig3-read-gap.png"); plt.close(fig)
 # 4. added RE busy vs J-Wicket process CPU
 tests=["A","B","C","E","F (last 5 min)"]
-busy=[57-9,57-9,57-9,50-9,10-9]; jw=[37.7,40.4,41.2,29.9,0]
+mean_in=lambda a,b: st.mean(v for t,v in S["direct1"] if a<=t<=b)
+base=mean_in("03:05:00","03:15:00")
+busy=[mean_in(a,b)-base for _,a,b in W[:4]]+[mean_in("06:15:24","06:20:24")-base]; jw=[37.7,40.4,41.2,29.9,0]
 fig,ax=plt.subplots(figsize=(10,3.6),dpi=150)
 x=range(len(tests)); w=0.36
-b1=ax.bar([i-w/2-0.01 for i in x],busy,w,color=BLUE,label="RE busy added over idle baseline (median, points)")
-b2=ax.bar([i+w/2+0.01 for i in x],jw,w,color=ORANGE,label="J-Wicket process CPU (median, %)")
+b1=ax.bar([i-w/2-0.01 for i in x],busy,w,color=BLUE,label="RE busy added over idle baseline (mean, points)")
+b2=ax.bar([i+w/2+0.01 for i in x],jw,w,color=ORANGE,label="J-Wicket process CPU (median of ~30 s snapshots, %)")
 for bars in (b1,b2):
     for r in bars: ax.text(r.get_x()+r.get_width()/2,r.get_height()+1,f"{r.get_height():.0f}",ha="center",fontsize=8.5)
 ax.axhline(15,color=T2,lw=1,ls=(0,(4,3))); ax.text(4.45,11.5,"B1 budget +15 points (SRX4100)",ha="right",fontsize=8.5,color=T2)
