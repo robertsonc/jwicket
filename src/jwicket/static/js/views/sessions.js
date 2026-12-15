@@ -44,13 +44,32 @@ const MAX_TRACKED = 8000;
 const FLASH_MS = 1900;
 const MOBILE_W = 700;
 const RETRY_S = 15;
-// This view always requests the list, never the separate summary-only response.
+// Valid list responses. During a pressure hold, the gauge has its own summary-only path.
 const TABLE_STATUSES = new Set(['ok', 'failed', 'denied', 'unsupported', 'refused', 'count-unknown', 'filter-rejected']);
 // count-unknown "no-count-over-limit": the listing depends on the table-wide gauge, which the server
 // caches for 30 s (GAUGE_TTL_S), so reading more often cannot change the answer.
 const SLOW_S = 30;
 // Consecutive 429s for this long: say why sessions are not refreshing.
 const WAIT_NOTE_MS = 30000;
+
+// A waiter times out after 5 s. A fixed 5 s retry can miss a 9 s read entirely,
+// or arrive too early to join a 23 s read. Aim for the middle of the last 5 s.
+// This estimates a retry time only. It never renews a sample or reserves a read.
+export function sessionRetryDelayMs(res, intervalMs, previous) {
+  const retry = (res.retryAfter || 2) * 1000;
+  const usual = Math.max(intervalMs, retry);
+  const age = res.data?.join_age_ms;
+  const total = previous?.timing_ms?.read_total;
+  if (res.reason !== 'busy' || intervalMs !== 5000 || previous?.suggested_interval_s !== 5 ||
+      previous.min_interval_s !== 1.5 || (previous.reused && !previous.joined) ||
+      !Number.isFinite(age) || age < 5000 || !Number.isFinite(total) || total > 30000) return usual;
+  const remaining = total - age;
+  // Skip a predicted near miss. A guard of one second beyond Retry-After
+  // reduces the risk of starting a new read just after the original finishes.
+  if (remaining < retry + 1000) return usual;
+  return Math.max(retry, 2000, Math.min(20000, remaining - 2500));
+}
+
 const ZONE_KEYS = new Set(['zone', 'from', 'to']);
 // The RPC parameter names in `sessions.filters` and `meta.device_filters`, back to query keys (Spec 004).
 const RPC_KEY = {
@@ -694,10 +713,12 @@ export class SessionsView {
     this.readAt = 0;
     this.lastOkAt = 0;
     this.failure = null;
-    this.limited = null; // consecutive 429s: { reason, since, n }
+    this.limited = null; // consecutive 429s, with a monotonic list deadline for pressure
+    this.pressureGauge = null;
     this.slowS = 0; // the next read waits this long (count-unknown no-count-over-limit)
     this.idle = Boolean(ctx.ui.isIdle?.()); // the shell's idle pause (no operator input)
     this.inflight = null;
+    this.idlePollDue = false;
     this.pollSeq = 0;
     this.polls = 0;
     this.timer = 0;
@@ -777,6 +798,8 @@ export class SessionsView {
     if (this.dead) return;
     this.pairs.reset();
     this.diagnostics?.reset();
+    this.pressureGauge = null;
+    this.limited = null;
     if (this.ctx.store.scope === 'root') {
       this.poll(true);
     } else {
@@ -1442,6 +1465,35 @@ export class SessionsView {
     return Math.max(base, min);
   }
 
+  // During a pressure refusal refresh only the unfiltered gauge. The last
+  // list, row history and observation time belong to the older list read.
+  async pollPressureGauge() {
+    const ctl = new AbortController();
+    ctl.key = this.deviceKey;
+    ctl.summaryOnly = true;
+    this.inflight = ctl;
+    const seq = ++this.pollSeq;
+    let res;
+    try {
+      res = await this.ctx.api.get('/api/sessions', { scope: 'root', rows: 'none' }, { signal: ctl.signal });
+    } finally {
+      if (this.inflight === ctl) this.inflight = null;
+    }
+    if (this.dead || ctl.signal.aborted || res.aborted || seq !== this.pollSeq || res.status === 401) return;
+    const data = res.data;
+    if (res.ok && data?.meta?.rows === 'none' && data.summary) {
+      this.pressureGauge = { summary: data.summary, meta: data.meta, received: Date.now() };
+      this.renderStrip();
+    }
+    // A failed gauge cannot shorten or renew the list hold.
+    this.schedule(this.pressureWait());
+  }
+
+  pressureWait() {
+    const remaining = Math.max(0, this.limited.until - performance.now());
+    return Math.min(remaining, Math.max(5, this.intervalS()) * 1000);
+  }
+
   async poll(force = false) {
     clearTimeout(this.timer);
     this.timer = 0;
@@ -1452,10 +1504,20 @@ export class SessionsView {
       return;
     }
     if (this.paused && !force) return;
+    // The API parks idle GETs until activity resumes. Keep at most one due
+    // poll here instead, so the view never times idle minutes as a read.
+    if (this.idle) {
+      this.idlePollDue = true;
+      return;
+    }
+    this.idlePollDue = false;
     if (this.inflight) {
       // A new device filter supersedes the read in flight.
       if (this.inflight.key === this.deviceKey && !force) return;
       this.inflight.abort();
+    }
+    if (this.limited?.reason === 'pressure' && performance.now() < this.limited.until) {
+      return this.pollPressureGauge();
     }
     const params = { scope: 'root', ...this.device };
     if (this.limit !== DEFAULT_LIMIT) params.limit = String(this.limit);
@@ -1489,6 +1551,8 @@ export class SessionsView {
     }
     let accepted = false;
     let wait = this.intervalS() * 1000;
+    const wasPressure = this.limited?.reason === 'pressure';
+    if (wasPressure) this.pressureGauge = null;
     if (res.status !== 429 && this.limited) {
       this.limited = null;
       this.renderNotices();
@@ -1545,13 +1609,26 @@ export class SessionsView {
     } else if (res.status === 429) {
       // Another read of this session (another tab, or the inventory) holds the device turn, or this
       // session read too recently: not a failure. Wait as the server asked; say so quietly.
-      const ra = res.retryAfter || 2;
-      wait = Math.max(wait, ra * 1000);
+      // Estimate at most the first retry, on a successful baseline for the same query.
+      const comparable = !force && !this.limited && !this.stale && !this.failure && !this.idle && !this.paused &&
+        this.payloadDeviceKey === key && this.payload?.sessions?.status === 'ok' && this.payload.meta?.limit === this.limit;
+      wait = sessionRetryDelayMs(res, wait, comparable ? this.payload.meta : null);
       const now = Date.now();
       this.limited = { reason: res.reason || null, since: this.limited ? this.limited.since : now, n: (this.limited ? this.limited.n : 0) + 1 };
-      this.renderAge();
-      this.renderNotices();
-      this.renderGridState();
+      if (this.limited.reason === 'pressure') {
+        this.limited.until = performance.now() + wait;
+        // Do not report sessions ending or starting across a pressure gap.
+        this.prevComplete = false;
+        this.failure = null;
+        wait = this.pressureWait();
+        this.renderAll();
+      } else if (wasPressure) {
+        this.renderAll();
+      } else {
+        this.renderAge();
+        this.renderNotices();
+        this.renderGridState();
+      }
     } else if (res.status === 400) {
       // The server refused a filter value (its validation is the contract): show it under the bar.
       this.serverError = (res.data && res.data.error) || 'The device filter was not accepted.';
@@ -1575,9 +1652,14 @@ export class SessionsView {
   setIdle(idle) {
     if (this.dead || idle === this.idle) return;
     this.idle = idle;
+    if (this.inflight) this.renderReadProgress();
     this.pairs.interrupt();
     this.diagnostics?.interrupt();
     this.renderLive();
+    if (!idle && this.idlePollDue) {
+      this.idlePollDue = false;
+      if (!this.halted && !this.serverError) this.poll();
+    }
   }
 
   schedule(wait = this.intervalS() * 1000) {
@@ -1595,6 +1677,7 @@ export class SessionsView {
 
   togglePause() {
     this.paused = !this.paused;
+    if (this.inflight) this.renderReadProgress();
     this.pairs.interrupt();
     this.diagnostics?.interrupt();
     this.renderLive();
@@ -1676,7 +1759,7 @@ export class SessionsView {
     const idx = this.ctx.store.policyIndex();
 
     if (table.status !== 'ok') {
-      this.pairs?.reset();
+      this.pairs?.reset({ keepNavigation: table.status === 'refused' });
       this.current = [];
       this.ended.clear();
       this.prevIds = null;
@@ -1996,8 +2079,9 @@ export class SessionsView {
 
   renderAll() {
     this.el.classList.toggle('sx-offscope', this.ctx.store.scope !== 'root');
-    this.grid.classList.toggle('stale', Boolean(this.stale || this.failure));
-    const staleSince = this.failure && this.payload && this.payload.meta ? this.payload.meta.read_at : null;
+    const held = this.failure || this.limited?.reason === 'pressure';
+    this.grid.classList.toggle('stale', Boolean(this.stale || held));
+    const staleSince = held && this.payload && this.payload.meta ? this.payload.meta.read_at : null;
     this.staleChip.hidden = !staleSince;
     this.staleChip.textContent = staleSince ? `stale since ${this.fmt.time(staleSince)} UTC` : '';
     this.renderSub();
@@ -2029,13 +2113,13 @@ export class SessionsView {
     const running = !this.paused && !stopped;
     // What the pill says is what the view is doing: reading for the first time, retrying after a
     // failed read (every 15 s), live, paused by the operator or by the shell's idle pause, or stopped.
-    const mode = !running ? (stopped ? 'stopped' : 'paused') : this.idle ? 'idle' : this.failure ? 'retry' : !this.payload ? 'reading' : 'live';
+    const mode = !running ? (stopped ? 'stopped' : 'paused') : this.idle ? 'idle' : this.limited?.reason === 'pressure' ? 'pressure' : this.failure ? 'retry' : !this.payload ? 'reading' : 'live';
     const s = this.slowS || this.intervalS();
     const countFail = Boolean(this.failure && this.failure.status === 'count-unknown');
     const sig = `${mode}|${s}|${this.halted}|${scopeOk}|${countFail}`;
     if (sig === this.liveSig) return;
     this.liveSig = sig;
-    const text = { live: 'LIVE', reading: 'READING…', retry: 'RETRY', paused: 'PAUSED', idle: 'PAUSED', stopped: 'STOPPED' }[mode];
+    const text = { live: 'LIVE', pressure: 'SUMMARY', reading: 'READING…', retry: 'RETRY', paused: 'PAUSED', idle: 'PAUSED', stopped: 'STOPPED' }[mode];
     const halted = this.halted === 'no-count' ? 'no count' : this.halted;
     const sub = { live: `${s} s`, reading: '', retry: `${Math.max(RETRY_S, s)} s`, paused: 'space', idle: 'idle', stopped: halted || (scopeOk ? 'filter' : 'scope') }[mode];
     this.livePill.className = ['live-pill', mode !== 'live' && 'paused', mode === 'retry' && 'sx-retry', mode === 'reading' && 'sx-first', mode === 'idle' && 'sx-idle'].filter(Boolean).join(' ');
@@ -2044,6 +2128,7 @@ export class SessionsView {
       live: this.slowS
         ? `Live: the session table is read every ${s} s while the filtered count is not known (the table-wide count it depends on is read at most every ${SLOW_S} s). Pause (space).`
         : `Live: the session table is read every ${s} s. Pause (space).`,
+      pressure: 'Reading only the table-wide count while routing engine load is high. Pause (space).',
       reading: 'Waiting for the first Sessions response. Pause (space).',
       retry: countFail
         ? `The session count could not be read, so sessions were not listed; J-Wicket tries again every ${Math.max(RETRY_S, s)} s. Pause (space).`
@@ -2057,7 +2142,7 @@ export class SessionsView {
     this.livePill.setAttribute('aria-pressed', running ? 'false' : 'true');
     this.livePill.setAttribute('aria-label', label);
     this.livePill.title = label;
-    this.ctx.ui.setLive('sessions', mode === 'live' || mode === 'reading' || mode === 'idle');
+    this.ctx.ui.setLive('sessions', mode === 'live' || mode === 'reading' || mode === 'idle' || mode === 'pressure');
   }
 
   renderInterval() {
@@ -2096,7 +2181,7 @@ export class SessionsView {
   renderStrip() {
     const fmt = this.fmt;
     const data = this.payload;
-    const s = data && data.summary;
+    const s = this.pressureGauge?.summary ?? data?.summary;
     const table = data && data.sessions;
     const ok = Boolean(s && s.status === 'ok');
     // A chassis cluster: each node holds a copy of every session, so the figures are the largest
@@ -2136,17 +2221,17 @@ export class SessionsView {
    */
   renderActiveOf() {
     const fmt = this.fmt;
-    const s = this.payload && this.payload.summary;
+    const s = this.pressureGauge?.summary ?? this.payload?.summary;
     if (!s || s.status !== 'ok' || !Number.isFinite(s.active)) return;
     const max = Number.isFinite(s.max) ? `of ${fmt.num(s.max)} maximum` : 'maximum not reported';
     let text = max;
     let title = '';
     if (s.cached) {
       const gaugeAt = Date.parse(s.read_at || '');
-      const readAt = Date.parse((this.payload.meta && this.payload.meta.read_at) || '');
+      const readAt = Date.parse((this.pressureGauge ?? this.payload)?.meta?.read_at || '');
       const lag = Number.isFinite(gaugeAt) && Number.isFinite(readAt) ? Math.max(0, readAt - gaugeAt) : 0;
       const now = Date.now();
-      text = `${max} · table-wide, ${fmt.ago(new Date(now - lag - (now - this.lastOkAt)), now)}`;
+      text = `${max} · table-wide, ${fmt.ago(new Date((this.pressureGauge?.received ?? this.lastOkAt) - lag), now)}`;
       title = 'Read without your filters at most every 30 s to keep the device\'s load down';
     }
     if (this.activeOf.textContent !== text) this.activeOf.textContent = text;
@@ -2240,7 +2325,7 @@ export class SessionsView {
   }
 
   renderReadProgress() {
-    const pending = this.inflight;
+    const pending = this.idle || this.paused || this.inflight?.summaryOnly ? null : this.inflight;
     const table = this.payload && this.payload.sessions;
     const hasResults = Boolean(table) && table.status === 'ok';
     // As renderGridState sees it: a payload still loading shows the skeleton, as before any read.
@@ -2272,8 +2357,9 @@ export class SessionsView {
     let suffix = '';
     if (this.failure) {
       suffix = ` · ${this.failure.status === 'offline' ? 'no answer' : this.failure.status === 'count-unknown' ? 'count not read' : 'read failed'}`;
+    } else if (this.limited?.reason === 'pressure') {
+      suffix = ' · list paused for routing engine load';
     } else if (this.limited) {
-      // A 429 is not a failure: the table is not dimmed and the pill does not change.
       suffix = this.limited.reason === 'busy' ? ' · waiting: another read on your session is running' : ' · waiting: J-Wicket\'s read limit (another tab may be reading)';
     }
     const text = `${this.fmt.ago(this.lastOkAt)}${suffix}`;
@@ -2319,7 +2405,16 @@ export class SessionsView {
       }
     }
     // Consecutive 429s for a while: another read of this session holds the device turn.
-    if (this.limited && !this.failure && Date.now() - this.limited.since >= WAIT_NOTE_MS) {
+    const pressure = this.payload?.meta?.pressure?.level;
+    if (this.limited?.reason === 'pressure') {
+      out.push(note('bad', 'alert', 'The routing engine is very busy. Full lists are paused. The table-wide count can still update. Narrow the device filter to 100 sessions or fewer. CLI: show security flow session summary'));
+    } else if (pressure === 'elevated' || pressure === 'unknown') {
+      const why = pressure === 'unknown' ? 'Routing engine load is unavailable.' : 'The routing engine is busy.';
+      out.push(note('warn', 'clock', why + ' Lists are limited to 200 matches with a suggested 10 s delay.'));
+    } else if (pressure === 'high') {
+      out.push(note('warn', 'alert', 'High routing engine load limits device-filtered lists to 100 matches.'));
+    }
+    if (this.limited && this.limited.reason !== 'pressure' && !this.failure && Date.now() - this.limited.since >= WAIT_NOTE_MS) {
       out.push(note('info', 'clock', 'Another J-Wicket read on your session (for example the policy inventory) is taking long; sessions resume when it finishes.'));
     }
     const table = this.payload && this.payload.sessions;
@@ -2475,7 +2570,7 @@ export class SessionsView {
     this.skel.hidden = !loading;
     if (loading && !this.skel.firstChild) this.renderSkeleton();
     // The first read got a 429: say what the skeleton waits for.
-    this.waitNote.hidden = !(loading && this.limited);
+    this.waitNote.hidden = !(loading && this.limited && this.limited.reason !== 'pressure');
     this.exportBtn.disabled = !this.rows.length;
     if (this.failure || this.limited || this.serverError) this.pairs.interrupt();
     else this.pairs.render();

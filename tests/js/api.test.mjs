@@ -356,14 +356,14 @@ test('session list splits delivery stages, parses once and reads optional server
   const ticks = [100, 114, 117.25, 118];
   const { api, calls } = await setup(t, () => response);
   const response = new Response(JSON.stringify(data), {
-    headers: { 'Server-Timing': 'proxy;dur=9, encode;dur=0.125', 'Content-Length': '345' },
+    headers: { 'Server-Timing': 'proxy;dur=9, encode;dur=0.125, encode-thread-cpu;dur=0.1', 'Content-Length': '345' },
   });
   t.mock.method(performance, 'now', () => ticks.shift());
   const res = await api.get('/api/sessions', { rows: 'list' });
   assert.deepEqual(res.data, data);
   assert.equal(calls.length, 1);
   assert.equal(response.bodyUsed, true);
-  assert.deepEqual(res.timingMs, { headers: 14, body: 3.25, parse: .75, bytes: 345, encode: .125 });
+  assert.deepEqual(res.timingMs, { headers: 14, body: 3.25, parse: .75, bytes: 345, encode: .125, encodeCPU: .1 });
 });
 
 test('a list with missing or malformed measurement headers keeps its data', async (t) => {

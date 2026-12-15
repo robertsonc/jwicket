@@ -85,7 +85,7 @@ export function classify(raw, marked) {
 }
 
 // Match the browser's request timeout (api.js). A slow read may keep a
-// counter baseline, never visible traffic, for at most this long.
+// counter baseline, never live rates, for at most this long.
 const MAX_COLLECTION_MS = 30000;
 
 export class SessionSamples {
@@ -116,8 +116,8 @@ export class SessionSamples {
   }
 
   // Return true only when the widget needs to change. At the display
-  // deadline stop motion and release all rows, even during a timely read.
-  // Keep only compact counters until that request completes or times out.
+  // deadline drop the rate sample and keep only compact counters during
+  // a timely read. The widget can still project the table's own rows.
   expire(at) {
     if (this.at === null) return false;
     if (at < this.deadline && (!this.collectUntil || at < this.collectUntil)) return false;

@@ -2065,6 +2065,15 @@ text.fd-hit:hover {
 }
 .zp-tools select { width: auto; max-width: 100%; }
 .zp-note { color: var(--muted); font-size: var(--fs-meta); }
+.zp-snapshot {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--s2) var(--s3);
+  border-inline-start: 3px solid var(--gold);
+  background: var(--sunken);
+  color: var(--text);
+}
 .zp-matrix { width: 100%; border-spacing: 6px; }
 .zp-matrix th { text-align: left; overflow-wrap: anywhere; }
 .zp-matrix td { background: var(--sunken); text-align: center; color: var(--text); border-radius: var(--radius-sm); }
