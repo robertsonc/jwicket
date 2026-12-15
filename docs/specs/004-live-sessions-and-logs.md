@@ -143,8 +143,9 @@ Common responses:
 | 429 | Another read on the same operator's device session is still running after 5 s (every Spec 004 endpoint, and Spec 001's) | `{error: "Another read for your session is still running. Try again shortly.", reason: "busy", retry_after_s: 2}` and `Retry-After: 2` |
 
 Every response's `meta` has `read_at`, `read_as {user, backend}`, `fixture` and
-`suggested_interval_s` (5; 10 on `/api/health`), plus `reused: true` when the payload is a read
-this web session made moments earlier (5.5).
+`suggested_interval_s` (5; 10 on `/api/health`; on a session list, three times its `read_s` and at
+least 15, 5.5), plus `reused: true` when the payload is a read this web session made moments earlier
+(5.5). A session list's `meta` also has `read_s`, the seconds the read took on the server.
 
 **Why a 401** ([`api.signin_required`](../../src/jwicket/api.py)). Every endpoint that needs a
 signed-in operator, Spec 001's included, answers a request without a live web session with a
@@ -266,7 +267,8 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
 ```json
 {
   "meta": {"read_at": "2026-11-24T06:00:00Z", "read_as": {"user": "alice", "backend": "netconf"},
-           "fixture": false, "suggested_interval_s": 5, "device_filters": {"destination-port": "443"},
+           "fixture": false, "suggested_interval_s": 15, "read_s": 2.31,
+           "device_filters": {"destination-port": "443"},
            "limit": 500, "min_interval_s": 1.5, "max_listed": 5000, "rows": "list"},
   "summary": {"status": "ok", "active": 1342, "max": 65536, "failed": 0, "matching": null,
               "read_at": "2026-11-24T05:59:41Z", "cached": true},
@@ -508,8 +510,19 @@ the reply carries `security-logs-disabled`.
 | Sources | no floor; success cache 60 s, failure cache 60 s or 10 s | 1 configuration read on a cache miss, plus 1 software read at most every 10 min |
 | Health (5.7) | 5 s per operator | 2 (`get-route-engine-information`, `get-performance-summary-information`); the Overview polls every 10 s (`suggested_interval_s` 10) |
 
-The browser polls at `suggested_interval_s` (5 s) by default, offers 2, 5, 10 and 30 s, and never
-goes below `meta.min_interval_s`. These floors and costs are the same at any routing-engine load;
+**Session lists are paced by their own cost.** A session list reply's `meta.read_s` is how long the
+read took on the server, from the counted summary to the end of the list, including any wait for the
+daemon's list slot; its `suggested_interval_s` is three times that, rounded up to whole seconds, and
+at least 15 (`live.sessions_interval_s`). On the SRX4100 the routing engine ran about 54 points
+busier while a list read was running, at 100 and at about 400 rows (verified, 15 December 2026;
+[evidence in PR 165](https://github.com/robertsonc/jwicket/pull/165)),
+so a wait of three times the read keeps a read in flight about a quarter of the time and its added
+busy near 13.5 points, whatever the row count (predicted, not yet measured). A refused or quick read
+waits 15 s. A joined or reused reply carries the original read's figures. The Sessions view waits
+`suggested_interval_s` after each read by default (Auto) and offers 30 s and 60 s, each a floor: the
+wait is never shorter than the suggestion or `meta.min_interval_s`. Logs poll at
+`suggested_interval_s` (5 s) by default and offer 2, 5, 10 and 30 s; they never go below
+`meta.min_interval_s`. The browser polls nothing faster than `meta.min_interval_s`. These floors and costs are the same at any routing-engine load;
 section 5.8 (accepted, not built) will raise them, and refuse the list with 429, when the routing
 engine is busy. The Overview reads its session gauge with `rows=none` every 30 s
 and the list (for top policies) every 120 s while it is shown: 3 session RPCs a minute, which is
@@ -725,7 +738,7 @@ not in the table: they are browser-side downloads of what the tab already holds
 
 | Read | `normal` | `elevated` (and `unknown`) | `high` |
 | --- | --- | --- | --- |
-| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (500), floor 1.5 s, suggested 5 s; at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (200); floor 3 s; suggested 10 s; the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
+| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (500), floor 1.5 s, suggested three times the read and at least 15 s (5.5); at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (200); floor 3 s; suggested as at `normal` (the 10 s planned here is below `normal`'s 15 s floor; the owner has not revisited it); the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
 | Counted summary and gauge (`rows=none`) | As 5.2 | As 5.2 | Floor 5 s; the gauge's cache 30 s for summary-only reads too. Never refused for pressure |
 | Overview background list (top policies, every 120 s) | As 5.5 | **429 `pressure`**; the tile says the list is paused | **429 `pressure`** |
 | Log file (`get-log`, whole file) | Floor 1.5 s, suggested 5 s | Floor 10 s, suggested 15 s | **429 `pressure`**, `Retry-After` P13 |
@@ -1356,6 +1369,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | The hold-off key: the `api.js` `bucket` tests in [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs) (built). The rest: the AC-004-36 browser check (planned) | **Not met**: the key includes `rows`; the `high` line and the dimmed rows are not built |
 | AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
 | AC-004-41 | At `high` a session list with a device-side filter runs the filtered counted summary first and lists only when `matching` is at most P14; above P14 it gets the pressure 429 and no list RPC is sent | Planned: `PressureGuardTests.test_high_allows_a_narrow_list` | **Not met** (not built) |
+| AC-004-42 | A session list reply carries `read_s` and suggests three times it, rounded up, and at least 15 s, refused and shared replies included; the Sessions view waits the larger of that suggestion, the operator's 30 s or 60 s choice and `min_interval_s`, and offers no shorter choice | `ReadPaceTests.*`, `SlowListTests` (a joined reply keeps the original's figures); [`sessions.test.mjs`](../../tests/js/sessions.test.mjs) and [`sessions-retention.test.mjs`](../../tests/js/sessions-retention.test.mjs): the wait rule | Met (fixtures). The added busy it predicts (about 13.5 points) is not measured on a device |
 
 ## 11. Qualification needed
 

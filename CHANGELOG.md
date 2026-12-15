@@ -38,6 +38,14 @@ commits between the tags, and say so.
 
 ## Unreleased
 
+### Changed
+
+- **Sessions paces its reads by their cost.** A session list reply now carries `meta.read_s`, how long the read took on the server, and suggests a wait of three times that, rounded up, and at least 15 s (`live.sessions_interval_s`; Spec 004 section 5.5, AC-004-42). The Sessions view waits that long after each read by default (Auto) and offers 30 s and 60 s as longer floors; the 2, 5 and 10 s choices are gone, and a stored 2, 5 or 10 s choice becomes Auto. On the SRX4100 an unfiltered read of about 400 rows took about 8 s, so Auto waits about 25 s where dev9 waited 5 s; a 100-row filtered read waits 15 s. Zone pairs expires its rates at twice the new wait. Logs and the Overview are unchanged.
+
+### Known limitations
+
+- The pacing rule's effect on the device is predicted, not measured: at three times the read, a read is in flight about a quarter of the time, which on the SRX4100's measured cost (about 54 points of routing-engine busy while a read runs) is about 13.5 points of added busy (inferred from the 15 December 2026 interval test at 5, 10 and 30 s). The rule was checked with synthetic replies and Node tests only.
+
 ## v0.1.0.dev9 (2026-12-14)
 
 ### Changed
