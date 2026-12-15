@@ -565,28 +565,27 @@ to audit a reply no device read produced).
 - If the waiter times out while its identical Sessions list is still pending, the busy 429 also
   carries `join_age_ms`, elapsed monotonic milliseconds since that list's admission. Other busy
   responses omit it. It carries no query, identifier or result. The five-second wait bound and
-  two-second Retry-After stay in force.
-- At the normal five-second cadence, [Sessions](../../src/jwicket/static/js/views/sessions.js)
-  estimates the first retry after this timeout from the previous successful acquisition time
-  for the same filters and limit. Subtract the current list's age from that duration.
-  If it would finish before the ordinary 5 s retry and there is at least 1 s to join after
-  the minimum wait (2 s or Retry-After, whichever is longer), retry at that minimum.
-  If at least 16 s remain, skip one likely timeout. Retrying in 15 s preserves the usual
-  second attempt time after a 5 s delay, a 5 s wait and a further 5 s delay.
-  Otherwise keep the normal delay. Retry-After always applies. Manual refreshes, ordinary
-  cache hits, missing measurements, subsequent 429s and pressure backoff keep the usual rules.
-  This adjustment neither reserves the list nor extends observation freshness. If the original
-  finishes early, the retry can still start another read. If the other tab stops, the waiter
-  can take up to 10 s longer than usual to retry.
-- The [fixed-delay replay](../../tests/js/sessions-join.test.mjs) models attempts started in
-  ten minutes with the second tab 20 ms behind the first. At 9.23 s per read it changed list
-  starts from 50 to 43. At 23 s it held starts at 22 and reduced busy replies from 44 to 23.
-  A separate model cycles through the [vSRX durations from PR 165](https://github.com/robertsonc/jwicket/blob/1f0729660102a64262ff7bb5686c3cf84e92080a/docs/evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt)
-  as list delays, beginning at every position with second-tab offsets of 0, 20, 500, 2000, 4000
-  and 10000 ms. Across the 384 unfiltered scenarios, busy replies fell from 16,997 to 10,232.
-  The 318 filtered scenarios were unchanged. Both tabs' modeled receipt times stayed identical in
-  every scenario. Browser durations approximate acquisition times here. Q-LOAD-02 still needs live
-  browser and RPC traces under variable load.
+  two-second Retry-After stay in force. Since session lists are paced (below), the browser does not
+  use it.
+- After a busy 429, [Sessions](../../src/jwicket/static/js/views/sessions.js) waits its paced
+  interval (three times the last read, at least 15 s, or the operator's longer choice), or
+  Retry-After if that is longer. Before session lists were paced, the browser polled every 5 s and
+  aimed its first retry after a busy reply at the end of the list still running, estimated from the
+  previous read of the same query, so that the retry joined the list instead of starting another.
+  At the paced rhythm a [replay model](../../tests/js/sessions-join.test.mjs) of two tabs of one web
+  session for an hour, on measured browser read times, found no aim that helps on both platforms:
+  - On 21 vSRX reads of 20 to 24 s (PR 165, B series; 210 scenarios), the paced retry started
+    12,679 lists. A retry aimed 4 s before the estimated end started 15,392 (21 % more), and one
+    aimed 2.5 s before it started 12,774 (0.7 % more).
+  - On the 146 complete unfiltered SRX4100 reads of 5 to 13 s from the 15 December interval test
+    (1,460 scenarios), the paced retry started 231,658 lists. The 4 s aim started 221,743 (4.3 %
+    fewer), and the 2.5 s aim started 240,987 (4.0 % more).
+
+  So the estimate was retired, and a busy reply costs that tab one paced wait of staleness and no
+  device read. Two tabs of one web session that do not overlap each read the table: on the SRX4100
+  durations, two tabs started about 1.5 times the lists of one (about 159 an hour against 106; model,
+  not measured). Browser read times stand in for acquisition times here; Q-LOAD-02 still needs live
+  traces.
 - A different request within the floor still gets the rate 429.
 - At most one stored read per endpoint (and log source) per web session, never shared between web
   sessions (login classes differ). It is not used after its window, and it is dropped when a request

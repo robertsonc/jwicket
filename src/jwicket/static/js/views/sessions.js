@@ -58,28 +58,6 @@ const SLOW_S = 30;
 // Consecutive 429s for this long: say why sessions are not refreshing.
 const WAIT_NOTE_MS = 30000;
 
-// A waiter times out after 5 s. A fixed 5 s retry can miss a 9 s read entirely,
-// or arrive too early to join a 23 s read. Preserve the ordinary retry rhythm
-// when skipping an attempt that would likely time out.
-// This estimates a retry time only. It never renews a sample or reserves a read.
-export function sessionRetryDelayMs(res, intervalMs, previous) {
-  const retry = (res.retryAfter || 2) * 1000;
-  const usual = Math.max(intervalMs, retry);
-  const age = res.data?.join_age_ms;
-  const total = previous?.timing_ms?.read_total;
-  if (res.reason !== 'busy' || intervalMs !== 5000 || previous?.suggested_interval_s !== 5 ||
-      previous.min_interval_s !== 1.5 || (previous.reused && !previous.joined) ||
-      !Number.isFinite(age) || age < 5000 || !Number.isFinite(total) || total > 30000) return usual;
-  const remaining = total - age;
-  if (retry > intervalMs) return usual;
-  const earliest = Math.max(retry, 2000);
-  // An ordinary retry would be too late. Leave 1 s for error in the estimate.
-  if (remaining >= earliest + 1000 && remaining < intervalMs) return earliest;
-  // Next attempts would start at +5 s and +15 s, with a 5 s server wait.
-  // Only skip the first if the second still has at least 1 s to join.
-  return remaining >= 16000 ? 15000 : usual;
-}
-
 const ZONE_KEYS = new Set(['zone', 'from', 'to']);
 // The RPC parameter names in `sessions.filters` and `meta.device_filters`, back to query keys (Spec 004).
 const RPC_KEY = {
@@ -1627,11 +1605,10 @@ export class SessionsView {
       }
     } else if (res.status === 429) {
       // Another read of this session (another tab, or the inventory) holds the device turn, or this
-      // session read too recently: not a failure. Wait as the server asked; say so quietly.
-      // Estimate at most the first retry, on a successful baseline for the same query.
-      const comparable = !force && !this.limited && !this.stale && !this.failure && !this.idle && !this.paused &&
-        this.payloadDeviceKey === key && this.payload?.sessions?.status === 'ok' && this.payload.meta?.limit === this.limit;
-      wait = sessionRetryDelayMs(res, wait, comparable ? this.payload.meta : null);
+      // session read too recently: not a failure. Wait as the server asked, and at least the paced
+      // wait; say so quietly. A busy reply is not retried early to join the running list: at the paced
+      // rhythm that estimate saved lists on some read-time spreads and cost more on others (Spec 004 5.5).
+      wait = Math.max(wait, (res.retryAfter || 2) * 1000);
       const now = Date.now();
       this.limited = { reason: res.reason || null, since: this.limited ? this.limited.since : now, n: (this.limited ? this.limited.n : 0) + 1 };
       if (this.limited.reason === 'pressure') {
