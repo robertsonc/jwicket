@@ -1,0 +1,21 @@
+# SRX4100 get-flow-session-information RPCs per window, counted afterwards from the device's existing
+# interactive-commands log (UI_NETCONF_CMD lines). Times UTC (device clock minus 33 min 55 s). Both
+# window endpoints included. "U" = no filter, "F" = destination-port=9001. A summary is level=summary.
+# Every window had one NETCONF session (one mgd process). Account names and the hostname are omitted.
+#
+# window      UTC                      list U  list F  summary U  summary F
+# 14-15 Dec run (Phase 1 report, sections 3 and 4)
+Refused       23:32:36-23:34:51             0       0         26          0
+A             23:36:58-23:47:17            42       0         45          0
+B             23:47:38-23:57:26            40       0         46          0
+C             00:00:20-00:10:10            44       0         46          0
+E             00:10:42-00:20:33             0      80         17         80
+D             02:06:50-02:16:50            49       0         53          0
+# 15 Dec interval test (section 13)
+Baseline      03:09:00-03:19:00             0       0          0          0
+U5            03:49:59-04:00:00            43       0         48          0
+U10           04:00:40-04:10:40            32       0         34          0
+U30           04:11:17-04:26:17            21       0         25          0
+F10           04:26:56-04:36:56             0      48         16         48
+U5b           04:37:35-04:47:35            42       0         48          0
+POST          04:48:05-04:53:05             0       0          0          0

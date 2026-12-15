@@ -1,0 +1,50 @@
+== Test D (direct1 dev9, two visible windows, Sessions, no filters) 20:21:42-20:31:45 UTC ==
+win1: 200=21 429=32 (Retry-After 2) joined=15 reused=15 dur med 3.37 p95 23.73 max 23.79 gap med 28.5 max 28.9 longtasks 1 (max 51ms) vis changes 0
+win2: 200=21 429=12 (Retry-After 2) joined=6 reused=6 dur med 23.08 p95 23.67 max 23.88 gap med 28.5 max 28.9 longtasks 4 (max 57ms) vis changes 0
+read_at identical in both windows: 21/21 (20:22:05 .. 20:31:32)
+device jw-rpc (admin): 22 list + 22 summary get-flow-session-information (same as single-window A)
+direct1 RE busy med 56 p95 59 max 60; direct2 control med 9; SPU 0; canary 19 ok 0 fail; aborts 0
+jwicket cscript RES 80M, ~34%+9% threads; vSRX swap 43% in use (449M)
+
+== dev8 comparison on direct2 (dev8), same traffic, one visible window ==
+A8 21:15:38-21:25:42 table: 200=21 dur med 23.90 p95 24.98 max 25.18 gap med 29.0 max 30.2 lt 0 heap 16.4MB dom 1540 | RE busy med 55 p95 58 | 42 RPCs (21 list+21 summary) | cscript 19%+5% RES 65M | direct1 ctl 10
+B8 21:25:42-21:35:50 zone pairs: 200=20 dur med 23.87 p95 24.50 max 24.50 gap med 28.9 | zone pairs blank 64.6% (611 samples @0.5s, 11 blank runs, max 18.5 s) | RE busy med 57 p95 60 | 44 RPCs | cscript 32%+9% RES 124M | ctl 9
+C8 21:36:49-21:47:00 zone-pair detail trust->untrust, host <lab-client-1>, app Unidentified, page 2: 200=22 dur med 23.62 p95 24.56 max 24.68 gap med 28.6 | view blank 63.4% | detail rates never shown: "390 of 390 awaiting a second sample" throughout (dev9 showed rates within 0.25%) | RE busy med 57 p95 60 | 42 RPCs | cscript 32%+9% RES 73M | ctl 9
+note: first C attempt 21:36:0x accidentally applied device filter src:<lab-client-2> then a suggested browser filter; restarted C at 21:36:49 after clearing. canary 0 fail, aborts 0 all three.
+
+== SRX4100 (SRX4100, dev9), rig LAB-LOAD ==
+Baseline (load 480 flows, no UI) 22:05-22:55 UTC: RE busy median 27, mean 28.9, p95 38, max 62 (598 samples @5 s)
+Refused state (533 sessions > 500 cap) 23:32:36-23:34:51: 25x200 count-only reads med 0.36 s every 5.4 s; RE busy median 29 (p95 38) -> no measurable device cost; cscript 0%
+Load lowered to 400 flows at 23:35 (owner go ~500 covers it); 433 valid sessions at 23:36:50
+A (Sessions table 5 s, 425-435 rows) 23:36:58-23:47:17: 44x200, 0 joined/reused, read med 9.23 s p95 12.91 max 15.45; snapshot gap med 14.2 s (max 19.6); 0 longtasks; heap 19.9 MB; DOM 1458
+  RE busy median 62.5, mean 62.6, p95 91, max 95 (120 samples) => +35.5 pts over baseline median (B1 budget 15: EXCEEDED)
+  9 samples >=90 % busy, none consecutive => abort criterion (>=90 for >60 s) not met
+  canary show version 1.04-1.85 s rc 0; outbound-ssh ESTABLISHED; ping no loss
+  cscript up to 6.5 % at sample times, RES 64 MB
+B (Zone pairs 5 s, 435-460 rows) 23:47:38-23:57:26 (9.8 min): 45x200, read med 8.56 p95 10.94 max 15.81; gap med 13.8 (max 20.8); 0 longtasks; heap 33.3 MB; DOM 1672
+  zone pairs blank 33.1% (1176 samples @0.5 s, 39 blank runs, max 15.5 s)
+  RE busy med 59 mean 60.1 p95 89 max 94 (121 samples); 5 >=90, none consecutive => +32 pts over baseline (budget 15 EXCEEDED); no abort
+  canary 1.1-2.71 s; outbound-ssh ESTABLISHED; alarms = the 2 license alarms only; cscript RES 79 MB
+C (detail drill-down 5 s) - first attempt 23:57:49 tangled: scripted click hit a row source cell -> device filter src:198.51.100.100 applied; two JS waits timed out (CDP 45 s); reset via hash 23:58:5x; load lowered to 370 flows 23:57:39
+C3 (inet-sim-1->inet-sim-2, host 198.51.100.100, app Unidentified, page 2) 00:00:20-00:10:10: 45x200, read med 8.09 p95 10.72 max 12.46; gap med 13.1 (max 17.5); 0 longtasks; heap 58.2 MB (rising: 14->20->33->58 across refused/A/B/C); DOM 1658
+  rates shown on first read (20.58 pps fwd vs generator 20 pps); never 'all awaiting a second sample'
+  view blank 25.1% (1169 samples, 42 runs, max 13.5 s)
+  ADVERSE: drill-down state held in only 19.5% of non-blank samples (~85 s); by end the view was back on the zone matrix, no detail open. Cause not isolated (no user input before ~00:05 keep-alive click on heading; possible reset on read).
+  RE busy med 61 mean 61.3 p95 90 max 95 (120 samples), 9 >=90 none consecutive => +34 pts (budget EXCEEDED); no abort
+  canary 1.03-2.38 s; outbound-ssh ESTABLISHED; alarms = 2 license only; cscript RES 80 MB
+E (Table, device filter dport:9001, 100 rows = device count 100) 00:10:42-00:20:33: 78x200, read med 2.31 p95 3.79 max 4.38; gap med 7.3 (max 9.4); 0 longtasks; heap 69.1 MB (still rising); DOM 1235
+  RE busy med 47 mean 46.4 p95 62 max 88 (119 samples), 0 >=90 => +20 pts over baseline (budget 15 EXCEEDED, less than A-C); no abort
+  canary 1.07-2.26 s; outbound-ssh ESTABLISHED; alarms = 2 license only; cscript RES 77 MB
+F (idle, unplanned: owner away) tab 1 on unfiltered Table: last /api/sessions call 00:25:27 UTC, then PAUSED idle (10-min no-input pause works)
+  RE busy 00:21-00:35 (tail of activity + pause): med 30 mean 41.1 p95 87 max 97 (5 >=90, none consecutive)
+  RE busy 00:40-01:20 (paused, 40 min): med 26 mean 27.9 p95 37 max 51 (479 samples) => equal to no-UI baseline (27); no device cost while paused
+  Cosmetic: paused tab still shows "Waiting for Sessions... showing the last successful read. 3420s elapsed" next to PAUSED/idle
+  At 01:22 the device session had expired: tab 2 got HTTP 401 and shows Sign in. D needs a fresh sign-in.
+Sampler 1 (samp/) ended 01:21 as scheduled; sampler 2 (samp2/) started 01:23 for 2 h.
+D (two visible windows, unfiltered Table, 370 flows) 02:06:50-02:16:50: owner re-signed-in and dragged tab 2 out; both tabs left the MCP tab group, so only tab-1 browser data up to ~02:06:50 is available (joined/reused true, HTTP 429 seen, as on vSRX). Owner clicked both windows ~02:12 and ~02:14 for keep-alive.
+  RE busy (10 min) see line below; vs A single window med 62.5 => second window ADDS device cost on SRX4100 (unlike vSRX D, where it added none)
+  canary 1.17-2.2 s; outbound-ssh ESTABLISHED; alarms = 2 license only; cscript RES 88 MB
+  D RE busy med 71.5 mean 66.5 p95 89 max 91 (120 samples), 5 >=90 none consecutive => +44.5 pts over baseline (budget EXCEEDED); no abort. srxload set 0 at 02:17:09.
+Teardown: srxload 0 at 02:17:09; load sessions aged out (policy-id 7: 0 valid) by 02:19; delete policy + 2 address-book entries; show|compare rollback 2 empty before commit; commit confirmed 5 at 20:53:10 CST (~02:19:15 UTC); checks pass (ssh 7804 ESTABLISHED, no alarms, idle 72, rig absent, ping 3/3, JW HTTP 200); confirmed 20:53:29 CST. show configuration | compare rollback 4 (= 2026-12-13 20:35:16 pre-rig) EMPTY.
+Ping log over whole SRX4100 run (~21:50-02:19 UTC): 16154 sent / 16154 replies, 0 loss, max RTT 33.2 ms.
+Sampler 2 stopped 02:19; caffeinate stopped; ping stopped.
