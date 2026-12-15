@@ -305,7 +305,7 @@ See figures 1, 5 and 6.
 | SRX4100 unfiltered (A) | about 37 points | 14.2 s | all |
 | SRX4100 filtered (E) | about 20 points | 7.3 s | 23 % of the rows |
 
-On both platforms a filtered read costs about a third of an unfiltered read in RE time: about 35 % on the vSRX and about 28 % on the SRX4100. Much of each read's cost is fixed rather than per row.
+On both platforms a filtered read costs about a third of an unfiltered read in RE time: about 35 % on the vSRX and about 28 % on the SRX4100. That is only a little more than its share of rows (22 to 23 %), so most of each read's cost scales with the rows returned. A rough two-point fit, taking cost per read as added busy × time between reads, gives about 215 point-seconds fixed plus 2.5 per row on the vSRX, and about 30 fixed plus 1.15 per row on the SRX4100. Two points can't separate the parts reliably, and the filtered read also differs in device-side filtering. (An earlier draft said most of the cost was fixed; that was wrong.)
 
 ![Cost, vSRX](figures/fig4-cost.png)
 
