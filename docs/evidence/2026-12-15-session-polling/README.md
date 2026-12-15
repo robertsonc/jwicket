@@ -1,0 +1,226 @@
+# J-Wicket Phase 1 session polling on vSRX and SRX4100
+
+**14–15 December 2026 UTC · dev9 · lab observations for owner review**
+
+Keep dev9 available for lab evaluation. Leave [B1 and Q-LOAD-02](../../governance.md#q-load-04-read-pressure-back-off) open.
+On the SRX4100, the default Sessions table added **37 percentage points** of median routing-engine (RE) busy at just 425–435 rows.
+The longest recorded unfiltered read took 15.81 s. The extra load warrants investigation even though all 134 measured
+unfiltered reads in A–C completed within 20 s. Window D has no browser timings.
+
+The vSRX comparison found similar RE busy on both builds. On dev9, Zone pairs showed rates through long reads
+that left dev8 waiting for a second sample. The builds ran on separate virtual appliances at different times.
+The SRX4100 ran only dev9, so the effect of [PR 162](https://github.com/robertsonc/jwicket/pull/162) on its CPU use is unknown.
+
+## Evidence and decision boundaries
+
+This record transcribes the lab operator's two-platform draft, corrects its arithmetic and interpretation,
+and adds separately identified fixture experiments. The live aggregates below are **reported**. The source
+charts, browser read files, five-second series, results log, raw process and RPC samples and original offline
+harness outputs were unavailable for independent review. Raw lab addresses, account details and device logs are
+excluded. There is no certification or acceptance status change.
+
+| Question | Evidence | Decision |
+| --- | --- | --- |
+| [#144](https://github.com/robertsonc/jwicket/issues/144) duplicate rendering | vSRX matrix 21 rebuilds for 21 accepted polls. Detail 25 rebuilds for 21 polls and four interactions. The interactions were not individually correlated. Offline two rebuilds became one. | Supported for vSRX matrix. Count expiry writes separately. No SRX4100 rebuild counts or frame profile. |
+| [#160](https://github.com/robertsonc/jwicket/issues/160) shared reads | 21 matched observations in both vSRX windows, 21 joined deliveries. 44 refusals among 86 attempts. | Live handoff confirmed on vSRX. Retry cost remains open. SRX4100 sharing unknown. |
+| [#161](https://github.com/robertsonc/jwicket/issues/161) long reads | vSRX dev8 showed no rates. dev9 matched the independent browser-delta calculation within 0.25% over 19 intervals. SRX4100 showed rates. | Long-read continuity supported. SRX4100 generator accuracy needs reconciliation. |
+| XML normalization | Operator reports 3.14× and 3.18× offline, equal output in 4,452 cases. | Supported offline. No measurement of on-box contribution. |
+| Release comparison | Median vSRX reads were 0.95, 0.71 and 0.50 s shorter in A, B and C respectively on dev9. | No material load regression evident across those nodes. A same-device crossover remains open. |
+| B1 | 31–37 points added in A–C versus 15 budgeted. All measured A–C lists within 20 s. | Adverse below-cap evidence. Neither part is qualified at 500 matches. |
+
+B1 specifies one operator, 500 matching sessions, a five-second delay after completion, at most 15 additional
+points of sustained RE busy, each list within 20 s and no abort. This report compares **medians of five-second
+samples** with an earlier baseline under a different generator count. The [December 7 record](../2026-12-07-srx4100-re-load-b1-500/README.md)
+used means of five-second and one-minute counters and an off-box emulated reader. Its 505–561 rows, 14.2 s median,
+17.7 s maximum and roughly 12–13 added points were recorded under the earlier guard. Those differences prevent a
+causal comparison. Two windows in one login do not exercise B2's four operators.
+
+## Setup and collection
+
+| Item | vSRX | SRX4100 |
+| --- | --- | --- |
+| Run UTC | Dec 14 03:03–09:03 and 20:20–21:47 | Dec 14 21:50 to Dec 15 02:20 |
+| Platform | Two containerlab appliances, shared host, 24.4R2.21 | Dedicated lab device, 25.2R1-S1.4 |
+| Build | Node 1 dev9, node 2 dev8. The other node stayed idle. | dev9 only |
+| Reader | On-box NETCONF in management routing instance | On-box NETCONF |
+| Traffic | 455–466 sessions. 380 UDP client flows including 100 to port 9001, 50 DNS and 20 NTP flows, four iperf3 streams at 50–400 kbit/s including one reverse, HTTP every 1.5 s | 480, 400 then 370 generated UDP flows, one packet per flow every 20 s plus 30–90 background sessions |
+| Device observations | [Collector](../../../tools/lab/re_load_collector.py) on both nodes. RE and SPU every 5 s, process samples about every 30 s, timed CLI every minute, management ping and RPC log | Persistent read-only CLI sampler. RE every 5 s, SPU, counts, processes, alarms and outbound management connection every 30 s, separate timed CLI every minute, management ping every second. No RPC log. |
+
+Chrome on macOS used one visible tab except for D. A passive script recorded request timings, status, sizes,
+metadata, visibility, long tasks and Zone pairs mutations, plus heap and DOM samples every 10 s. Console logging
+started after load. Most of the broader regression sweep and frame profiling remain untested. The builds are
+[dev8](https://github.com/robertsonc/jwicket/tree/v0.1.0.dev8) and
+[dev9](https://github.com/robertsonc/jwicket/tree/v0.1.0.dev9). The latter includes changes beyond PR 162,
+including the [daemon-wide list slot](https://github.com/robertsonc/jwicket/pull/157).
+
+## SRX4100 results
+
+Times use UTC, crossing midnight after B. The device clock was 33 min 55 s fast. Correcting the earlier 33 min 30 s
+offset changed window medians by up to 1.5 points. A dash indicates an unavailable or inapplicable measurement.
+
+| Window and UTC | Generated | Rows or scope | Reads | Duration median / p95 / max (s) | Completion gap median / max (s) | RE median / p95 / max (%) | Added points | Samples ≥90% | CLI max (s) |
+| --- | ---: | --- | ---: | --- | --- | --- | ---: | ---: | ---: |
+| Baseline 22:05–22:55 | 480 | No browser | — | — | — | 27 / 38 / 62 | — | 0 | 1.42 |
+| Refused 23:32:36–23:34:51 | 480 | 533 total, no rows | 25 | 0.36 / — / — | 5.4 / — | 29 / 34 / 41 | +2 | 0 | 1.16 |
+| A table 23:36:58–23:47:17 | 400 | 425–435 | 44 | 9.23 / 12.91 / 15.45 | 14.2 / 19.6 | 64 / 91 / 95 | +37 | 9 | 1.85 |
+| B matrix 23:47:38–23:57:26 | 400 | 435–460 | 45 | 8.56 / 10.94 / 15.81 | 13.8 / 20.8 | 58 / 89 / 94 | +31 | 5 | 2.71 |
+| C detail 00:00:20–00:10:10 | 370 | 370 in selected pair | 45 | 8.09 / 10.72 / 12.46 | 13.1 / 17.5 | 60.5 / 90 / 95 | +33.5 | 9 | 2.38 |
+| E destination port 9001 00:10:42–00:20:33 | 370 | 100 | 78 | 2.31 / 3.79 / 4.38 | 7.3 / 9.4 | 47 / 61 / 83 | +20 | 0 | 2.27 |
+| F idle 00:40–01:20 | 370 | Paused | — | — | — | 26 / 37 / 43 | −1 | 0 | 1.48 |
+| D two windows 02:06:50–02:16:50 | 370 | About 440 | — | — | — | 71.5 / 89 / 93 | +44.5 | 6 | 2.45 |
+
+The collector prerequisites were unavailable on the workstation, so the CLI sampler replaced it. The baseline
+ended about 40 minutes before sign-in. Busy reportedly stayed near baseline during the gap. The generator was
+reduced twice as background sessions grew. The first C attempt accidentally applied a source filter and was
+discarded. In E, 100 returned rows matched the device count. The 533-session refusal demonstrates the count guard.
+Its +2 points give a useful comparison, with no claim of zero cost.
+
+After E, unfiltered polling continued until the automatic idle pause at 00:25:27. Busy returned to baseline
+within about 10 s. F was unattended. The login expired and the operator signed in again for D. Moving the tabs
+to separate windows interrupted browser collection. The operator interacted with both around 02:12 and 02:14.
+The other active windows had no reported browser errors. D has no HTTP status, read duration or handoff data.
+The 7.5-point difference between D and A is an observation with different workloads and times.
+
+Process snapshots every 30 s caught J-Wicket at 0–6.5% CPU. The added RE busy remains unattributed.
+Resident memory in MB was 52 at baseline, 64 in A, 79–80 in B/C, 77 in E and 88 in D. System memory stayed
+at 24–27%. Browser heap rose from 14.1 to 69.1 MB while instrumentation retained records. There were no
+recorded long tasks in the measured windows. The heap series cannot establish a leak.
+
+## vSRX results
+
+All windows occurred on December 14 UTC. Duration and completion gaps include delivered responses.
+A short wait for a joined result does not measure device acquisition time.
+
+| Window and UTC | Reads | Duration median / p95 / max (s) | Gap median (s) | RE median / p95 / max (%) | J-Wicket CPU median (%) | RES median (MB) | mgd (%) | CLI median / max (s) |
+| --- | ---: | --- | ---: | --- | --- | ---: | ---: | --- |
+| Baseline 03:05–03:15 | — | — | — | 9 / 10 / 10 | 0 | 31 | 0.1 | 0.49 / 0.71 |
+| A table 05:27–05:37 | 22 | 22.95 / 23.71 / 23.90 | 28.0 | 57 / 59 / 60 | 37.7 | 93 | 1.3 | 0.49 / 3.42 |
+| B matrix 05:38–05:48 | 21 | 23.16 / 23.93 / 24.21 | 28.2 | 57 / 60 / 61 | 40.4 | 73 | 1.4 | 0.63 / 1.58 |
+| C detail 05:49–05:59 | 21 | 23.12 / 24.10 / 24.19 | 28.1 | 57 / 60 / 60 | 41.2 | 75 | 1.5 | 0.55 / 3.22 |
+| E destination port 9001 06:00–06:10 | 53 | 6.32 / 7.17 / 7.30 | 11.3 | 50 / 53 / 54 | 29.9 | 93 | 1.2 | 0.61 / 3.39 |
+| F idle 06:10–06:20, last 5 min | — | — | — | 10 / — / — | 0 | 76 | 0 | 0.51 / 0.72 |
+| Idle 07:00–08:00 | — | — | — | 9 / 10 / 11 | 0 | 68 | 0.1 | 0.50 / 0.71 |
+| D window 1 20:21:42–20:31:45 | 21 | 3.37 / 23.73 / 23.79 | 28.5 | 56 / 59 / 60 | ~34 + 9 | 80 | — | No failures |
+| D window 2, same device | 21 | 23.08 / 23.67 / 23.88 | 28.5 | Same | — | — | — | — |
+| A8 table 21:15:38–21:25:42 | 21 | 23.90 / 24.98 / 25.18 | 29.0 | 55 / 58 / — | 19 + 5 | 65 | — | — |
+| B8 matrix 21:25:42–21:35:50 | 20 | 23.87 / 24.50 / 24.50 | 28.9 | 57 / 60 / — | 32 + 9 | 124 | — | — |
+| C8 detail 21:36:49–21:47:00 | 22 | 23.62 / 24.56 / 24.68 | 28.6 | 57 / 60 / — | 32 + 9 | 73 | — | — |
+
+Separate thread readings are shown with a plus sign. The control node stayed at 9–10% busy during the comparisons.
+The active node recovered over about 2–3 minutes. J-Wicket process CPU tracked much of the added load while mgd was
+near 1–1.5%. System memory stayed at 65–68%. Peak resident memory reached 130 MB in A, then settled at 68–76 MB
+versus 31 MB before sign-in. Repeated signed-in idle cycles are needed to separate retained allocations from growth.
+
+Earlier A attempts went hidden and paused. Only the visible fifth attempt counts. B included a 403 from the
+observer's probe and an idle pause at 05:48:24. C8 was restarted after clearing an accidental filter. B and C
+heap growth was confounded by observer buffering. After trimming at 05:59:40 the operator reported 37.2–37.8 MB
+through 13:47 UTC, an extended browser check beyond the morning device run. One 107 ms long task occurred in B.
+D recorded one 51 ms task in window 1 and four up to 57 ms in window 2.
+
+## Request accounting and timing
+
+- A and D each logged 22 summary and 22 list calls. In D, 21 paired completions shared a read timestamp.
+  Windows 1 and 2 had 15 and 6 joined responses, respectively, and 32 and 12 HTTP 429 responses.
+  That is 44 / (42 + 44) = **51.2%** of attempts refused, with a two-second Retry-After. The extra RPC pair
+  relative to 21 completed observations needs a window-boundary check. The log alone cannot assign it.
+- E's log was described as 108 filtered calls and 18 summaries for 53 reads. The [read path](../../../src/jwicket/live.py)
+  uses the same RPC name for a filtered count and a filtered list, with a separate unfiltered gauge cached for
+  30 s. The dev9 fixture at an 11.3 s cadence produced 53 counts, 53 lists and 18 gauges. At 54 reads it produced
+  54 + 54 + 18. Classify the actual calls by summary flag and filters and reconcile the two extra calls before
+  alleging duplicate lists. Unfiltered and filtered payloads were about 650 KB and 142.5 KB.
+- The post-completion delay yielded 2.1 and 5.3 fresh reads/min on vSRX A and E and 4.2 and 8.2 on SRX4100 A
+  and E. Multiplying median added busy by median gap gives approximate E/A ratios of 35% and 28%. These products
+  of medians are rough comparisons. They do not measure process CPU seconds or separate fixed and per-row costs.
+- Bringing the observed +37 to +15 at the same cadence would require about **59.5%** less incremental busy.
+  Changing the default interval alone would leave the five-second B1 test outstanding.
+
+### Independent fixture checks
+
+Tests used tagged dev9 source and synthetic inputs. Local loopback HTTP clients followed the Sessions delay,
+including the larger of five seconds and Retry-After after a 429. The second client started about 20 ms later
+in the same web session with identical query and limit. The table counts list starts in the first 28 seconds,
+including reads that finished later. Timer scheduling can alter outcomes near a boundary.
+
+| Artificial list delay | One client, start offsets (s) | Two clients, start offsets (s) |
+| --- | --- | --- |
+| 23 s | 0.006 | 0.014 |
+| 9.23 s | 0.025, 14.268 | 0.014, 10.034, 24.254 |
+
+With 23 s reads, the second client timed out twice, then joined at about 20 s. With 9.23 s reads its first retry
+arrived around 10 s, after the original had finished and outside the 1.5 s start-based reuse window. This can
+increase device reads despite the single list slot. It is a **hypothesis** for SRX4100 D. See
+[server handoff](../../../src/jwicket/api.py) and [browser scheduling](../../../src/jwicket/static/js/views/sessions.js).
+
+A separate 23 s experiment sent one immediate duplicate and another at +20 s. All four revisions returned a
+busy 429 after five seconds for the early request. The late request returned 429 on dev8 and 728ad4f (PR 162's
+parent), then 200 with matching data and original timestamp on 1364909 and dev9. Only the waiter received both
+joined and reused flags. Each experiment used one count and one list. The operator's offline replay separately
+reported 9/9 handoff checks and avoided 429s in 12/32 trials across three of eight timing cases.
+
+## Rates, visibility and navigation
+
+**vSRX.** Independent deltas for 19 intervals used browser receipt times. Maximum forward/reply errors were
+0.042% / 0.051% for packets and 0% / 0.241% for bits. Receipt and whole-second device intervals differed by up
+to 2.6%. Forward traffic was 48–66 pps and 0.20–0.25 Mbit/s, reply 41–47 pps and 0.39–0.45 Mbit/s. Partial
+coverage included 382/383 sessions. Dev8 C8 remained at 390/390 awaiting another sample. No false zeros or
+stale rates were reported during active observation. Rates across interruption were withheld.
+
+**SRX4100.** C used 370 flows, so the nominal long-run forward rate was **370 / 20 = 18.5 pps**. The observed
+20.58–20.77 pps is 11.2–12.3% higher. The 20 pps reference corresponds to 400 flows. A 13 s receipt interval
+can cover only part of a 20 s send cycle. Compare actual transmitted packets and aligned counter deltas over
+multiple cycles before deciding accuracy. Reply traffic was zero as expected. The first visible rate may
+have inherited a prior observation. A cold fixture began with all 370 rows pending.
+
+| View | Time blank | Longest reported blank |
+| --- | ---: | ---: |
+| vSRX dev9 B and C | 63–65% | — |
+| vSRX dev8 B8 / C8 | 64.6% / 63.4% | — |
+| SRX4100 B | 33.1% | 15.5 s |
+| SRX4100 C | 25.1% | 13.5 s |
+
+[Spec 009 §6.3](../../specs/009-zone-pairs.md#63-directional-measurement) expires displayed traffic at twice the delay.
+With the default delay, any completion gap over 10 s can blank the view. A timely request may retain compact
+counters for under 30 s from request start. Track static availability, live rate coverage and observation age
+separately. Keeping a dated static view visible would improve continuity without changing data freshness.
+
+**Detail loss.** Only 19.5% of nonblank C samples on the SRX4100 retained the selected pair, host,
+Unidentified application and page 2, about 85 seconds. Both vSRX builds retained the selection. A synthetic
+370-row [widget](../../../src/jwicket/static/js/widgets/zonepairs.js) with a 13.1 s gap preserved it through
+45 normal refreshes including display expiry. A temporary same-scope inventory error cleared the pair and
+filters. A refused list followed by success also reverted to the matrix. Neither trigger is confirmed on
+hardware. Capture inventory state, session panel status and selection transitions together.
+
+## Remaining observations
+
+| Draft finding | Interpretation and next check |
+| --- | --- |
+| 2. Counter reset and churn | Six synthetic resets reportedly understated rates by 82–97%. [Continuity checks](../../../src/jwicket/static/js/zonepairs.js) already compare identity, tuple, policy, role, age and start time or estimated start. Fixture checks rejected changed identity, lower age and lower counters. A reset followed by recovery above the prior value can be indistinguishable from normal growth without a separate discontinuity signal. |
+| 3. Cache hits | The operator's synthetic replay reported 42% unavailable rates against 0.5% previously, with older results up to 33% wrong. Ordinary reused responses cannot create fresh observations. Joined deliveries can contribute once. A 23 s acquisition outlasts the ordinary reuse window. |
+| 4. Late poll | An extra render before an age tick is inferred from replay. Recheck with throttled timers. |
+| 5. Inventory compatibility | vSRX rejected the tenants element. The fallback worked. |
+| 7. TLS | The report counted 223 certificate errors and 214 requests. [HTTP/1.0 closes each connection](../../../src/jwicket/web/server.py) by design. Failed handshakes cannot be paired to successful requests by these totals. |
+| 9 and 16. Labels | Singular host count is incorrect. A simulated idle Sessions page reproduced 3,420 s elapsed with **zero** network sends. The [API](../../../src/jwicket/static/js/api.js) waits for activity after the view starts its timer. |
+| 10 and 11. Diagnostics and pressure | dev9 has no stage timing and does not apply the pressure level to reads. [PR 164](https://github.com/robertsonc/jwicket/pull/164) adds timing and observation identity for further testing. |
+| Offline parser | The operator used Python 3.9.6 and lxml 4.9.3 on an M2 Max, plus stdlib checks on 3.12 and 3.13. Faster normalization of already parsed XML cannot establish how much CPU the transport or XML decoding consumed. |
+
+## Safety and follow-up
+
+The operator reported no monitored abort. vSRX SPU stayed at 0–1%, the worst timed CLI was 3.42 s and management
+ping had no loss. The through-device canary began about 06:11, after the morning polling windows, and later
+recorded 54,389 replies per pair without loss. On the SRX4100, busy ≥90% appeared only as isolated samples.
+The worst timed CLI was 2.71 s. Management ping received 16,154/16,154 replies, maximum 33.2 ms. The outbound
+management connection remained established at checks and only the two prior license alarms were reported.
+The operator reported removing the temporary policy and two address entries with confirmed commits and an
+empty comparison to the pre-run configuration. Management ping cannot establish forwarding-path safety.
+
+1. Instrument original reads and deliveries separately, count summary, gauge and list RPCs, and measure CPU
+   alongside wall time. Repeat D with both windows recorded and count distinct observations per authorized query.
+2. Follow the [load plan](../../test-plans/srx4100-re-load.md) with matched baselines, a path canary from the
+   start, aligned clocks and the actual cap. Include five-second and one-minute means, medians, maxima, refusals
+   and every list duration. Compare 5, 10, 15 and 30 s separately. Keep 5 s as the B1 condition.
+3. Apply pressure backoff and evaluate selective acquisition. Preserve authorization boundaries between logins.
+   Verify static display expiry, selection recovery, idle behavior and counters across interruption.
+4. If attributing a change to Phase 1, alternate builds on the same device and workload. For strict PR attribution
+   compare the merge with its parent. Record generator counts over the same intervals as device and browser samples.
+
+No release, cap, polling default, acceptance criterion or historical evidence was changed by this record.
