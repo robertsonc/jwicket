@@ -224,3 +224,6 @@ empty comparison to the pre-run configuration. Management ping cannot establish 
    compare the merge with its parent. Record generator counts over the same intervals as device and browser samples.
 
 No release, cap, polling default, acceptance criterion or historical evidence was changed by this record.
+
+The operator's full report, with six charts and the sanitised per-read and RE-busy data behind them, is in
+[`operator-report/`](operator-report/README.md). Its figures are operator-reported, like the aggregates above.
