@@ -94,6 +94,13 @@ class SessionCostTests(unittest.TestCase):
         for key in ("busy_1m", "busy_5s"):
             self.assertIsNone(step[key]["added_points"])
 
+    def test_invalid_acquisition_and_timestamp_types(self) -> None:
+        for index, invalid in [(0, {"emulate": 1}), (4, {"utc": None})]:
+            rows = trace()
+            rows[index].update(invalid)
+            with self.assertRaises(TypeError):
+                cost.compare(rows, 480)
+
     def test_reject_ambiguous_or_incomplete_comparisons(self) -> None:
         for index, changes in [
             (9, {"aborted": "stopped"}), (2, {"flows": 370}), (7, {"kind": "read"}),

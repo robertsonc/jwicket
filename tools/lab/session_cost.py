@@ -27,7 +27,7 @@ def number(value: Any) -> Optional[float]:
 def stamp(row: Record) -> datetime:
     raw = row.get("utc")
     if not isinstance(raw, str):
-        raise ValueError("missing UTC timestamp")
+        raise TypeError("missing UTC timestamp")
     value = datetime.fromisoformat(raw.replace("Z", "+00:00"))
     if value.tzinfo is None:
         raise ValueError("missing timezone")
@@ -120,7 +120,7 @@ def compare(records: List[Record], flows: int) -> Record:
         raise ValueError("expected a single run")
     emulated = records[0].get("emulate")
     if not isinstance(emulated, bool):
-        raise ValueError("unknown acquisition method")
+        raise TypeError("unknown acquisition method")
     if records[-1].get("aborted") or any(r["kind"] == "abort" for r in records):
         raise ValueError("aborted run")
     sizes = [i for i, r in enumerate(records) if r["kind"] == "size" and r.get("size") == flows]
@@ -192,7 +192,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     try:
         with args.samples.open(encoding="utf-8") as stream:
             result = compare([json.loads(line) for line in stream if line.strip()], args.flows)
-    except (OSError, ValueError, OverflowError):
+    except (OSError, TypeError, ValueError, OverflowError):
         parser.error("expected a complete, unambiguous single-operator trace at the requested size")
     print(json.dumps(result, indent=2, allow_nan=False))
 
