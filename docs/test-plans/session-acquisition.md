@@ -40,6 +40,52 @@ elements. It excluded J-Wicket session normalization, HTTP and browser work. The
 experiments][b1] used a 1,000-match cap. Today's 500-match guard would reject the large
 unfiltered cases. They cannot qualify the new build or isolate SPU, mgd or wire time.
 
+## Compare idle and active load offline
+
+Run [session_cost.py](../../tools/lab/session_cost.py) from the repository root on a single
+phase-2 JSONL recording. It reads an existing file and prints aggregates. It never contacts
+a device, changes polling or decides B1. Use the same generated load for all compared steps.
+
+```sh
+raw=docs/evidence/2026-12-07-srx4100-re-load-b1-500/raw
+python3 tools/lab/session_cost.py "$raw/samples.jsonl" --flows 480
+python3 tools/lab/session_cost.py "$raw/repeat/samples.jsonl" --flows 480
+```
+
+The comparison uses the no-read tail after the final sign-out at that generator size, up to
+the next size or generator stop. It subtracts the idle **mean busy** from each sign-in
+window's mean busy separately for the five-second and one-minute RE figures. Medians are
+reported separately. The one-minute series can carry load from the preceding step. The
+existing recordings include no matched pre-step baseline at 480 flows. Inspect sample
+coverage, maximum sampling gap, recovery and background load before interpreting differences.
+
+| Verified December 7 recording | Matching range | Added points, five-second mean | Added points, one-minute mean | Distinct lists | Median completion gap (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First full | 528–652 | 12.48 | 10.63 | 16 | 18.90 |
+| First filtered | 100 | 6.16 | 5.79 | 37 | 7.18 |
+| Repeat full | 521–636 | 11.01 | 9.60 | 17 | 19.02 |
+| Repeat filtered | 100 | 5.60 | 5.55 | 40 | 7.15 |
+
+The historical reader ran off the box. The filtered workload returned a smaller subset.
+These differences support testing explicit filters on the actual daemon. They do not predict
+a CPU reduction on the SRX4100 at a given match count.
+
+For #169, use a single-operator recording with one query per step. The existing driver marks
+`480:one` and `480:filtered` for its default five-second delay. The analyzer also accepts
+`480:summary` for `rows=none` and an explicit delay suffix on each mode, e.g. `480:filtered:15`.
+Compare actual 5, 10, 15 and 30 s post-response waits in separate windows. Only 5 s applies
+to B1. The suffix records the planned wait. It cannot change the driver or simulate other
+measurements. The summary and alternate-delay inputs have synthetic test coverage only.
+
+For each window, successful delivery times include joins and cache hits. Compare attempts,
+429s, refusals and timed successes. The median gap uses the first logged completion of each
+distinct successful list, including any intervening failures. Emulation lists are individual
+reads. For HTTP, an original and its joined copy share a sample ID. An ordinary cache hit adds
+no observation. Summary-only successes count as deliveries with no list. Without valid IDs
+the HTTP list count and gap are unknown. Missing CPU values yield null deltas if either side
+has no valid samples. The tool rejects aborted, overlapping and direct-pull windows. Keep raw
+traces in the lab and review aggregates before sharing.
+
 ## Acquisition options
 
 The statements about syntax and field shapes below are verified against the linked documentation
