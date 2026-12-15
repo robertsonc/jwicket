@@ -4,7 +4,8 @@
 
 Keep dev9 available for lab evaluation. Leave [B1 and Q-LOAD-02](../../governance.md#q-load-04-read-pressure-back-off) open.
 On the SRX4100, the default Sessions table added **37 percentage points** of median routing-engine (RE) busy at just 425–435 rows.
-The longest recorded unfiltered read took 15.81 s. The extra load warrants investigation even though all 134 measured
+A separate calculation from the archived samples gives **+33.83 points of mean RE busy** in the same window
+and **+17.00** with a 100-row filter, both above the 15-point budget. The longest recorded unfiltered read took 15.81 s. The extra load warrants investigation even though all 134 measured
 unfiltered reads in A–C completed within 20 s. Window D has no browser timings.
 
 The vSRX comparison found similar RE busy on both builds. On dev9, Zone pairs showed rates through long reads
@@ -13,11 +14,12 @@ The SRX4100 ran only dev9, so the effect of [PR 162](https://github.com/robertso
 
 ## Evidence and decision boundaries
 
-This record transcribes the lab operator's two-platform draft, corrects its arithmetic and interpretation,
-and adds separately identified fixture experiments. The live aggregates below are **reported**. The source
-charts, browser read files, five-second series, results log, raw process and RPC samples and original offline
-harness outputs were unavailable for independent review. Raw lab addresses, account details and device logs are
-excluded. There is no certification or acceptance status change.
+This record distinguishes lab observations, independent calculations from archived samples and synthetic
+fixture experiments. The [operator's report](operator-report/README.md) includes six charts and sanitized
+data. Where interpretations differ, this review uses the corrected UTC series and the flow count at each
+observation. The [running log](operator-report/data/results_log.txt) predates the final clock correction.
+The raw process and RPC logs and original offline harness outputs remain outside this record. No device
+run was repeated for this review. There is no certification or acceptance status change.
 
 | Question | Evidence | Decision |
 | --- | --- | --- |
@@ -29,8 +31,8 @@ excluded. There is no certification or acceptance status change.
 | B1 | 31–37 points added in A–C versus 15 budgeted. All measured A–C lists within 20 s. | Adverse below-cap evidence. Neither part is qualified at 500 matches. |
 
 B1 specifies one operator, 500 matching sessions, a five-second delay after completion, at most 15 additional
-points of sustained RE busy, each list within 20 s and no abort. This report compares **medians of five-second
-samples** with an earlier baseline under a different generator count. The [December 7 record](../2026-12-07-srx4100-re-load-b1-500/README.md)
+points of sustained RE busy, each list within 20 s and no abort. The operator compared **medians of five-second
+samples** with an earlier baseline under a different generator count. The means below use that same baseline. The [December 7 record](../2026-12-07-srx4100-re-load-b1-500/README.md)
 used means of five-second and one-minute counters and an off-box emulated reader. Its 505–561 rows, 14.2 s median,
 17.7 s maximum and roughly 12–13 added points were recorded under the earlier guard. Those differences prevent a
 causal comparison. Two windows in one login do not exercise B2's four operators.
@@ -69,8 +71,33 @@ offset changed window medians by up to 1.5 points. A dash indicates an unavailab
 | F idle 00:40–01:20 | 370 | Paused | — | — | — | 26 / 37 / 43 | −1 | 0 | 1.48 |
 | D two windows 02:06:50–02:16:50 | 370 | About 440 | — | — | — | 71.5 / 89 / 93 | +44.5 | 6 | 2.45 |
 
+### Independent SRX4100 load calculation
+
+For each UTC window above, include both endpoints of the [corrected series](operator-report/data/srx4100_re_busy_series.json).
+Compute the arithmetic mean of the recorded busy percentages and subtract the unrounded baseline mean.
+Each sample has equal weight. No values were interpolated. The largest interval inside any window was 6 s.
+The series reproduces the medians, maxima and counts at or above 90%. The reported RE p95 values also
+reproduce using the zero-based sorted index `floor(0.95 × (n − 1))`.
+
+| Window | Samples | Mean busy | Change from baseline, points |
+| --- | ---: | ---: | ---: |
+| Baseline | 598 | 28.94% | — |
+| Refused | 27 | 29.93% | +0.99 |
+| A | 123 | 62.76% | +33.83 |
+| B | 118 | 59.97% | +31.04 |
+| C | 118 | 61.30% | +32.36 |
+| E | 118 | 45.94% | +17.00 |
+| F | 479 | 27.84% | −1.10 |
+| D | 120 | 66.51% | +37.57 |
+
+A–C exceed the budget by 16.04–18.83 points on these means. E exceeds it by 2.00 points. D exceeds A by
+3.74 points on means and 7.5 on medians. The workloads and times differ, so neither comparison isolates
+the cost of a second window. These samples cannot reconstruct the separate one-minute counter. Across
+all 3,197 samples, 36 reached 90% or more, with no two consecutive. The maximum was 97% at 00:23:34,
+after E and before the automatic pause. A 50 s gap between 01:21:46 and 01:22:36 lies outside the windows.
+
 The collector prerequisites were unavailable on the workstation, so the CLI sampler replaced it. The baseline
-ended about 40 minutes before sign-in. Busy reportedly stayed near baseline during the gap. The generator was
+ended about 40 minutes before sign-in. The mean for 22:55–23:30 was 27.93% across 419 samples. The generator was
 reduced twice as background sessions grew. The first C attempt accidentally applied a source filter and was
 discarded. In E, 100 returned rows matched the device count. The 533-session refusal demonstrates the count guard.
 Its +2 points give a useful comparison, with no claim of zero cost.
@@ -79,7 +106,6 @@ After E, unfiltered polling continued until the automatic idle pause at 00:25:27
 within about 10 s. F was unattended. The login expired and the operator signed in again for D. Moving the tabs
 to separate windows interrupted browser collection. The operator interacted with both around 02:12 and 02:14.
 The other active windows had no reported browser errors. D has no HTTP status, read duration or handoff data.
-The 7.5-point difference between D and A is an observation with different workloads and times.
 
 Process snapshots every 30 s caught J-Wicket at 0–6.5% CPU. The added RE busy remains unattributed.
 Resident memory in MB was 52 at baseline, 64 in A, 79–80 in B/C, 77 in E and 88 in D. System memory stayed
@@ -106,6 +132,14 @@ A short wait for a joined result does not measure device acquisition time.
 | B8 matrix 21:25:42–21:35:50 | 20 | 23.87 / 24.50 / 24.50 | 28.9 | 57 / 60 / — | 32 + 9 | 124 | — | — |
 | C8 detail 21:36:49–21:47:00 | 22 | 23.62 / 24.56 / 24.68 | 28.6 | 57 / 60 / — | 32 + 9 | 73 | — | — |
 
+The [morning RE series](operator-report/data/re_busy_series.json) has 4,320 samples on each node.
+Using the exact windows in [the chart script](operator-report/data/charts.py), the active node averaged
+56.78%, 56.76%, 56.07% and 50.44% in A, B, C and E against 9.33% at baseline. The control means were
+9.37–9.62%. The [117 archived timings](operator-report/data/browser_reads.txt) reproduce the four read
+counts and maxima. The median of the rounded A durations is 22.955 s. Differencing consecutive sums
+of start offset and duration gives median gaps of 28.01, 28.18, 28.14 and 11.345 s. The evening D and
+dev8 results rely on the operator's log, outside the archived morning series.
+
 Separate thread readings are shown with a plus sign. The control node stayed at 9–10% busy during the comparisons.
 The active node recovered over about 2–3 minutes. J-Wicket process CPU tracked much of the added load while mgd was
 near 1–1.5%. System memory stayed at 65–68%. Peak resident memory reached 130 MB in A, then settled at 68–76 MB
@@ -131,7 +165,7 @@ D recorded one 51 ms task in window 1 and four up to 57 ms in window 2.
 - The post-completion delay yielded 2.1 and 5.3 fresh reads/min on vSRX A and E and 4.2 and 8.2 on SRX4100 A
   and E. Multiplying median added busy by median gap gives approximate E/A ratios of 35% and 28%. These products
   of medians are rough comparisons. They do not measure process CPU seconds or separate fixed and per-row costs.
-- Bringing the observed +37 to +15 at the same cadence would require about **59.5%** less incremental busy.
+- Reaching +15 from A at unchanged cadence would require about **55.7%** less added busy on means or **59.5%** on medians.
   Changing the default interval alone would leave the five-second B1 test outstanding.
 
 ### Independent fixture checks
@@ -165,11 +199,13 @@ to 2.6%. Forward traffic was 48–66 pps and 0.20–0.25 Mbit/s, reply 41–47 p
 coverage included 382/383 sessions. Dev8 C8 remained at 390/390 awaiting another sample. No false zeros or
 stale rates were reported during active observation. Rates across interruption were withheld.
 
-**SRX4100.** C used 370 flows, so the nominal long-run forward rate was **370 / 20 = 18.5 pps**. The observed
-20.58–20.77 pps is 11.2–12.3% higher. The 20 pps reference corresponds to 400 flows. A 13 s receipt interval
-can cover only part of a 20 s send cycle. Compare actual transmitted packets and aligned counter deltas over
-multiple cycles before deciding accuracy. Reply traffic was zero as expected. The first visible rate may
-have inherited a prior observation. A cold fixture began with all 370 rows pending.
+**SRX4100.** The [operator's timestamped observations](operator-report/README.md#8-zone-pairs-accuracy-and-continuity)
+span a generator change. At 23:57:49 the pair had 400 sessions and showed 20.77 pps against a nominal
+400 / 20 = 20.0 pps (+3.85%). At 00:00:20 C had 370 and showed 20.58 pps against **370 / 20 = 18.5 pps**
+(+11.24%). A 13 s interval covers part of a 20 s send cycle. Compare actual transmitted packets and aligned
+counter deltas over multiple cycles at a stable flow count before deciding accuracy. Reply traffic was zero
+as expected. The first visible rate may have inherited a prior observation. A cold fixture began with all
+370 rows pending.
 
 | View | Time blank | Longest reported blank |
 | --- | ---: | ---: |
@@ -225,5 +261,6 @@ empty comparison to the pre-run configuration. Management ping cannot establish 
 
 No release, cap, polling default, acceptance criterion or historical evidence was changed by this record.
 
-The operator's full report, with six charts and the sanitised per-read and RE-busy data behind them, is in
-[`operator-report/`](operator-report/README.md). Its figures are operator-reported, like the aggregates above.
+The [dev10 implementation draft](https://github.com/robertsonc/jwicket/pull/174) tracks the follow-up
+under issues [#166–#173](https://github.com/robertsonc/jwicket/issues?q=is%3Aissue%20dev10).
+Its fixture results are separate from the dev9 device observations.
