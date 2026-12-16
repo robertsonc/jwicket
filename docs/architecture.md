@@ -994,8 +994,8 @@ RPC for these views. Every read costs the device something, and Junos logs every
 | --- | --- | --- | --- |
 | Inventory (`/api/inventory`) | 1 per 2 s | 3: `get-software-information`, `get-configuration` (filtered), `get-chassis-cluster-status`. When the full filter is rejected or refused, 1 more `get-configuration` (the minimal filter) and, if that read succeeds and the cluster reply is not recognised, 1 for the MNHA peer fields | Read on load, scope change and refresh; not polled |
 | Export (`/api/export`) | 1 per 2 s, its own bucket | 3, the same read | On demand |
-| Flow sessions (`/api/sessions`, the list) | 1 per 1.5 s | 2: a (filtered) summary, then the rows. With a filter, plus one unfiltered summary at most every 30 s. When the match count is not known to be at most 500 the rows are skipped and the poll costs 1 RPC, plus the gauge when due (B6). | A list makes the SPUs send every matching session to the routing engine. A 2015 community-forum reply quoting the title of Juniper KB28956 says a large pull can drive routing-engine CPU to zero idle ([kb28956-thread]; the KB itself was not read). |
-| Session gauge (`/api/sessions?rows=none`, the Overview) | 1 per 1.5 s, its own bucket, so it never makes a Sessions poll answer 429 or the reverse | 1 unfiltered summary, or 0 when the gauge was read in the last 5 s; it takes no filters | A summary only; no session list |
+| Flow sessions (`/api/sessions`, the list) | 1.5 s at normal load, otherwise 3 s | A summary and, when admitted, the rows. A device filter can add one unfiltered gauge per 30 s. The cap is 500 at normal load and 200 at elevated or unknown load. High load refuses unfiltered lists before any RPC and requires an explicit filtered count of at most 100 per node. | A list makes the SPUs send every matching session to the routing engine. A 2015 community-forum reply quoting the title of Juniper KB28956 says a large pull can drive routing-engine CPU to zero idle ([kb28956-thread]; the KB itself was not read). |
+| Session gauge (`/api/sessions?rows=none`, Overview and pressure holds) | Separate bucket, 1.5 s normally or 5 s at high pressure | One unfiltered summary, free on cache hit (5 s cache, 30 s at high pressure) | A summary only; no session list |
 | System health (`/api/health`, the Overview) | 1 per 5 s | 2: `get-route-engine-information`, `get-performance-summary-information` | Unmeasured |
 | Log sources (`/api/logs/sources`) | No floor; bounded by its cache: a success for 60 s, a denied or unsupported read for 60 s, another failure for 10 s | 1 `get-configuration` on a cache miss, plus 1 `get-software-information` at most every 10 min | Small configuration subtrees |
 | Log file (`/api/logs?source=file:...`) | 1 per 1.5 s per source; while the sources cannot be read, 1 per 1.5 s for all sources together | 1 `get-log`, plus the sources refresh: 1 `get-configuration` at most every 60 s and 1 `get-software-information` at most every 10 min | `get-log` returns the whole file; there is no offset or tail parameter (**verified**, [yang-log], [show-log]). Default file size is 1 MB before rotation ([syslog-ov]). |
@@ -1004,8 +1004,8 @@ RPC for these views. Every read costs the device something, and Junos logs every
 
 Every log parameter is checked before any device read, so a malformed request costs no RPC and no
 read slot. A request that waits more than 5 s for the operator's previous read gets 429 instead of
-queuing. A request identical to one the same web session made within the floor (another tab, say;
-not system health or export) gets that read instead, at no device cost ([section 3.3](#33-a-read)).
+queuing. An identical Sessions request in the same web session at the same pressure level
+can reuse a read started within 1.5 s, even when admission floors are longer ([section 3.3](#33-a-read)).
 The server suggests a 5 s interval to the browser (`suggested_interval_s`; 10 s for health; for a
 session list, three times that read's `read_s` and at least 15 s, Spec 004 section 5.5), and
 the browser stops polling while its tab is hidden
@@ -1017,14 +1017,16 @@ the browser stops polling while its tab is hidden
 measure the existing list path. A result keeps its opaque sample ID and original durations through
 the normal reuse window. Each response carries its own JSON encoding time. The view retains at
 most 20 sample IDs and numeric stage measurements for the current query, in memory. Expanding
-diagnostics makes no requests. A five-second wait starts after the previous response, so a
-five-second delay plus a two-second read already yields about seven seconds between receipts.
+diagnostics makes no requests. Auto starts its wait after each reply. A 30 s or 60 s selection
+can extend that wait. On a pressure 429 the list waits for both its paced deadline and
+`Retry-After` while the gauge alone can refresh every 15 s.
 See the [acquisition comparison](test-plans/session-acquisition.md) for measured historical costs
 and open questions about alternative sources.
 
-**Worked estimate (inferred).** One operator on the session list with a filter at 5 s sends about
-26 RPCs a minute, so about 26 `UI_NETCONF_CMD` lines a minute land in every syslog file that takes
-LOG_AUTH at info. Four operators send about 100. One operator tailing a log file near its 1 MB
+**Worked estimate (inferred).** A two-second filtered read and a 15 s Auto wait give a 17 s
+cycle, about 3.5 lists per minute. That is about seven summary and list calls plus up to two extra
+table-wide summaries per minute. Each call can add a `UI_NETCONF_CMD` line to the log.
+One operator tailing a log file near its 1 MB
 rotation size at 5 s moves up to about 12 MB a minute through mgd. These numbers decide whether real
 events rotate out of `messages` sooner and whether a small routing engine keeps up; Q-LOAD-01,
 Q-LOAD-02 (session pulls at 1k, 5k and 20k sessions, which validates the cap; lowered from 5,000 to 1,000 on 2026-12-07 after [Q-LOAD-04 phase 2](evidence/2026-12-07-srx4100-re-load-phase2/README.md), then to 500 the same day after [B1 at the cap](evidence/2026-12-07-srx4100-re-load-b1-at-cap/README.md) and [B1 at about 500](evidence/2026-12-07-srx4100-re-load-b1-500/README.md)) and Q-LOAD-03

@@ -33,7 +33,6 @@ read's payload (``meta.reused``) instead of a 429; see ``api.reuse_or_wait``.
 
 from __future__ import annotations
 
-import math
 import secrets
 import threading
 import time
@@ -345,8 +344,9 @@ def sessions_interval_s(read_s: float) -> int:
     ``SESSIONS_READ_PACE`` times the read, and never under ``SESSIONS_SUGGESTED_S``. The read time runs
     from the counted summary to the end of the list, including any wait for the daemon's list slot,
     so another operator's list also lengthens the wait."""
-    # The millisecond allowance keeps float error from adding a second (3 x 23.0000000001 is 69).
-    return max(SESSIONS_SUGGESTED_S, int(math.ceil(SESSIONS_READ_PACE * max(0.0, read_s) - 0.001)))
+    # Use the same millisecond precision as meta.read_s. Even 17.001 s must round up.
+    read_ms = max(0, round(read_s * 1000))
+    return max(SESSIONS_SUGGESTED_S, (SESSIONS_READ_PACE * read_ms + 999) // 1000)
 
 
 def _read_table(

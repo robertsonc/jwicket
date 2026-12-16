@@ -70,12 +70,26 @@ The historical reader ran off the box. The filtered workload returned a smaller 
 These differences support testing explicit filters on the actual daemon. They do not predict
 a CPU reduction on the SRX4100 at a given match count.
 
-For #169, use a single-operator recording with one query per step. The existing driver marks
-`480:one` and `480:filtered` for its default five-second delay. The analyzer also accepts
-`480:summary` for `rows=none` and an explicit delay suffix on each mode, e.g. `480:filtered:15`.
-Compare actual 5, 10, 15 and 30 s post-response waits in separate windows. Only 5 s applies
-to B1. The suffix records the planned wait. It cannot change the driver or simulate other
-measurements. The summary and alternate-delay inputs have synthetic test coverage only.
+For #169, use a single-operator recording with one query per step. The [driver] labels full
+and filtered steps `480:one` and `480:filtered` at 480 generated flows. HTTP polling follows
+the server's suggestion. After #176, a session list suggests three times its read duration,
+rounded up to whole seconds, with a 15 s floor. The analyzer also accepts `480:summary`
+for `rows=none` and explicit settings of 5, 10, 15, 30 or 60 s, such as `480:filtered:30`.
+The suffix describes the planned setting and cannot change the driver's behavior. Summary
+and alternate-setting inputs have synthetic test coverage only.
+
+| Field | What it measures |
+| --- | --- |
+| `nominal_delay_s` | Explicit setting from the step label. Unsuffixed HTTP steps return `null`, even if all suggestions agree. The unsuffixed NETCONF emulator has a fixed 5 s default unless a recorded delay contradicts it. |
+| `suggested_interval_s` | Server suggestions on individual deliveries, including count-only replies when supplied. |
+| `requested_delay_s` | Driver waits from `delay_s` after applying the floor and any retry rules. A step ending can shorten the final wait. Older recordings omit this field. |
+| `estimated_delay_s` | Estimated time from a completion to the next start. Subtract the later request's duration from the difference between adjacent UTC completion stamps. Include errors and refusals in order. Missing durations and negative results yield no estimate for that pair. |
+
+The last three fields give the valid count, minimum, median (`p50`) and maximum in seconds.
+When the count is zero, the three statistics are `null`. For example, two reads completed
+33.3 s apart with an 8.3 s second read imply a wait of about 25 s. Logging overhead, clock
+adjustments and time rounding affect that estimate. Compare coverage against all requests
+for suggestions and requested waits, and against adjacent pairs for estimates.
 
 For each window, successful delivery times include joins and cache hits. Compare attempts,
 429s, refusals and timed successes. The median gap uses the first logged completion of each
@@ -83,8 +97,10 @@ distinct successful list, including any intervening failures. Emulation lists ar
 reads. For HTTP, an original and its joined copy share a sample ID. An ordinary cache hit adds
 no observation. Summary-only successes count as deliveries with no list. Without valid IDs
 the HTTP list count and gap are unknown. Missing CPU values yield null deltas if either side
-has no valid samples. The tool rejects aborted, overlapping and direct-pull windows. Keep raw
-traces in the lab and review aggregates before sharing.
+has no valid samples. The tool rejects aborted, overlapping and direct-pull windows. Any
+recorded zero short-window `cpu-idle` sample rejects the entire run under [the load plan][plan]
+section 5, even if the recorder missed the abort marker. Verify all other stop conditions
+separately. Keep raw traces in the lab and review aggregates before sharing.
 
 ## Acquisition options
 
@@ -122,7 +138,9 @@ or write would need its own design and review.
    With no suitable pair, use a disposable vSRX for UI and collector checks and leave physical
    SRX4100 performance open.
 3. **Compare like with like.** On an approved lab build, use one visible tab, one operator,
-   one scope and the same five-second wait. Start with a matched idle baseline. Choose a stable
+   one scope and the same interval setting. Record the actual waits for each query because
+   the Auto, 30 s and 60 s choices can all yield longer waits after slower reads. Start
+   with a matched idle baseline. Choose a stable
    subset with an existing device selector. Alternate full and narrow windows within the guard,
    comparing the overlapping rows with that same subset selected in the browser. Record query
    scope, matched and returned counts, number of successes and failures, and background load.
@@ -137,13 +155,14 @@ or write would need its own design and review.
    paint. The diagnostics panel measures synchronous updates only.
 5. **Decide from the split.** If list time dominates, prioritize proven device selectors or
    test one pinned flow. If queue time dominates, examine concurrent operator demand. If browser
-   work dominates, profile row and matrix updates before changing acquisition. With a five-second
-   wait after completion, a five-second receipt gap requires a near-zero read time. Do not shorten
-   the delay to obscure this constraint. Check the [earlier vSRX log budget results][logcost] first.
+   work dominates, profile row and matrix updates before changing acquisition. A completed-read
+   gap includes both the wait and the next read. Check the [earlier vSRX log budget results][logcost]
+   before changing the cadence.
 
-B1 remains a separate one-operator test at 500 matches, with at most 15 additional percentage
-points of sustained RE busy, every list within 20 seconds, and no abort. Neither a management
-baseline nor a filtered sub-cap result qualifies B1. No acceptance gate is closed by this note.
+B1 remains a separate one-operator test at 500 matches with a five-second post-read wait,
+at most 15 additional percentage points of sustained RE busy, every list within 20 seconds,
+and no abort. A label alone cannot verify a wait. The [paced tests][plan] in section 9
+measure the new behavior and leave the existing five-second B1 condition open.
 
 [raw]: ../evidence/2026-12-07-srx4100-re-load-b1-500/raw/samples.jsonl
 [repeat]: ../evidence/2026-12-07-srx4100-re-load-b1-500/raw/repeat/samples.jsonl

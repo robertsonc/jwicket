@@ -200,11 +200,15 @@ other key is ignored):
 | `scope` | (not sent) | Only `root`; anything else is 400 |
 | `rows` | (not sent) | `list` (the default) or `none` (the summary-only read below); anything else is 400 "rows must be list or none" |
 
-**One poll:**
+**One poll at normal pressure.** The diagram uses the normal 500-match cap. Under elevated or
+unknown pressure the cap is 200 and the list floor rises to 3 s. At high pressure an unfiltered list
+gets a pressure 429 before any RPC. A filtered list needs an explicit count of at most 100 matches
+on every node. A missing, failed or larger count also gets a pressure 429. Recheck admission after
+counting and before the list RPC (5.8.3).
 
 ```mermaid
 flowchart TD
-    Q["GET /api/sessions with validated filters"] --> RU{"This web session read the same filters and limit under 1.5 s ago, or is reading them now?"}
+    Q["GET /api/sessions with validated filters"] --> RU{"This web session read the same filters and limit at this level under 1.5 s ago, or is reading them now?"}
     RU -- yes --> RR["200 with that read's payload, meta.reused (waits at most 5 s for a read in flight)"]
     RU -- no --> T{"Throttle: 1.5 s since this operator's last sessions read?"}
     T -- no --> E429["429 reason rate, Retry-After"]
@@ -223,9 +227,9 @@ flowchart TD
     FR -- yes --> FX["sessions.status = filter-rejected, rows = [ ], no list RPC"]
     FR -- no --> DS["sessions.status = that state, rows = [ ], no list RPC"]
     D -- no --> M{"matching count known?"}
-    M -- "yes, at most 5000" --> L["RPC 2: get-flow-session-information + filters<br/>parse, keep the first limit rows (sessions on a multi-node reply)"]
-    M -- "yes, above 5000" --> R["sessions.status = refused (reason over-limit), rows = [ ]"]
-    M -- no --> A{"filtered, and the gauge's active count at most 5000?"}
+    M -- "yes, at most 500" --> L["RPC 2: get-flow-session-information + filters<br/>parse, keep the first limit rows (sessions on a multi-node reply)"]
+    M -- "yes, above 500" --> R["sessions.status = refused (reason over-limit), rows = [ ]"]
+    M -- no --> A{"filtered, and the gauge's active count at most 500?"}
     A -- yes --> L
     A -- no --> CU["sessions.status = count-unknown (reason summary-failed, no-count-over-limit or no-count), rows = [ ]"]
 ```
@@ -244,19 +248,19 @@ answer "syntax error", which J-Wicket classifies as unsupported, is **inferred**
 state is used only for filtered requests. When the match count is unknown (the summary failed, for
 example by timing out, or its reply had no count), the answer is the status `count-unknown` with a
 `reason`, a message saying why, and no list RPC. The one exception there is a filtered request
-whose gauge active count is known and at most `MAX_UNFILTERED` (500): every match is an active session, so the match
-is bounded too. This closes open question 1.
+whose gauge active count is known and within the current cap at normal, elevated or unknown
+pressure. Every match is an active session, so the match is bounded too. This closes open question 1.
 
 `count-unknown` reasons, decided in this order:
 
 | `reason` | When | Extra fields | What it means for the next poll |
 | --- | --- | --- | --- |
 | `summary-failed` | The counted summary failed in a way other than denied or unsupported, a timeout included | `summary_status`: that summary's state | Transient: the next poll may count |
-| `no-count-over-limit` | Filtered; the filtered summary has no count, and the gauge reads more than `MAX_UNFILTERED` (500) active sessions | `active`: the gauge's count | Changes only as the table shrinks; a narrower filter does not help |
+| `no-count-over-limit` | Filtered; the filtered summary has no count, and the gauge's active count exceeds the current cap | `active`: the gauge's count | Changes only as the table shrinks; a narrower filter does not help |
 | `no-count` | Every other case: the summary has no usable count and no gauge bounds it | none | Permanent for this reply format |
 
-Each also carries `max_listed: 5000` and `rows: []`. `refused` carries `reason: "over-limit"` and
-`max_listed: 5000`. `filter-rejected` carries `summary_status` (`denied` or `unsupported`), `filters`
+Each also carries `max_listed` and `rows: []`. `refused` carries `reason: "over-limit"` and
+`max_listed`. This panel field records the cap used for the decision. `filter-rejected` carries `summary_status` (`denied` or `unsupported`), `filters`
 (the same dict as `meta.device_filters`, keyed by RPC parameter name) and the message "The device did
 not accept the filtered read (`<k>=<v>`, ...) although it reads the whole table. Remove the device
 filters, or filter in the browser instead." The browser maps the RPC parameter names back to query
@@ -276,6 +280,7 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
            "timing_ms": {"summary_rpc": 35.1, "list_wait": 0.012, "list_rpc": 450.5,
                          "normalize": 7.3, "read_total": 493.8}},
   "summary": {"status": "ok", "active": 1342, "max": 65536, "failed": 0, "matching": null,
+              "valid": 1300, "invalidated": 42,
               "read_at": "2026-11-24T05:59:41Z", "cached": true},
   "matching": 87,
   "sessions": {"status": "ok", "rows": ["<session row>"], "returned": 87, "sessions_returned": 87,
@@ -283,12 +288,15 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
 }
 ```
 
-- `meta.max_listed` is always 500 (`MAX_UNFILTERED`, 7.4) and `meta.rows` is `list` or `none`.
+- `meta.max_listed` reflects the pressure level when the original reply was built (500, 200 or 100).
+  It can differ from the guard's limit if the level changes during a read. `meta.rows` is `list` or `none`.
 - `summary` is the table-wide gauge (`active`, `max`, `failed`, `matching` from the reply that
   produced it) or a panel error `{status, message}`. An ok gauge also has `read_at`, the time it was
   read, and `cached`: `true` when this response reused the gauge (a filtered poll within 30 s of
-  the gauge's read, or a summary-only read within 5 s of it), `false` when this response read it. That
-  answers open question 10. `active`, `max` and `matching` are the largest node's values. `failed` is
+  the gauge's read, or a summary-only read within 5 s of it, 30 s at high pressure), `false` when this response read it. That
+  answers open question 10. `active`, `max` and `matching` are the largest node's values.
+  `valid` and `invalidated` are separate counts where reported, otherwise `null`. On a cluster,
+  each is a per-field maximum across nodes, so their sum can differ from `active`. `failed` is
   the sum over the SPUs of one node; with more than one node it is `null`, because J-Wicket never
   combines counts across nodes and whether each node counts its own failures is **unknown**. With
   more than one node the summary also has `nodes: [{node, active, max, failed, matching}]`, each
@@ -320,17 +328,17 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
   layout of a list reply is **inferred** (7.5). The full reply is still transferred and parsed before
   the cap, so `limit` bounds the browser's work, not the device's.
 
-**Summary-only read** (`rows=none`, [`live._summary_only`](../../src/jwicket/live.py)). The
-Overview's gauge reads the table-wide summary without the list:
+**Summary-only read** (`rows=none`, [`live._summary_only`](../../src/jwicket/live.py)).
+The Overview and Sessions during pressure backoff read the table-wide gauge without the list.
 
 - Any non-empty `src`, `dst`, `sport`, `dport`, `proto`, `app`, `iface` or `limit` is 400 "rows=none
   reads the table-wide summary only; it takes no filters.", before any RPC and without using a read
   slot.
-- Its read floor is its own (bucket `sessions-summary`, 1.5 s per operator), so a summary-only poll
-  never makes a Sessions poll answer 429, nor the reverse.
-- It costs 0 RPCs when the gauge was read less than 5 s ago (`summary.cached` true), else 1 (the
-  unfiltered summary, which then becomes the cached gauge).
-- The body is `{meta: {..., rows: "none", device_filters: {}, max_listed: 5000, limit: 500,
+- The independent `sessions-summary` bucket has a floor of 1.5 s per operator, raised to 5 s at
+  high pressure. List and gauge requests do not consume one another's rate allowance.
+- A cached gauge costs no RPC when younger than 5 s (30 s at high pressure). Otherwise one
+  unfiltered summary refreshes the gauge.
+- At normal pressure the body is `{meta: {..., rows: "none", device_filters: {}, max_listed: 500, limit: 500,
   min_interval_s: 1.5}, summary, matching, sessions: {status: "not-requested", rows: []}}`, where
   `matching` is `summary.active` when that is a number, else `null` (a panel error, for example).
 
@@ -519,13 +527,17 @@ the reply carries `security-logs-disabled`.
 read took on the server, from the counted summary to the end of the list, including any wait for the
 daemon's list slot; its `suggested_interval_s` is three times that, rounded up to whole seconds, and
 at least 15 (`live.sessions_interval_s`). On the SRX4100 the routing engine ran about 54 points
-busier while a list read was running, at 100 and at about 400 rows (verified, 15 December 2026;
+busier during list reads at 100 and about 400 rows (estimated from the 15 December 2026
 [evidence](../evidence/2026-12-15-session-polling/operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december)),
-so a wait of three times the read keeps a read in flight about a quarter of the time and its added
-busy near 13.5 points, whatever the row count (predicted, not yet measured). A refused or quick read
-waits 15 s. A joined or reused reply carries the original read's figures. The Sessions view waits
-`suggested_interval_s` after each read by default (Auto) and offers 30 s and 60 s, each a floor: the
-wait is never shorter than the suggestion or `meta.min_interval_s`. Logs poll at
+which suggests about 13.5 extra busy points if a read occupies a quarter of each cycle.
+This estimate remains unverified. The interval test crossed the zero-idle stop rule. It cannot
+qualify the paced build. A joined or reused reply carries the original read's figures.
+
+Sessions defaults to Auto. The wait starts at completion and is the largest of `suggested_interval_s`,
+`meta.min_interval_s` and the selected floor (30 s or 60 s if set). Apply the rule to refused and
+failed list replies too. For example, 5.667 s at the API's millisecond precision gives 17.001 s
+before rounding, so the wait is 18 s. A failed panel can update the pace while the last good rows
+remain visible. A 429 cannot shorten the wait, and `Retry-After` can extend it. Logs poll at
 `suggested_interval_s` (5 s) by default and offer 2, 5, 10 and 30 s; they never go below
 `meta.min_interval_s`. The browser polls nothing faster than `meta.min_interval_s`.
 The table above covers normal pressure. Section 5.8 describes
@@ -548,8 +560,8 @@ to audit a reply no device read produced).
 
 | Read | Same read when | Window |
 | --- | --- | --- |
-| Sessions list | the same device filters and `limit` | 1.5 s |
-| Summary only | always (it takes no parameters) | 1.5 s |
+| Sessions list | the same device filters, `limit` and pressure level | 1.5 s |
+| Summary only | the same pressure level (it takes no filters) | 1.5 s |
 | Log file | the same file; the stored value is the file's cleaned lines, and each request runs its own tail with its own cursor, line count and terms | 1.5 s |
 | Report | the same type, count, start, stop and expression | 1.5 s |
 | Buffer | the same `since` | 1.5 s |
@@ -673,8 +685,8 @@ Successful counted summary RPCs feed the latency baseline. A level transition ge
 [The Sessions handler](../../src/jwicket/live.py) checks the level before acquisition, after the count
 and again after waiting for the daemon list slot. At `high` it refuses unfiltered lists before the
 summary and requires an explicit filtered match count at or below P14 on each node. A small active
-gauge alone cannot qualify a filtered read. An allowed narrow list keeps the elevated 3 s floor and
-10 s suggestion. Gauge-only requests retain a separate bucket. The [1.5 s reuse window](../../src/jwicket/api.py)
+gauge alone cannot qualify a filtered read. An allowed narrow list keeps the elevated 3 s admission floor and
+the cost-based suggestion of at least 15 s. Gauge-only requests retain a separate bucket. The [1.5 s reuse window](../../src/jwicket/api.py)
 remains anchored to read start and excludes reads admitted under another level. A raised floor can
 therefore return a rate 429 after ordinary reuse expires.
 
@@ -781,7 +793,7 @@ not in the table: they are browser-side downloads of what the tab already holds
 
 | Read | `normal` | `elevated` (and `unknown`) | `high` |
 | --- | --- | --- | --- |
-| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (500), floor 1.5 s, suggested three times the read and at least 15 s (5.5); at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (200); floor 3 s; suggested as at `normal` (the 10 s planned here is below `normal`'s 15 s floor; the owner has not revisited it); the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
+| Session list (`rows=list`) | Cap `MAX_UNFILTERED` (500), floor 1.5 s, suggested three times the read and at least 15 s (5.5); at most one list RPC in flight for the whole daemon (another waits up to 5 s, then gets the busy 429; open question 18, decided) | Cap P12 (200); floor 3 s; same pacing as at `normal`; the same single list slot | Unfiltered: **429 `pressure`**, `Retry-After` P13 (30 s), no RPC sent. With a device-side filter: the filtered counted summary runs first, and the list follows only if `matching` is at most P14 (100); otherwise **429 `pressure`** (open question 17, decided). The view polls `rows=none` meanwhile |
 | Counted summary and gauge (`rows=none`) | As 5.2 | As 5.2 | Floor 5 s; the gauge's cache 30 s for summary-only reads too. Never refused for pressure |
 | Overview background list (top policies, every 120 s) | As 5.5 | **429 `pressure`**; the tile says the list is paused | **429 `pressure`** |
 | Log file (`get-log`, whole file) | Floor 1.5 s, suggested 5 s | Floor 10 s, suggested 15 s | **429 `pressure`**, `Retry-After` P13 |
@@ -789,31 +801,23 @@ not in the table: they are browser-side downloads of what the tab already holds
 | Log sources (configuration read) | Cache 60 s | Cache 300 s | No read while a cached answer exists; it is served with its age. With no cached answer, **429 `pressure`** |
 | Health (`/api/health`) | Floor 5 s, suggested 10 s | Unchanged | Unchanged. Never refused for pressure |
 
-- **Why 429 and not 503.** J-Wicket is up and answering the cheap reads; it is refusing one kind of
-  request for a while, which is what 429 says. The browser already honours `Retry-After` on a 429
-  and holds that request back until then ([`api.js`](../../src/jwicket/static/js/api.js), `notBefore`),
-  so the back-off needs no new client timing. A 503 would read as J-Wicket being down.
-- **One client change was needed.** The browser keyed its 429 hold-off by path and log source
-  only, so a pressure 429 on `/api/sessions?rows=list` would also have held back `rows=none` and
-  silenced the count and gauge for P13. The hold-off key now includes `rows=none` for
-  `/api/sessions` ([`api.js`](../../src/jwicket/static/js/api.js), `bucket`; tested in
-  [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs)). The pacing gap stays per path and
-  log source, so the Overview still sends its list read 1.6 s after its summary read. During the hold,
-  [Sessions](../../src/jwicket/static/js/views/sessions.js) requests only the unfiltered gauge.
-  A gauge reply cannot renew the list timestamp, replace rows or move the retry deadline.
+- The browser honours the list's `Retry-After` independently of gauge requests. The
+  [hold-off key](../../src/jwicket/static/js/api.js) separates `rows=none` from lists on the same
+  path ([tests](../../tests/js/api-holdoff.test.mjs)). The Overview still spaces its reads 1.6 s apart.
+- After a pressure 429, [Sessions](../../src/jwicket/static/js/views/sessions.js) sets a monotonic
+  list deadline using the longer of the paced wait and `Retry-After`. Increasing the selected floor
+  can extend that deadline. A single timer waits the shorter of 15 s and the remaining hold.
+  While time remains, request only `rows=none` without filters or limit, then schedule again.
+  At expiry the list takes priority. Gauge responses leave the deadline, rows, list age and
+  rate baseline untouched. Repeated pressure refusals retain the latest gauge and renew the hold.
 - A pressure 429 is not a failure in the view's sense: the last rows stay, dimmed, with their age,
   and the red line of 5.8.4 shows. A rate 429 inside a raised floor is unchanged: `reason: "rate"`,
   `interval_s` set to the floor in force, plus `pressure_level`.
 - Floors stay per web session as today; what bounds the total is the daemon-wide single list slot,
   at every level, and the refusals at `elevated` and `high`. The owner expects two operators at
   most in practice (one SOC, one administrator; 2026-11-29); the slot still bounds the default
-  `max_sessions` of four. P12 sits at a fifth of `MAX_UNFILTERED` so that a list at `elevated`
-  costs at most a fifth of the worst normal list: 200 since the cap became 1,000 (governance D24
-  and its follow-up, owner 2026-12-07; it was 1,000 under the 5,000 cap). Since the cap became 500
-  (D25) P12 is two fifths of it; the owner has not revisited P12. On the SRX4100's
-  phase 2 timings (about 2 s plus about 22 ms a row, **inferred** from two sizes) a 200-row list
-  takes about 6 s, inside `elevated`'s 10 s suggested interval, and it stays above `high`'s
-  filtered limit P14 (100). P12 stays provisional until Q-LOAD-04 phase 4 measures it.
+  `max_sessions` of four. P12 is 200 matches, two fifths of the normal cap of 500 (D25).
+  Device cost need not scale with that fraction. P12 stays provisional until Q-LOAD-04 phase 4.
 - A pressure refusal is audited once per level change (`read_pressure`), not per request.
 - Spec 001's reads are not changed by this section (open question 19, decided: left out until
   Q-LOAD-01 shows its configuration read is heavy).
@@ -847,9 +851,8 @@ A gated read refused for pressure answers HTTP 429 with header `Retry-After: 30`
 In the browser, on Sessions, Logs and the Overview's health tile, per
 [ADR 0004](../adr/0004-no-sample-data.md) and [ADR 0010](../adr/0010-usable-without-knowing-junos.md):
 
-- `elevated`: an amber line, "The routing engine is busy (91 % over the last minute). J-Wicket is
-  reading less often to leave it room: sessions every 10 s, at most 200 listed." The figure only
-  when the payload carries it.
+- `elevated` and `unknown` show an amber notice that explains the 200-match cap and whether
+  the routing engine is busy or its load is unavailable. The paced interval still applies.
 - `high`: a red line, "The routing engine is very busy, so J-Wicket has paused the full session
   list. The count and the gauge still update. Narrow the filter to 100 sessions or fewer to list
   them here." With the CLI command alongside (ADR 0010): `show security flow session summary`,
@@ -934,6 +937,14 @@ The panel shows the latest counts even in percentile mode. **New RPC attempts** 
 both joined and cached deliveries (`meta.reused`), otherwise the sum of the original counts.
 The lab HTTP driver records this as `new_rpc_attempts` alongside `rpc_attempts`. Missing or invalid
 counts appear as a dash in the panel and an empty object with a null total in the driver.
+
+The [lab driver](../../tools/lab/re_load_phase2.py) keeps the HTTP `reason` separate from
+`sessions.reason` (`table_reason`). Record `matching` and the guard's `max_listed` separately from
+the table-wide gauge's `active`, `summary_max`, `valid`, `invalidated` and `summary_cached`.
+Cached counts can predate the decision. Missing values remain unknown. Distinguish the server's
+`read_s`, `suggested_interval_s` and `min_interval_s` from the driver's planned `delay_s` and
+elapsed timing. An unsuffixed HTTP step has no fixed nominal delay. These list traces cannot
+establish whether the browser refreshed its gauge during a hold.
 
 RPC timings include the adapter and transport. They cannot isolate Junos execution or XML byte
 decoding. Failed attempts still have durations when the API returns a panel error. Each HTTP 200
@@ -1298,7 +1309,7 @@ requirement has been signed off against AC-004-20 yet.
 | UI-004-01 | One query language for Sessions, Logs and Policies: `OR`/`or`/`\|\|`, `AND`/`and`/`&&` or juxtaposition, `NOT`/`not`/`-`/`!`, parentheses, `key op value` with `= != >= <= > < ~` (`~` regex, browser only), `key:value`, bare text, quoted strings, `/regex/flags` (run in J-Wicket's linear-time matcher; lookaround and back-references refused, section 9), `v1\|v2` alternatives, CIDR-aware addresses, sizes with k/M/G, durations with s/m/h, `*` wildcards. Parse errors inline with position, never thrown | Engine |
 | UI-004-02 | Pushdown planner: only positive, top-level AND-ed `=`/`:` terms on device-capable keys go to the device (Sessions: `src dst sport dport proto app iface`; log files: up to 4 plain words to `contains`, negated words to `exclude`; reports: an `expression`). Everything else filters in the browser. Each term is a chip, "device" in the colour scheme's accent (green in the default HPE scheme) or sky "browser", and one sentence explains the split | Engine; chips built (fixtures), not signed off. 2026-11-29 check: Partial |
 | UI-004-03 | Autocomplete for keys, operators and known values (zones, policies, applications, interfaces from the inventory and current data), keyboard navigable | Engine (`suggest`); widget built (fixtures), not signed off. 2026-11-29 check: Partial |
-| UI-004-04 | Live is incremental polling: default 5 s, choices 2, 5, 10, 30 s, never faster than `meta.min_interval_s`; pause and resume; polling stops while the tab is hidden; 429 `Retry-After` is honoured; a LIVE/PAUSED pill and the last read time are always visible | Shell API module; built (fixtures) in the views, not signed off. 2026-11-29 check: **Fail** (the read time and the LIVE/PAUSED pill are not always visible) |
+| UI-004-04 | Sessions polls on Auto (three times `read_s` rounded up, at least 15 s), with optional 30 s and 60 s floors. Logs default to 5 s with 2, 5, 10 and 30 s choices. Both honour `meta.min_interval_s`; pause and resume; polling stops while the tab is hidden; 429 `Retry-After` is honoured; a LIVE/PAUSED pill and the last read time are always visible | Shell API module; built (fixtures) in the views, not signed off. 2026-11-29 check: **Fail** (the read time and the LIVE/PAUSED pill are not always visible) |
 | UI-004-05 | View, filters and selection live in the URL hash, never in storage. Saved queries (query text only) may be kept in `localStorage` after an explicit "Save query"; never device data. Query text can name addresses, policies and users, so this is open question 14 for the security reviewer | Shell (hash routing); saved queries built (fixtures), not signed off. 2026-11-29 check: Partial (a saved query outlived sign-out; open question 14) |
 | UI-004-06 | Fixture banner whenever `meta.fixture` is true; read-as chip with the `lab-token` variant | Shell |
 
@@ -1456,7 +1467,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-19 | Own-read detection: `UI_NETCONF_CMD` lines of the signed-in user only | `logparse.test.mjs`: "isSelfRead: UI_NETCONF_CMD lines of the signed-in user only" | Met (unit); hiding in the view open |
 | AC-004-20 | UI requirements UI-004-01 to UI-004-42 in a browser against the development server (`branch`: event mode, syslog files, buffer; `branch-edge`: a table too large to list unfiltered, denied and failed session reads; `cluster-lsys`: cluster, stream mode, on-box report; `auditor`; the cases listed in [tests/fixtures/README.md](../../tests/fixtures/README.md#cases-for-the-ac-004-20-browser-check)), with no console errors or CSP violations, and smooth at 2,000 rows | Browser check against the development server, by hand or driven by an external, development-only browser tool ([CONTRIBUTING, browser rules](../../CONTRIBUTING.md#browser)), screenshots at desktop and phone widths | **Not met**: the check was run on 2026-11-29 against UI-004-01 to UI-004-42 ([record](../evidence/2026-11-29-ac-004-20-browser-check/README.md)): of 29 requirements, 11 Pass, 14 Partial, 2 Fail (UI-004-04, UI-004-41) and 2 Unknown (UI-004-11, UI-004-40); no console error or CSP violation came from J-Wicket. Sessions could not be measured at 2,000 rows (no fixture has that many sessions); in Logs, at 2,516 lines and more, the main-thread time of each scroll step was measured, with no step over 16.7 ms, so smoothness there is inferred (paint and real frame timing not measured). Not signed off |
 | AC-004-21 | AC-004-01 to -14 pass against recorded replies from a qualified platform, including a cluster and a multi-SPU platform | Q-REL-01 recorded fixtures | **Not met**: replies are recorded on two platforms, one release each, and neither is qualified: SRX4100 25.2R1-S1.4 (the session summary and list, the log-source configuration and the buffer, [`test_recorded.py`](../../tests/test_recorded.py)) and vSRX 24.4R2-S3.5 (a filtered list, both summaries, `get-log` allowed and denied, [`test_recorded_vsrx.py`](../../tests/test_recorded_vsrx.py)). No cluster, no multi-SPU platform, and where `session-state` appears, and so whether State shows an HA role on any reply, is open (7.3) |
-| AC-004-22 | On a qualified platform, listing up to `MAX_UNFILTERED` sessions at the default interval keeps RE CPU and mgd within the Q-LOAD-02 pass criterion | Q-LOAD-02 | **Not met** |
+| AC-004-22 | On a qualified platform, listing at `MAX_UNFILTERED` with the B1 five-second delay meets Q-LOAD-02. Measure Auto separately. Paced tests cannot pass the current B1 criterion | Q-LOAD-02 | **Not met** |
 | AC-004-23 | A failed sources read is cached per web session (denied or unsupported 60 s, other failures 10 s); while it fails, `/api/logs` answers 200 with the state and repeats within 1.5 s get 429 | `LogSourcesFailureTests.test_denied_sources_are_read_once_per_ttl`, `.test_other_failures_are_retried_sooner` | Met (fixtures) |
 | AC-004-24 | A configuration reply with no `<configuration>` is a `failed` panel on `/api/logs/sources` and `/api/logs` (and on Spec 001's endpoints), not HTTP 500 | `MalformedReplyTests.test_every_configuration_reader_reports_failed` | Met (fixtures) |
 | AC-004-25 | Repeated session polls with the same filters and outcome write one `read_sessions` audit record | `SessionGuardTests.test_repeated_polls_are_audited_once` | Met (fixtures) |
@@ -1473,7 +1484,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-36 | The `elevated`, `high` and `unknown` lines of 5.8.4 show on Sessions, Logs and the health tile; at `high` the last rows stay dimmed with their age; the state is announced once | Browser check against the development server with a fixture that scripts the level; part of AC-004-20 | **Not met**. Sessions has fixture coverage. Logs, health and rendered checks remain open. |
 | AC-004-37 | On a qualified platform under generated routing-engine load (Q-LOAD-04): the local source's busy figure agrees with `show chassis routing-engine` within B6; J-Wicket reaches each level within two sampling intervals of the device crossing its threshold; its read RPCs per minute fall as 5.8.3 says; at a steady load it changes level at most twice in 10 minutes; and the sampling's own cost is within B3 (D9) | Q-LOAD-04 | **Not met** |
 | AC-004-38 | Every P*n* in 5.8 (P1 to P14) is replaced by a value measured in Q-LOAD-04 (or confirmed by it) and recorded here, with the platform class and CPU source it holds for | Q-LOAD-04, Q-LOAD-02 | **Not met**: all provisional |
-| AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser keeps polling `rows=none` at its interval (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and asks for the list again only after `Retry-After` | The hold-off key: the `api.js` `bucket` tests in [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs) (built). The [Sessions fixture](../../tests/js/sessions-retention.test.mjs) checks the retained list, gauge, hold and recovery. | **Not met**. The rendered AC-004-36 browser check remains open. |
+| AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser polls unfiltered `rows=none` every 15 s while the list is held, including with 30 s, 60 s and longer Auto waits (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and waits for both the paced deadline and `Retry-After` before listing again | The hold-off key: the `api.js` `bucket` tests in [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs) (built). The [Sessions fixture](../../tests/js/sessions-retention.test.mjs) checks the retained list, gauge, hold and recovery. | **Not met**. The rendered AC-004-36 browser check remains open. |
 | AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
 | AC-004-41 | At `high` a session list with a device-side filter runs the filtered counted summary first and lists only when `matching` is at most P14; above P14 it gets the pressure 429 and no list RPC is sent | `PressureGuardTests.test_high_allows_a_narrow_list` and `.test_high_rejects_large_or_unknown_counts_before_gauge` | **Not met**. Fixture coverage only |
 | AC-004-42 | A session list reply carries `read_s` and suggests three times it, rounded up, and at least 15 s, refused and shared replies included; the Sessions view waits the larger of that suggestion, the operator's 30 s or 60 s choice and `min_interval_s`, and offers no shorter choice | `ReadPaceTests.*`, `SlowListTests` (a joined reply keeps the original's figures); [`sessions.test.mjs`](../../tests/js/sessions.test.mjs) and [`sessions-retention.test.mjs`](../../tests/js/sessions-retention.test.mjs): the wait rule | Met (fixtures). The added busy it predicts (about 13.5 points) is not measured on a device |

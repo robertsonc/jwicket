@@ -311,7 +311,7 @@ test('pressure keeps the last list and polls only the table-wide gauge until Ret
   };
   await view.poll();
   assert.equal(view.limited.reason, 'pressure');
-  // The gauge is polled at the view's interval (the 15 s floor before any list reply), never past Retry-After.
+  // The gauge waits 15 s or the rest of the hold, whichever is shorter.
   assert.equal(scheduled.pop(), 15000);
   assertRetained();
   for (now of [5000, 10000, 15000, 20000, 25000, 29000]) {
@@ -348,4 +348,116 @@ test('a pressure refusal before the first list does not manufacture rows or allo
   assert.equal(gauges, 0);
   assert.equal(view.inflight, null);
   assert.equal(view.limited.until, 30000);
+});
+
+// Drive the real one-shot poll timer. Calling poll() by hand inside a hold can
+// mask the scheduler skipping every gauge when the list pace is 30 s or more.
+for (const [every, suggested, retryAfter, hold, gaugeTimes] of [
+  [30, 15, 30, 30, [15]],
+  [60, 15, 30, 60, [15, 30, 45]],
+  [null, 69, 30, 69, [15, 30, 45, 60]],
+  [30, 15, 52, 52, [15, 30, 45]],
+]) {
+  test(`repeated pressure keeps the gauge live with ${every || 'Auto'} and a ${hold} s list hold`, async t => {
+    const start = Date.now();
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: start });
+    t.mock.method(performance, 'now', () => Date.now() - start);
+    const { view, assertRetained } = pollFixture(null);
+    delete view.schedule;
+    view.renderNext = view.renderStrip = () => {};
+    view.device = { dport: '9001' };
+    view.every = every;
+    view.payload.meta.suggested_interval_s = suggested;
+    const lists = [], gauges = [];
+    view.ctx.api.get = async (path, params) => {
+      assert.equal(path, '/api/sessions');
+      const at = performance.now() / 1000;
+      if (params.rows === 'none') {
+        assert.deepEqual(params, { scope: 'root', rows: 'none' });
+        gauges.push(at);
+        return { ok: true, status: 200, data: { meta: { rows: 'none' }, summary: { active: at } } };
+      }
+      assert.deepEqual(params, { scope: 'root', dport: '9001' });
+      lists.push(at);
+      if (lists.length < 3) return { status: 429, reason: 'pressure', retryAfter };
+      return { ok: true, status: 200, data: { sessions: { status: 'ok', rows: [] } } };
+    };
+    await view.poll();
+    for (let s = 1; s <= hold * 2; ++s) {
+      t.mock.timers.tick(1000);
+      await new Promise(resolve => setImmediate(resolve));
+      if (s < hold * 2) assertRetained();
+      if (s === hold) assert.equal(view.pressureGauge?.summary.active, gaugeTimes.at(-1));
+    }
+    assert.deepEqual(lists, [0, hold, hold * 2]);
+    assert.deepEqual(gauges, [...gaugeTimes, ...gaugeTimes.map(s => hold + s)]);
+    assert.equal(view.pressureGauge, null);
+    assert.equal(view.polls, 2);
+  });
+}
+
+test('a change to a longer list interval keeps the pending gauge and a failed gauge cannot move the deadline', async t => {
+  const start = Date.now();
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: start });
+  t.mock.method(performance, 'now', () => Date.now() - start);
+  const { view, assertRetained } = pollFixture(null);
+  delete view.schedule;
+  view.renderNext = view.renderStrip = view.renderInterval = () => {};
+  const calls = [];
+  view.ctx.api.get = async (path, params) => {
+    calls.push([performance.now() / 1000, params.rows || 'list']);
+    if (params.rows === 'none') return { status: 429, reason: 'busy', retryAfter: 120 };
+    return { status: 429, reason: 'pressure', retryAfter: 30 };
+  };
+  await view.poll();
+  t.mock.timers.tick(5000);
+  view.setEvery(60);
+  for (const ms of [10000, 15000, 15000, 15000]) {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  assertRetained();
+  assert.deepEqual(calls, [[0, 'list'], [15, 'none'], [30, 'none'], [45, 'none'], [60, 'list']]);
+});
+
+test('failed HTTP 200 reads pace retries from their own timing while retaining the last good list', async () => {
+  for (const sessions of [{ status: 'failed' }, { status: 'count-unknown', reason: 'summary-failed' }, {}]) {
+    const data = { meta: { read_s: 23, suggested_interval_s: 69 }, sessions };
+    const { view, assertRetained, scheduled } = pollFixture({ ok: true, status: 200, data });
+    await view.poll();
+    assertRetained();
+    assert.deepEqual(scheduled, [69_000]);
+    assert.equal(view.intervalS(), 69);
+    view.h = () => null;
+    view.ctx.dom = { stateCard: card => card };
+    assert.match(view.failureCard(false).hint, /69 s/);
+    view.ctx.api.get = async () => ({ ok: true, status: 200, data: { sessions: { status: 'ok', rows: [] } } });
+    await view.poll();
+    assert.deepEqual(scheduled, [69_000, 15_000]);
+    assert.equal(view.failure, null);
+  }
+});
+
+test('the stale banner shows the actual retry wait and the pressure notice promises no obsolete delay', async t => {
+  globalThis.document = { activeElement: null };
+  t.after(() => { delete globalThis.document; });
+  const data = { meta: { suggested_interval_s: 33 }, sessions: { status: 'failed' } };
+  const { view, scheduled, assertRetained } = pollFixture({ ok: true, status: 200, data });
+  view.payload.meta.pressure = { level: 'elevated' };
+  view.h = () => null;
+  view.fmt = { time: () => '00:00' };
+  view.sigs = {};
+  view.notices = {};
+  view.ctx.dom = { vis: text => text, icon() {}, put() {} };
+  view.renderInterval = () => {};
+  delete view.renderNotices;
+  await view.poll();
+  view.renderNotices();
+  assert.match(view.sigs.notices, /Retrying every 33 s/);
+  assert.match(view.sigs.notices, /200 matches/);
+  assert.doesNotMatch(view.sigs.notices, /10 s delay/);
+  view.setEvery(60);
+  assert.match(view.sigs.notices, /Retrying every 60 s/);
+  assertRetained();
+  assert.equal(scheduled[0], 33_000);
 });

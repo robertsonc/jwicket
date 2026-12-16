@@ -8,6 +8,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 LAB = ROOT / "tools" / "lab"
@@ -100,6 +101,86 @@ class Phase2Tests(unittest.TestCase):
         self.assertEqual(brief["timing_ms"], {"list_rpc": 501})
         self.assertEqual(brief["encode_thread_cpu_ms"], 0.125)
         self.assertNotIn("private", repr(brief))
+
+    def test_guard_reason_count_split_and_guard_cap_survive_without_rows(self) -> None:
+        reply = {"status": 200, "seconds": 0.38, "bytes": 321, "retry_after": None, "payload": {
+            "meta": {"read_s": 0.37, "suggested_interval_s": 15, "max_listed": 200},
+            "sessions": {"status": "refused", "reason": "over-limit", "max_listed": 500,
+                         "message": "private", "rows": []},
+            "matching": 510,
+            "summary": {"status": "ok", "active": 510, "valid": 398, "invalidated": 112,
+                        "max": 1000000, "cached": False, "nodes": [{"node": "private"}]},
+        }}
+        brief = self.m.summarize(reply)
+        self.assertEqual((brief["status"], brief["table_status"], brief["table_reason"]),
+                         (200, "refused", "over-limit"))
+        self.assertIsNone(brief["reason"])
+        self.assertEqual((brief["active"], brief["valid"], brief["invalidated"]), (510, 398, 112))
+        self.assertEqual((brief["matching"], brief["max_listed"], brief["summary_max"]), (510, 500, 1000000))
+        self.assertEqual((brief["read_s"], brief["suggested_interval_s"], brief["summary_cached"]), (0.37, 15, False))
+        self.assertNotIn("private", repr(brief))
+
+        # A filtered count and cached gauge are independent. Preserve measured zeros.
+        reply["payload"].update(sessions={"status": "ok", "rows": []}, matching=0,
+                                summary={"status": "ok", "active": 600, "cached": True, "invalidated": 0})
+        brief = self.m.summarize(reply)
+        self.assertEqual((brief["matching"], brief["active"], brief["invalidated"]), (0, 600, 0))
+        self.assertTrue(brief["summary_cached"])
+        self.assertIsNone(brief["valid"])
+        self.assertEqual(brief["max_listed"], 200)
+
+    def test_collector_rejects_injected_text_malformed_counts_and_codes(self) -> None:
+        reply = {"status": 200, "seconds": 0.3, "bytes": 500, "retry_after": "private", "payload": {
+            "reason": "private", "matching": True,
+            "meta": {"read_s": float("inf"), "min_interval_s": -1, "suggested_interval_s": "private",
+                     "max_listed": 1.5, "device_filters": {"src": "private"}},
+            "sessions": {"status": "private", "reason": ["private"], "rows": ["private"]},
+            "summary": {"active": "private", "valid": 2**63, "invalidated": -1, "cached": "private"},
+        }}
+        brief = self.m.summarize(reply)
+        for key in ("matching", "reason", "table_reason", "table_status", "retry_after", "max_listed", "active",
+                    "invalidated", "valid", "summary_cached", "read_s", "min_interval_s", "suggested_interval_s"):
+            self.assertIsNone(brief[key], key)
+        self.assertNotIn("private", repr(brief))
+
+    def test_poll_preserves_auto_pace_across_429_and_records_requested_delay(self) -> None:
+        op, log, stop = Mock(), Mock(), Mock()
+        stop.is_set.return_value = False
+        busy = {"status": 429, "seconds": 5, "bytes": 81, "payload": {"reason": "busy"}, "retry_after": "2"}
+        paced = {"status": 200, "seconds": 8.3, "bytes": 8192, "retry_after": None, "payload": {
+            "meta": {"suggested_interval_s": 25}, "sessions": {"status": "ok", "rows": []}}}
+        pressure = {**busy, "payload": {"reason": "pressure", "retry_after_s": 30}, "retry_after": None}
+        op.sessions.side_effect = [busy, paced, pressure, busy, {**busy, "retry_after": "60"}]
+        # Clock pairs are before and after each request. The last wait is clipped at the step deadline.
+        clock = [0, 5, 20, 28.3, 53.3, 54, 84, 89, 114, 119, 120]
+        with patch.object(self.m.time, "monotonic", side_effect=clock):
+            self.m.poll(op, "480:one", "", 120, log, stop)
+        records = [args[0][0] for args in log.write.call_args_list]
+        self.assertEqual([r["reason"] for r in records], ["busy", None, "pressure", "busy", "busy"])
+        self.assertTrue(all(r["table_reason"] is None for r in records))
+        self.assertEqual([r["delay_s"] for r in records], [15, 25, 30, 25, 60])
+        self.assertEqual([args[0][0] for args in stop.wait.call_args_list], [15, 25, 30, 25, 1])
+
+    def test_failed_list_updates_pace_before_a_pressure_hold(self) -> None:
+        op, log, stop = Mock(), Mock(), Mock()
+        stop.is_set.return_value = False
+        op.sessions.side_effect = [
+            {"status": 200, "seconds": 23, "bytes": 900, "payload": {
+                "meta": {"read_s": 23, "suggested_interval_s": 69}, "sessions": {"status": "failed"}}},
+            {"status": 429, "seconds": 1, "bytes": 81, "payload": {"reason": "pressure"}, "retry_after": "30"},
+        ]
+        with patch.object(self.m.time, "monotonic", side_effect=[0, 23, 92, 93, 162]):
+            self.m.poll(op, "480:one", "", 162, log, stop)
+        self.assertEqual([args[0][0] for args in stop.wait.call_args_list], [69, 69])
+
+    def test_emulated_delay_is_explicit_even_when_the_step_ends_early(self) -> None:
+        op, log, stop = Mock(), Mock(), Mock()
+        stop.is_set.return_value = False
+        op.read.return_value = {"status": "ok", "listed": False}
+        with patch.object(self.m.time, "monotonic", side_effect=[0, 1, 3]):
+            self.m.poll_emulated(op, "480:one", {}, 3, log, stop)
+        self.assertEqual(log.write.call_args[0][0]["delay_s"], 5)
+        stop.wait.assert_called_once_with(2)
 
     def test_pin_refuses_any_other_certificate(self) -> None:
         der = b"certificate"

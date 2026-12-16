@@ -1,6 +1,7 @@
 # Test plan: routing-engine load on the lab SRX4100 (Q-LOAD-02 and Q-LOAD-04)
 
-**Draft, 2026-11-27, revised 2026-11-29. Nothing in this plan has run.** No step runs against the SRX4100 until its
+**Draft of 27 November, updated 16 December 2026.** Earlier measurements informed the cap in D25.
+The paced tests in section 9 await the dev10 lab prerelease. No step runs against the SRX4100 until its
 owner gives the go for that phase, in writing, in the pull request or the lab record. Every
 budget it checks against is written into [governance](../governance.md) before the run (D9); a run
 without budgets records numbers and cannot pass ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
@@ -114,7 +115,11 @@ replaced and nothing is committed.
   engine and must not load the data plane.
 - The owner says stop.
 
-After an abort: wait for phase-0 levels, record what happened, and ask before resuming.
+Apply the two RE checks independently on every sample. Even one 100 % busy sample means
+zero idle and requires an immediate stop. Do not wait for another sample or a sustained run.
+Wait for phase-0 levels after an abort, record what happened and ask before resuming.
+Before reporting a pass, replay the raw series against both rules, even if the run has no abort
+marker. A missed stop disqualifies the run. Retain subsequent observations only for diagnosis.
 
 ## 6. Metrics
 
@@ -157,7 +162,7 @@ B2 also into Q-LOAD-02.
 | Sampling cost (AC-004-37, part) | The local sampler at 5 s adds at most B3 [0.5 point] of sustained busy; the `rpc` fallback, one `get-route-engine-information` per 10 s, at most B3 [1 point] and no measurable mgd time | More: P10 is raised, or sampling is dropped and ADR 0016 is reopened ("Would be proven wrong by") |
 | Window semantics (open question 21) | Each window's behaviour in phase 1 is named and matches the CLI text | Ambiguous: section 5.8 keeps the latency signal only until Q-REL-01 records more |
 | Level entry (AC-004-37, part) | Each level is reached within P8 sampling intervals plus one (20 s at the defaults) of the device crossing its threshold | Slower, or a level is missed |
-| Back-off effect (AC-004-37, part) | J-Wicket's RPCs per minute at `elevated` and `high` fall as Spec 004 5.8.3's table says (within 10 %); at `high` every unfiltered list and whole-file log request is answered 429 `pressure` with `Retry-After`, no list RPC is logged except for lists filtered to at most P14 matches, and the count and gauge keep updating in the browser | Any list RPC at `high`, a frozen gauge, or the rates do not fall |
+| Back-off effect (AC-004-37, part) | J-Wicket's RPCs per minute at `elevated` and `high` fall as Spec 004 5.8.3's table says (within 10 %); at `high` every unfiltered list and whole-file log request is answered 429 `pressure` with `Retry-After`, no list RPC is logged except for lists filtered to at most P14 matches, and the count and gauge keep updating in the browser | Any unadmitted list RPC at `high`, a frozen gauge, or the rates do not fall |
 | No flapping (AC-004-37, part) | At a steady load at each boundary, at most 2 level changes in 10 minutes | More: P7, P8 or P9 are raised and phase 4 repeats |
 | J-Wicket's share at `high` | J-Wicket's own reads add at most B4 [5 points] at `high` with four operators | More: section 5.8.3's `high` column is tightened |
 | Recovery | The level steps down within B5 [3 min] of load returning to phase-0 levels, one step at a time | Stuck, or straight to `normal` |
@@ -172,13 +177,13 @@ this plan. This plan is not evidence and records nothing; it does not edit exist
 
 ## 9. Paced reads, and sizes above the cap (draft, 2026-12-15)
 
-**Nothing in this section has run.** It follows the
+**Run sections 9.1 and 9.2 only after the dev10 lab prerelease.** Both remain untested. The
 [15 December interval test](../evidence/2026-12-15-session-polling/operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december),
-which found that the routing engine runs about 54 points busier while a session list read is running,
-at 100 and at about 400 rows, and that the wait between reads, not the cost of each read, moved the
-added busy: +32.4 at 5 s, +22.7 at 10 s, +10.5 at 30 s (means, verified). The paced build waits three
-times as long as the last read and at least 15 s (Spec 004 5.5, AC-004-42). Each part below needs the
-owner's go on the day, as sections 3 to 5 require.
+recorded 100 % busy at 04:43:39 UTC in U5b. The run continued past that mandatory stop.
+[The collector replay](../../tests/test_re_load_collector.py) checks both archived series.
+The observed cost of roughly 54 extra busy points during a list read is useful for planning
+only. The paced build waits three times the read duration rounded up to whole seconds, with
+a 15 s minimum (Spec 004 section 5.5, AC-004-42). Each part needs the owner's go on the day.
 
 **9.1 The paced build at today's size.** Install the paced build. At about 400 rows (370 generated
 flows), with the same baseline method as the interval test, run one tab on Sessions for 10 min each at
@@ -190,7 +195,7 @@ two windows at Auto. It settles whether Auto keeps the added busy near the predi
 released build refuses lists above 500 matching sessions, so this needs a lab-only build with
 `MAX_UNFILTERED` raised to 1,000, never published, and a generator count above the owner's earlier
 approval of about 500 flows (about 0.9 flows per listed row at the interval test's load, **inferred**).
-It settles whether read time still justifies the cap now that pacing bounds the busy figure: D25 set
+It tests whether pacing reduces busy time and whether read duration still justifies the cap. D25 set
 500 because "time set the cap", from emulated off-box reads. The cap stays 500 unless the owner decides
 otherwise from these results.
 
@@ -200,11 +205,11 @@ otherwise from these results.
 | --- | --- |
 | Added routing-engine busy | Mean of the 5 s samples, both endpoints, minus the same session's no-browser baseline mean; median, p95 and maximum alongside |
 | Read time | Median, p95 and maximum per list, against B1's 20 s and the 30 s RPC timeout |
-| Staleness | Time between completed lists, median and maximum; the wait the server suggested (`meta.suggested_interval_s`, `meta.read_s`) |
+| Staleness | Record `read_s`, `suggested_interval_s`, `min_interval_s` and planned `delay_s` separately from measured completion gaps and estimated waits. Record gauge reads separately during browser pressure holds |
 | Longest busy stretch | The longest run of consecutive samples at or above 90 %, and above baseline plus 50 points |
 | Per-process CPU | Cumulative CPU seconds per process, last snapshot minus first, for J-Wicket's process, mgd and sshd; J-Wicket's resident memory |
 | RPCs | Summary and list RPCs per window from the device's `interactive-commands` log (`UI_NETCONF_CMD`) |
-| Refusals | Every count-only answer with its `reason`, and the summary's valid and invalidated counts at the same moment (operator report defect 19) |
+| Refusals | Record HTTP `reason` separately from `table_reason`, `matching` and the refusal limit `max_listed`. Keep `active`, `valid`, `invalidated` and `summary_cached` for the table-wide gauge. Cached counts may predate the refusal (operator report defect 19) |
 
 **Stop** for any criterion in section 5, and also stop a size, without going larger, when one list
 takes more than 30 s or a single read holds busy at or above 90 % for more than one sample in a row.

@@ -13,11 +13,11 @@ The run had two parts:
 
 The SRX4100 measurements are informal B1 evidence. They used a read-only CLI sampler instead of the B1 collector (§3).
 
-**Verdict: Phase 1 shows no regression, but J-Wicket at its default settings doesn't meet the B1 device-cost budget on the SRX4100.**
+**Verdict.** The vSRX comparison found no clear load regression. On the SRX4100, dev9 exceeded the B1 device-cost budget at the five-second default. The follow-up met an abort criterion and polling continued. Neither run qualifies B1.
 
 **Phase 1 against dev8 (vSRX, same traffic, same tests):**
 
-- **Device cost unchanged.** Added mean RE busy was 46.7 to 47.4 points on dev9 in A to C and 47.5 to 47.6 on dev8 in the Zone pairs tests (B8, C8). dev8's Sessions table (A8) averaged 43.4, because its window began as polling started and the counter took about 2 minutes to climb (§4).
+- **Similar vSRX device cost in Zone pairs.** Added mean RE busy was 46.7 to 47.4 points on dev9 in A to C and 47.5 to 47.6 on dev8 in the Zone pairs tests (B8, C8). The dev8 Sessions window (A8) included about two minutes of rising load and averaged 43.4 (§4). The builds ran on separate nodes at different times.
 - **Faster reads on dev9.** About 1 s faster: median 22.95 s, against 23.90 s on dev8.
 - **#161, Zone pairs rates:** rates appear on dev9 and are accurate to within 0.25 %. On dev8 they never appeared ("390 of 390 awaiting a second sample").
 - **#144, duplicate rendering:** PASS (live and offline).
@@ -27,7 +27,7 @@ The SRX4100 measurements are informal B1 evidence. They used a read-only CLI sam
 
 **SRX4100 against B1:**
 
-- **Read time: PASS (informal).** Every list read finished within 20 s:
+- All timed SRX4100 lists finished within 20 s. D had no browser timings.
   - unfiltered median 8.1 to 9.2 s, maximum 15.8 s;
   - filtered median 2.3 s.
 - **Device cost: FAIL (informal).** Every polling test exceeded the 15-point budget on mean RE busy:
@@ -36,24 +36,25 @@ The SRX4100 measurements are informal B1 evidence. They used a read-only CLI sam
   - +17.0 for E (device-side filter).
 
   With polling paused (F), the added cost was zero.
-- **Two windows cost more on the SRX4100 (+37.6) than one (+33.8) because they made more reads.** The device's NETCONF log, read afterwards, shows 49 list RPCs in D against 42 in A, at about the same cost per read. On the vSRX the second window added no reads.
-- **The SRX4100's cost isn't caused by Phase 1.** Its live cost (+33.8 for A) is lower than on either vSRX build (about +47). The vSRX shows dev8 and dev9 at the same cost.
+- **Two windows coincided with higher SRX4100 load (+37.6 against +33.8) and more reads.** The device log shows 49 list RPCs in D against 42 in A. Without D browser traces the number of joined requests is unknown. On the vSRX the RPC count stayed the same.
+- **Attribution remains open.** The SRX4100 ran dev9 only. Similar costs on two vSRX builds cannot establish what Phase 1 changed on hardware.
 - **The 500-row cap.** At 533 sessions J-Wicket refused the unfiltered list, as designed. Its count-only reads in that state added about 1 point. In the follow-up it also refused intermittently with only about 400 rows to list, most likely because its count includes invalidated sessions (defect 19, inferred).
 
 **Follow-up interval test, SRX4100 (§13):**
 
 - **Each unfiltered read costs the same at every interval.** About 425 to 460 point-seconds of RE time per list read at 5, 10 and 30 s; a 100-row filtered read costs about 121.
-- **Added busy:** +32.4 at 5 s, +22.7 at 10 s, +10.5 at 30 s, and +9.7 for the 100-row filter at 10 s. A repeat at 5 s gave +32.1, so nothing drifted.
+- **Added busy** was +32.4 at 5 s, +22.7 at 10 s, +10.5 at 30 s and +9.7 for the 100-row filter at 10 s. The repeat at 5 s (U5b) includes data after a mandatory stop was missed (§13).
 - **While a read is in flight the RE runs about 52 to 56 points busier,** whatever the row count. Added busy is that figure times the share of time a read is in flight.
 - **Where it goes at 5 s:** J-Wicket's own process 13.7 points, sshd 3.2 (NETCONF runs over SSH to the box's own loopback), mgd 3.2, and 12.3 not attributed to any sampled process.
 - **A longer wait works at today's row count;** 30 s or a 100-row filter came in under 15 points. A wait of three times the last read is predicted to hold about 13.5 points at any read time (not yet tested).
 
 **Safety:**
 
-- No abort criterion fired on either platform.
+- The operator reported no monitored abort on vSRX or in the initial SRX4100 run ending at 02:20 UTC. The initial SRX4100 series peaked at 97 % busy.
+- **Correction for the 15 December follow-up.** U5b reached 100 % RE busy at 04:43:39 UTC. That single zero-idle sample met an immediate abort criterion. Polling continued (§13).
 - On the SRX4100:
   - RE busy reached 90 % or more only in single 5-second samples, never two in a row, in both runs;
-  - the worst timed `show version` was 2.71 s, against the 5 s limit;
+  - the worst timed `show version` was 2.71 s initially and 3.47 s in the follow-up, both within the 5 s limit.
   - ping recorded 16,154 replies to 16,154 requests, and 6,332 of 6,332 in the follow-up;
   - outbound-ssh stayed established;
   - the only alarms were the two pre-existing license alarms.
@@ -245,11 +246,11 @@ Responses:
 
 The RPC counts come from the device's `interactive-commands` log, read after the run (deviation 9; [counts](data/srx4100_rpc_counts.txt)). Every window had a single NETCONF session. Each unfiltered read is one summary RPC (the count the 500-session guard checks) followed by one list RPC. Each filtered read in E is a filtered summary and a filtered list, plus an unfiltered summary for the page's gauge about every 35 s: 80 + 80 + 17 RPCs for 78 browser reads. This also explains defect 6 on the vSRX: a filtered count and a filtered list share the RPC name.
 
-**Two windows (D) against one (A).** D made 49 list reads in 600 s; A made 42 in 619 s. Dividing each window's added busy by its list reads gives about 460 point-seconds per read in D and about 499 in A. So the second window cost more because it caused more reads, not because each read cost more. SRX4100 reads take about 9 s against a 5 s wait, so a window often polls just after a read has finished, after the reuse window, and starts a new read. On the vSRX, 23 s reads meant a poll nearly always found a read in flight and joined it. That mechanism is inferred; the [evidence record's](../README.md#independent-fixture-checks) fixture test reproduced it with 9.23 s reads.
+**Two windows (D) against one (A).** D made 49 list reads in 600 s and A made 42 in 619 s. Multiplying added mean busy by window duration and dividing by list count gives about 460 point-seconds per read in D and about 499 in A. The higher request frequency could account for the extra load. The [fixture test](../README.md#independent-fixture-checks) shows one possible cause. A retry after a 9.23 s read can miss the reuse window and start a new read. Missing browser traces prevent confirmation for D.
 
 Across the whole SRX4100 run:
 
-- the browser got no HTTP errors;
+- the available polling traces showed no HTTP errors during measured windows. D lacked browser data and the login expired after F (§3).
 - outbound-ssh stayed established at every 30-second check;
 - the only alarms were the two pre-existing license alarms, which clear on each commit and return about 17 s later;
 - ping recorded 16,154 replies to 16,154 requests, with a maximum of 33.2 ms;
@@ -280,10 +281,10 @@ The history and this run differ in where the reader runs. An on-box reader's own
 | Objective | Live, vSRX | Live, SRX4100 | Offline | Overall |
 | --- | --- | --- | --- | --- |
 | #144: one Zone pairs rebuild per accepted poll | **PASS.** Matrix: 21 rebuilds for 21 polls. Detail: 25 rebuilds for 21 polls plus 4 drill-down clicks; the clicks weren't matched one by one to rebuilds. State survived every refresh. No leaked animation callbacks. One long task (107 ms). | No long tasks. Rebuilds weren't counted. **Adverse:** the drill-down state wasn't kept (§8, defect 15). | **PASS.** pre-162: 2 per poll; dev9: 1 per poll. Repo test passes. Adverse edge case: a poll that starts late can add 1 extra write (inferred). | **PASS** on the vSRX, with a minor edge case. The SRX4100 state loss needs triage. Script, layout and paint time weren't measured, so they are NOT TESTED. |
-| #160: shared reads across two windows | **PASS.** `read_at` identical in both windows for 21 of 21 reads. Device RPCs: 22 list + 22 summary, the same as one window. **Adverse:** 44 HTTP 429s against 42 successful reads. | **PARTIAL.** Two windows added 3.7 points of mean RE busy over one (+37.6 against +33.8). The device log, read afterwards, shows 49 list RPCs in D against 42 in A, at about the same cost per read: the windows shared some reads but not all. | **PASS** on 9 of 9 checks: joins up to 4.9 s; one list RPC per pair; same observation; `joined` flag only on the waiter; cache lifetime not extended; timeout after 5 s gives a proper 429. dev9 avoided 429s in 3 of 8 timing cases (12 of 32 runs). The 429 "pressure" reason is unimplemented. | **PASS on the vSRX, with an adverse 429 rate.** On the SRX4100, reads shorter than the gap between polls aren't always shared (defect 13). |
+| #160: shared reads across two windows | **PASS.** `read_at` identical in both windows for 21 of 21 reads. Device RPCs: 22 list + 22 summary, the same as one window. **Adverse:** 44 HTTP 429s against 42 successful reads. | **INCONCLUSIVE.** D had 49 list RPCs against 42 in A and 3.74 points more mean RE busy. D had no browser trace to verify sharing. | **PASS** on 9 of 9 checks: joins up to 4.9 s; one list RPC per pair; same observation; `joined` flag only on the waiter; cache lifetime not extended; timeout after 5 s gives a proper 429. dev9 avoided 429s in 3 of 8 timing cases (12 of 32 runs). The 429 "pressure" reason is unimplemented. | **PASS on the vSRX, with an adverse 429 rate.** The SRX4100 sharing rate remains unknown (defect 13). |
 | #161: Zone pairs rate accuracy | **PASS** for reads over 20 s. Error ≤ 0.05 % on packet rates and ≤ 0.24 % on bit rates over 19 intervals. dev8 showed no rates at all ("390 of 390 awaiting a second sample"). | **NEEDS RECONCILIATION.** Rates shown from the first read, but high: 20.77 pps with 400 flows (expected 20.0, +3.9 %) and 20.58 pps with 370 flows (expected 18.5, +11 %). | **PASS** for the PR claim (0/31 to 31/31). **FAIL** on counter reset and churn. Rates go unavailable when a cache hit comes from another tab. | **PASS on the vSRX, with adverse findings.** The SRX4100 rates read 4 to 11 % high and need reconciling (defect 18). |
 | XML parser optimisation | On-box parse time NOT TESTED | NOT TESTED | **PASS**: 3.14× / 3.18×, linear scaling, identical output, same memory peak | **PASS** offline. Real-world impact is negligible next to the read time (§7). |
-| End-to-end before and after on the same device | **PASS, no regression.** dev9 against dev8 with the same traffic: added mean RE busy the same within a point in B and C (about 47 points on both; A8's lower figure is a window-start artefact, §4); reads about 1 s faster on dev9. | NOT TESTED (no dev8) | — | **PASS on the vSRX** |
+| End-to-end comparison | dev9 on direct1 and dev8 on direct2 had similar added mean RE busy in B and C. The dev9 medians were 0.5 to 0.95 s shorter in A to C. | NOT TESTED (no dev8) | Same-device comparison NOT TESTED |
 
 ## 6. RE CPU and memory trends
 
@@ -479,10 +480,10 @@ Severity is my estimate. Each item says where it was seen: live, and on which pl
 11. **Spec gap.** The 429 "pressure" reason from spec 004 isn't implemented: no read consults the pressure level.
 12. **Device cost exceeds B1 on the SRX4100 at the default 5 s polling.** Live on the SRX4100. High for any release that claims B1.
 
-    Added mean RE busy was 31.0 to 33.8 points for the unfiltered views, against a 15-point budget. Even a device-side filter to 100 rows added 17.0 points. Not caused by Phase 1, which matches dev8's cost on the vSRX. The follow-up test reproduced it (+32.4 and +32.1 at 5 s) and showed that the interval sets it: +22.7 at 10 s and +10.5 at 30 s (§13).
-13. **Two windows add device cost on the SRX4100.** Live on the SRX4100. Medium; explained.
+    Added mean RE busy was 31.0 to 33.8 points for the unfiltered views, against a 15-point budget. Even a device-side filter to 100 rows added 17.0 points. The follow-up measured +32.4 at 5 s, +22.7 at 10 s and +10.5 at 30 s before the abort criterion was met in U5b (§13). Only dev9 ran on the SRX4100.
+13. **Higher device cost with two windows on the SRX4100.** Live on the SRX4100. Medium. The sharing mechanism remains unverified.
 
-    D added 37.6 points, against 33.8 for one window in A. The device's NETCONF log shows why: D made 49 list reads, against 42 in A, at about the same cost per read (460 and 499 point-seconds). The two windows shared some reads but not all. On the vSRX, 23 s reads meant the other window's poll nearly always found a read in flight and joined it. On the SRX4100 a read takes about 9 s, so the other window often polls after a read has finished and the 1.5 s reuse window has passed, and starts a new read (inferred from timing; the evidence record's fixture test reproduced it). Fix: reuse a read for longer, measured from its completion, or align windows' polls with the daemon's last read.
+    D added 37.6 points, against 33.8 for one window in A. More frequent reads could account for the difference (§4). Verify the timing hypothesis with aligned traces from both windows and the device. Consider a reuse window measured from completion or aligning polls with the last device read.
 14. **Many 429s with two windows.** Live on the vSRX. Low to medium.
 
     D: 44 HTTP 429s (`Retry-After: 2`) against 42 successful reads. This is the designed behaviour when a waiter times out, but it doubles request traffic and shows that window 2 often waited more than 5 s.
@@ -500,7 +501,7 @@ Severity is my estimate. Each item says where it was seen: live, and on which pl
     Shown 20.77 pps against 20.0 expected (+3.9 %), then 20.58 against 18.5 (+11 %). See §8. Next step: an independent counter-delta check on the SRX4100, with the generator held at one flow count for several minutes first.
 19. **The unfiltered list was refused intermittently with about 400 sessions listable.** Live on the SRX4100, in the follow-up test. Medium, UX; cause inferred.
 
-    17 of 155 unfiltered requests got an answer with no rows in 0.33 to 0.43 s, and the device log shows a summary RPC with no list RPC for each (§13). Neighbouring reads listed 384 to 445 rows. The refusal's `reason` field wasn't captured, so which guard branch fired isn't recorded. The likely one (inferred) is "over-limit". The sampler's valid-session count never passed 465, so an over-limit refusal means the compared count included sessions that aren't valid: for an unfiltered request the guard compares the summary's `active-sessions` with the 500 cap (`live.py`, `_read_table` and `_guard`), and Junos counts invalidated sessions, which are being torn down, in `active-sessions` without listing them. The code comment at `sessions.py:481` records 63 active = 37 valid + 26 invalidated on this device, and a summary read after the test showed 62 = 22 + 40. The generator's flows turn over constantly, and the refusals clustered where the listed rows were highest (about 430 to 440). Next step: capture the refusal reason and the summary's valid and invalidated counts together. If confirmed, comparing `active-session-valid` with the cap would stop these refusals; that changes the guard's input, so it's the owner's decision (D25).
+    The four full unfiltered windows in §13 include 17 count-only replies in 155 requests. Those replies took 0.32 to 0.55 s. Listed tables contained 386 to 445 rows. Three of the count-only requests started after the mandatory stop in U5b. The trace lacks the refusal reason. The dev9 guard compared the summary's `active-sessions` against 500, so invalidated sessions included in that count could explain a refusal below 500 valid sessions. Confirming this would require the guard reason and the valid and invalidated counts for the same observation.
 
 ## 11. Phase 2 recommendations, ranked
 
@@ -519,24 +520,24 @@ Also fix defect 2 (counter-reset detection) alongside item 5.
 
 ## 12. Release recommendation
 
-**Phase 1 itself is fit for a lab prerelease; J-Wicket as a whole isn't B1-compliant on the SRX4100.** Whether to release, and with what claims, is the owner's decision.
+**The operator recommended a lab prerelease only.** The measured load exceeded the B1 budget and the follow-up missed a mandatory stop. Neither run qualifies B1.
 
 **For Phase 1:**
 
-- Against dev8 on the vSRX, with the same traffic, dev9 adds no device cost and reads about 1 s faster.
+- Across two vSRX nodes, added load was similar in Zone pairs and dev9 read medians were 0.5 to 0.95 s shorter.
 - #144, #160 and #161 work live on the vSRX. #161 is visibly fixed: dev8 showed no rates at all. On the SRX4100 its rates read 4 to 11 % high, which needs explaining (defect 18).
 - The parser change does what it claims.
 - Defects 1 to 4 and 14 are Phase 2 items, not blockers.
 
 **For B1 on the SRX4100:**
 
-- Read time passes informally: every list was under 20 s, in this run and in the follow-up.
-- Device cost fails at the default 5 s polling: +31.0 to +33.8 points of mean RE busy with one window, +37.6 with two, +17.0 with a device filter, against a budget of 15. The follow-up repeated +32.4 and +32.1 at 5 s.
-- That cost was there before Phase 1, so it isn't a reason to hold Phase 1. It is a reason not to describe the current build as meeting B1.
-- The follow-up showed what would meet the budget at this row count: a 30 s wait (+10.5) or a 100-row filter (+9.7). B1 as written specifies a five-second delay, so meeting it by changing the interval is a change to the criterion, which is the owner's to make.
+- All timed list reads were under 20 s. D lacked browser timings.
+- At the dev9 default 5 s delay, added mean RE busy exceeded 15 points. It reached +31.0 to +33.8 with one window, +37.6 with two and +17.0 with a device filter. The follow-up measured +32.4 in U5.
+- Only dev9 ran on the SRX4100. The effect of Phase 1 on hardware cost remains unknown.
+- U30 (+10.5) and F10 (+9.7) fell below 15 points at different delays and row counts. B1 requires 500 matches and a five-second delay with no abort trigger.
 - Before any B1 claim:
-  - repeat this run with the B1 collector;
-  - explain defects 15, 18 and 19;
+  - resolve the missed stop in §13 and repeat with the B1 collector under the load plan.
+  - explain defects 15, 18 and 19.
   - apply recommendations 2 and 3.
 
 ## 13. Follow-up interval test on the SRX4100, 15 December
@@ -564,11 +565,13 @@ Each window after U5 starts 30 s after the setting changed, so the counter has s
 | U5b | 04:37:35 to 04:47:35 | unfiltered, 5 s again, to check for drift |
 | POST | 04:48:05 to 04:53:05 | tab on another view, no polling |
 
-The plan included a 15 s setting. The view offers 2, 5, 10 and 30 s, so 15 s wasn't run.
+The plan included a 15 s setting. The dev9 view offered 2, 5, 10 and 30 s, so 15 s was omitted.
 
 **Deviation: an extra window at sign-in.** The owner's first sign-in opened J-Wicket in a second browser window outside my automation, and it polled the Sessions view from about 03:45 to 03:48. The owner closed it before U5. From then on the device log shows only the reads of my tab.
 
 ### Results
+
+**Correction.** U5b met an immediate abort criterion at 04:43:39 UTC ([safety review](#safety)). All U5b and POST figures below retain their original windows for diagnosis only. Neither the earlier windows nor a truncated U5b qualifies B1.
 
 RE busy (5-second samples, [series](data/srx4100_interval_re_busy_series.json)):
 
@@ -641,12 +644,18 @@ Added RE busy by process, as a share of the RE's two CPUs, after subtracting eac
 
 ### Safety
 
-No abort condition was met. Busy reached 90 % or more only in single 5-second samples. Management ping received 6,332 of 6,332 replies. The timed CLI canary's slowest command took 3.47 s and every one succeeded. After teardown there were no alarms (the two license alarms had cleared), the outbound management connection was established and the configuration matched the pre-rig commit.
+**The required stop was missed during U5b.** [Load plan §5](../../../test-plans/srx4100-re-load.md#5-abort-criteria-any-one-stops-the-phase-generator-and-pulls-off-at-once) requires stopping the phase, generator and pulls immediately on any zero-idle sample. Sustained busy at or above 90 % for more than 60 s is a separate trigger. The [interval series](data/srx4100_interval_re_busy_series.json) has 1,270 samples. All 28 readings at or above 90 % were isolated, but one reached 100 % busy (0 % idle) at **04:43:39 UTC on 15 December 2026**, between 56 % at 04:43:34 and 55 % at 04:43:44.
+
+The [browser trace](data/srx4100_interval_browser_reads.txt) records 21 subsequent requests starting between 04:43:41 and 04:47:48, including 20 within U5b. All returned HTTP 200. The generator was reported stopped at 04:53. The archive does not explain why polling continued.
+
+Through the trigger, the first 73 U5b samples averaged 60.41 % busy, 32.22 points above baseline. The reported 120-sample mean of 60.33 % includes 47 later samples. POST is entirely after the trigger. These data retain diagnostic value only.
+
+Management ping received 6,332 of 6,332 replies. The timed CLI canary's slowest command took 3.47 s and every one succeeded. After teardown there were no alarms (the two license alarms had cleared), the outbound management connection was established and the configuration matched the pre-rig commit.
 
 ### What this changes
 
 - Defect 12 stands at 5 s and isn't caused by row count alone: at the same ~400 rows, the interval moved added busy from +32 to +10.5.
-- Defect 13 is explained by read counts (§4).
+- The log confirms more frequent reads in D. Their relationship to browser retries remains a hypothesis (§4, defect 13).
 - Defect 6 is withdrawn, and defect 19 is new.
 - Recommendation 3 is now measured, and recommendation 2 has a measured target (J-Wicket's own 13.7 points at 5 s).
 - The 500-row cap matters less to device cost than the interval does: cost per read scales with rows, but the interval sets how many reads there are. Reads above 500 rows weren't tested.
