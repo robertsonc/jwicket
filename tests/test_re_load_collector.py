@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 from types import ModuleType
 from xml.etree import ElementTree
@@ -26,6 +28,23 @@ def load() -> ModuleType:
 class CollectorTests(unittest.TestCase):
     def setUp(self) -> None:
         self.c = load()
+
+    def test_archived_srx4100_traces_replay_the_independent_zero_idle_stop(self) -> None:
+        data = ROOT / "docs/evidence/2026-12-15-session-polling/operator-report/data"
+        for name, expected in (
+            ("srx4100_re_busy_series.json", []),
+            ("srx4100_interval_re_busy_series.json", ["2026-12-15T04:43:39"]),
+        ):
+            with self.subTest(trace=name):
+                samples = json.loads((data / name).read_text(encoding="utf-8"))["srx4100"]
+                origin = datetime.fromisoformat(samples[0][0])
+                busy = self.c.Busy()
+                stops = []
+                for stamp, percent in samples:
+                    elapsed = (datetime.fromisoformat(stamp) - origin).total_seconds()
+                    if busy.check(100 - percent, elapsed) is not None:
+                        stops.append(stamp)
+                self.assertEqual(stops, expected)
 
     def test_the_default_schedule_is_the_plans(self) -> None:
         phases = self.c.parse_schedule("idle:1800:60,c5:1800:5,c1:600:1")

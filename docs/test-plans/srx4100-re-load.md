@@ -114,7 +114,11 @@ replaced and nothing is committed.
   engine and must not load the data plane.
 - The owner says stop.
 
-After an abort: wait for phase-0 levels, record what happened, and ask before resuming.
+Apply the two RE checks independently on every sample. Even one 100 % busy sample means
+zero idle and requires an immediate stop. Do not wait for another sample or a sustained run.
+Wait for phase-0 levels after an abort, record what happened and ask before resuming.
+Before reporting a pass, replay the raw series against both rules, even if the run has no abort
+marker. A missed stop disqualifies the run. Retain subsequent observations only for diagnosis.
 
 ## 6. Metrics
 
@@ -172,13 +176,13 @@ this plan. This plan is not evidence and records nothing; it does not edit exist
 
 ## 9. Paced reads, and sizes above the cap (draft, 2026-12-15)
 
-**Nothing in this section has run.** It follows the
+**Run sections 9.1 and 9.2 only after the dev10 lab prerelease.** Both remain untested. The
 [15 December interval test](../evidence/2026-12-15-session-polling/operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december),
-which found that the routing engine runs about 54 points busier while a session list read is running,
-at 100 and at about 400 rows, and that the wait between reads, not the cost of each read, moved the
-added busy: +32.4 at 5 s, +22.7 at 10 s, +10.5 at 30 s (means, verified). The paced build waits three
-times as long as the last read and at least 15 s (Spec 004 5.5, AC-004-42). Each part below needs the
-owner's go on the day, as sections 3 to 5 require.
+recorded 100 % busy at 04:43:39 UTC in U5b. The run continued past that mandatory stop.
+[The collector replay](../../tests/test_re_load_collector.py) checks both archived series.
+The observed cost of roughly 54 extra busy points during a list read is useful for planning
+only. The paced build waits three times the read duration rounded up to whole seconds, with
+a 15 s minimum (Spec 004 section 5.5, AC-004-42). Each part needs the owner's go on the day.
 
 **9.1 The paced build at today's size.** Install the paced build. At about 400 rows (370 generated
 flows), with the same baseline method as the interval test, run one tab on Sessions for 10 min each at
@@ -200,11 +204,11 @@ otherwise from these results.
 | --- | --- |
 | Added routing-engine busy | Mean of the 5 s samples, both endpoints, minus the same session's no-browser baseline mean; median, p95 and maximum alongside |
 | Read time | Median, p95 and maximum per list, against B1's 20 s and the 30 s RPC timeout |
-| Staleness | Time between completed lists, median and maximum; the wait the server suggested (`meta.suggested_interval_s`, `meta.read_s`) |
+| Staleness | Record `read_s`, `suggested_interval_s`, `min_interval_s` and planned `delay_s` separately from measured completion gaps and estimated waits. Record gauge reads separately during browser pressure holds |
 | Longest busy stretch | The longest run of consecutive samples at or above 90 %, and above baseline plus 50 points |
 | Per-process CPU | Cumulative CPU seconds per process, last snapshot minus first, for J-Wicket's process, mgd and sshd; J-Wicket's resident memory |
 | RPCs | Summary and list RPCs per window from the device's `interactive-commands` log (`UI_NETCONF_CMD`) |
-| Refusals | Every count-only answer with its `reason`, and the summary's valid and invalidated counts at the same moment (operator report defect 19) |
+| Refusals | Record HTTP `reason` separately from `table_reason`, `matching` and the refusal limit `max_listed`. Keep `active`, `valid`, `invalidated` and `summary_cached` for the table-wide gauge. Cached counts may predate the refusal (operator report defect 19) |
 
 **Stop** for any criterion in section 5, and also stop a size, without going larger, when one list
 takes more than 30 s or a single read holds busy at or above 90 % for more than one sample in a row.

@@ -8,10 +8,11 @@ at just 425–435 rows, and **+17.00** with a 100-row filter, both above the 15-
 The longest recorded unfiltered read took 15.81 s. The extra load warrants investigation even though all 134 measured
 unfiltered reads in A–C completed within 20 s. Window D has no browser timings.
 
-A [follow-up run on 15 December](operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december)
-reproduced +32.4 and +32.1 at the five-second default and measured +22.7 at 10 s, +10.5 at 30 s and +9.7 with the
-100-row filter at 10 s. Each unfiltered read cost about the same RE time at every interval. At 5 s, J-Wicket's own
-process accounted for 13.7 points, sshd and mgd for 6.4, and 12.3 were not attributed.
+**The 15 December SRX4100 follow-up met an abort criterion at 04:43:39 UTC.** During U5b the sampler
+recorded 100% RE busy (0% idle). Polling continued. The [interval results](operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december)
+remain useful for diagnosis only. U5 at the 5 s delay added 32.4 points. Longer waits added
+22.7 at 10 s and 10.5 at 30 s. The 100-row filter added 9.7 at 10 s. During U5,
+J-Wicket's process accounted for 13.7 points, sshd and mgd for 6.4, and 12.3 were unattributed.
 
 The vSRX comparison found similar RE busy on both builds. On dev9, Zone pairs showed rates through long reads
 that left dev8 waiting for a second sample. The builds ran on separate virtual appliances at different times.
@@ -20,7 +21,7 @@ The SRX4100 ran only dev9, so the effect of [PR 162](https://github.com/robertso
 ## Evidence and decision boundaries
 
 This record distinguishes lab observations, independent calculations from archived samples and synthetic
-fixture experiments. The [operator's report](operator-report/README.md) includes six charts and sanitized
+fixture experiments. The [operator's report](operator-report/README.md) includes eight charts and sanitized
 data. Where interpretations differ, this review uses the corrected UTC series and the flow count at each
 observation. The [running log](operator-report/data/results_log.txt) predates the final clock correction.
 The raw process and RPC logs and original offline harness outputs remain outside this record. No device
@@ -34,7 +35,7 @@ with its own sanitized series, request timings, RPC counts and per-process CPU. 
 | [#161](https://github.com/robertsonc/jwicket/issues/161) long reads | vSRX dev8 showed no rates. dev9 matched the independent browser-delta calculation within 0.25% over 19 intervals. SRX4100 showed rates. | Long-read continuity supported. SRX4100 generator accuracy needs reconciliation. |
 | XML normalization | Operator reports 3.14× and 3.18× offline, equal output in 4,452 cases. | Supported offline. No measurement of on-box contribution. |
 | Release comparison | Median vSRX reads were 0.95, 0.71 and 0.50 s shorter in A, B and C respectively on dev9. | No material load regression evident across those nodes. A same-device crossover remains open. |
-| B1 | 31.04–33.83 points of mean RE busy added in A–C versus 15 budgeted; 32.1–32.4 again on 15 December. All measured lists within 20 s. | Adverse below-cap evidence. Neither part is qualified at 500 matches. |
+| B1 | A–C added 31.04–33.83 points of mean RE busy versus 15 budgeted. All timed SRX4100 lists finished within 20 s. U5b reached zero idle. | Neither run qualifies B1 at 500 matches. The follow-up missed a mandatory stop. |
 
 B1 specifies one operator, 500 matching sessions, a five-second delay after completion, at most 15 additional
 points of sustained RE busy, each list within 20 s and no abort. It names no statistic. The operator's report
@@ -48,7 +49,7 @@ causal comparison. Two windows in one login do not exercise B2's four operators.
 
 | Item | vSRX | SRX4100 |
 | --- | --- | --- |
-| Run UTC | Dec 14 03:03–09:03 and 20:20–21:47 | Dec 14 21:50 to Dec 15 02:20 |
+| Run UTC | Dec 14 03:03–09:03 and 20:20–21:47 | Dec 14 21:50 to Dec 15 02:20, then Dec 15 03:07–04:54 |
 | Platform | Two containerlab appliances, shared host, 24.4R2.21 | Dedicated lab device, 25.2R1-S1.4 |
 | Build | Node 1 dev9, node 2 dev8. The other node stayed idle. | dev9 only |
 | Reader | On-box NETCONF in management routing instance | On-box NETCONF |
@@ -111,7 +112,7 @@ The collector prerequisites were unavailable on the workstation, so the CLI samp
 ended about 40 minutes before sign-in. The mean for 22:55–23:30 was 27.93% across 419 samples. The generator was
 reduced twice as background sessions grew. The first C attempt accidentally applied a source filter and was
 discarded. In E, 100 returned rows matched the device count. The 533-session refusal demonstrates the count guard.
-Its +2 points give a useful comparison, with no claim of zero cost.
+The count-only window added 0.99 points on means and 2 points on medians.
 
 After E, unfiltered polling continued until the automatic idle pause at 00:25:27. Busy returned to baseline
 within about 10 s. F was unattended. The login expired and the operator signed in again for D. Moving the tabs
@@ -251,7 +252,7 @@ as expected. The first visible rate may have inherited a prior observation. A co
 | SRX4100 C | 25.1% | 13.5 s |
 
 [Spec 009 §6.3](../../specs/009-zone-pairs.md#63-directional-measurement) expires displayed traffic at twice the delay.
-With the default delay, any completion gap over 10 s can blank the view. A timely request may retain compact
+With dev9's five-second default, any completion gap over 10 s can blank the view. A timely request may retain compact
 counters for under 30 s from request start. Track static availability, live rate coverage and observation age
 separately. Keeping a dated static view visible would improve continuity without changing data freshness.
 
@@ -277,22 +278,35 @@ hardware. Capture inventory state, session panel status and selection transition
 
 ## Safety and follow-up
 
-The operator reported no monitored abort. vSRX SPU stayed at 0–1%, the worst timed CLI was 3.42 s and management
+**Initial runs.** The operator reported no monitored abort on vSRX or during the initial SRX4100 run
+ending at 02:20 UTC. vSRX SPU stayed at 0–1%, the worst timed CLI was 3.42 s and management
 ping had no loss. The through-device canary began about 06:11, after the morning polling windows, and later
 recorded 54,389 replies per pair without loss. On the SRX4100, busy ≥90% appeared only as isolated samples.
 The worst timed CLI was 2.71 s. Management ping received 16,154/16,154 replies, maximum 33.2 ms. The outbound
 management connection remained established at checks and only the two prior license alarms were reported.
 The operator reported removing the temporary policy and two address entries with confirmed commits and an
-empty comparison to the pre-run configuration. The 15 December run reported the same teardown, no abort, management
-ping 6,332/6,332, a worst timed CLI of 3.47 s and no alarms afterwards. Management ping cannot establish forwarding-path safety.
+empty comparison to the pre-run configuration.
+
+**Follow-up correction, 15 December.** The [interval series](operator-report/data/srx4100_interval_re_busy_series.json)
+contains one zero-idle sample in 1,270 observations. At 04:43:39 UTC, RE busy reached 100% between
+samples of 56% and 55%. [Load plan §5](../../test-plans/srx4100-re-load.md#5-abort-criteria-any-one-stops-the-phase-generator-and-pulls-off-at-once)
+requires stopping the generator and pulls on **any** zero-idle sample, independently of the 60 s rule
+for sustained busy. The [browser trace](operator-report/data/srx4100_interval_browser_reads.txt) records
+21 further request starts from 04:43:41 through 04:47:48. The operator reported stopping the generator
+at 04:53. The archive does not establish why polling continued. The U5b and POST figures include
+activity after the required stop. No portion of the follow-up qualifies B1.
+
+The operator reported the same teardown, management ping 6,332/6,332, a worst timed CLI of 3.47 s and
+no alarms afterwards. Management ping cannot establish forwarding-path safety.
 
 1. Instrument original reads and deliveries separately and record the guard's refusal reason. The device log
    now gives RPC counts, and the follow-up measured process CPU seconds. Repeat D with both windows recorded
    and count distinct observations per authorized query.
 2. Follow the [load plan](../../test-plans/srx4100-re-load.md) with matched baselines, a path canary from the
    start, aligned clocks and the actual cap. Include five-second and one-minute means, medians, maxima, refusals
-   and every list duration. The follow-up compared 5, 10 and 30 s; the view offers no 15 s setting. Keep 5 s as
-   the B1 condition. Explain the 17 of 155 unfiltered follow-up requests refused with about 400 rows listable.
+   and every list duration. The follow-up compared 5, 10 and 30 s on dev9, which offered no 15 s setting.
+   Keep the five-second B1 condition separate from Auto pacing. Explain the 17 count-only responses in
+   155 unfiltered follow-up requests with about 400 rows listable.
 3. Apply pressure backoff and evaluate selective acquisition. Preserve authorization boundaries between logins.
    Verify static display expiry, selection recovery, idle behavior and counters across interruption.
 4. If attributing a change to Phase 1, alternate builds on the same device and workload. For strict PR attribution
@@ -300,6 +314,6 @@ ping 6,332/6,332, a worst timed CLI of 3.47 s and no alarms afterwards. Manageme
 
 No release, cap, polling default, acceptance criterion or historical evidence was changed by this record.
 
-The [dev10 implementation draft](https://github.com/robertsonc/jwicket/pull/174) tracks the follow-up
-under issues [#166–#173](https://github.com/robertsonc/jwicket/issues?q=is%3Aissue%20dev10).
-Its fixture results are separate from the dev9 device observations.
+The subsequent [pacing change](https://github.com/robertsonc/jwicket/pull/176) and
+[dev10 implementation](https://github.com/robertsonc/jwicket/pull/174) have fixture coverage.
+The dev9 observations here cannot qualify those changes on hardware.

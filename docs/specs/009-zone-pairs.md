@@ -97,18 +97,19 @@ Sum valid rates **after** per-session subtraction. Subtracting group totals conf
 A successful, complete empty list is the only basis for “No sessions in this scope”. If there are eligible rows with unknown attribution, the empty cell can only say “No mapped sessions”. A read failure stops animation immediately.
 
 [Sessions](../../src/jwicket/static/js/views/sessions.js) schedules the next poll after the current reply.
-With a five-second wait and a six-second read, the two observations are eleven seconds apart.
+After a four-second read, Auto waits 15 seconds (Spec 004 section 5.5). If the next read takes
+18 seconds, the two observations are 33 seconds apart.
 [Zone pairs](../../src/jwicket/static/js/zonepairs.js) uses that full elapsed time to calculate rates.
 
 - Stop motion and remove live rates when two polling delays have elapsed since receipt.
-  The delay includes the minimum set by the server. In the example, live rates expire at ten seconds.
+  The delay includes the minimum set by the server. In the example, live rates expire at 30 seconds.
 - If one uninterrupted poll started before that deadline, allow the matrix and detail to project the
   table's last complete list with a **Stale snapshot** notice showing device read time in UTC.
   Keep local navigation available, hide rates and animation and disable opening a row as a live session.
   Hide the snapshot if inventory is unavailable or the request or context changes.
 - Keep only the prior counter and identity data in the sampler during this hold. The poll must complete
-  in under 30 seconds from its start, matching the browser request timeout. A fresh list at eleven seconds
-  can then supply a rate. At timeout, remove the snapshot and discard the baseline.
+  in under 30 seconds from its start, matching the browser request timeout. In this example, the snapshot
+  lasts three seconds before the fresh list can supply a rate over the full 33 seconds. At timeout, remove the snapshot and discard the baseline.
 - A late start, replacement, timeout or interruption breaks continuity. A duplicate timestamp or
   cache hit cannot extend either deadline. A tab waiting for a new list receives `meta.joined: true`
   on completion and can use the fresh counters once, with the same timestamp checks as the reader.

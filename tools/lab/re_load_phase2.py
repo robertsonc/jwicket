@@ -6,8 +6,9 @@ Runs on the desk host, never on the device, and is not part of the bundle. For e
    rig's own controller, kept on that host; its first 100 flows go to port 9001, so a ``dport``
    filter matches exactly 100) and waits until the device's own count of sessions to the sink
    reaches the size;
-2. runs three J-Wicket steps through its HTTPS API, each as signed-in operators polling Sessions the
-   way the browser does (one poll in flight, at the suggested interval, never under the floor):
+2. runs three J-Wicket steps through its HTTPS API, each as signed-in operators polling Sessions
+   with one request in flight at the server's suggested pace. A 429 retains the last pace and
+   respects Retry-After. The driver records list attempts only, without browser gauge refreshes:
    one operator unfiltered; one operator filtered to destination port 9001 (a fixed 100
    matches); then four operators at once, unfiltered;
 3. at 10k and 20k only, and only with ``--direct-pulls``, makes up to three direct list pulls as the
@@ -22,12 +23,13 @@ the abort criteria it can see (plan section 5): short-window idle 0, or at or be
 than 60 s; a CLI command slower than 5 s or failing; SPU CPU more than 20 points over its first
 reading; ``outbound-ssh`` gone; a new system alarm. The ping canary runs beside it.
 
-With ``--emulate`` no one signs in to J-Wicket: each operator is a NETCONF session of the collector
-account that sends exactly what J-Wicket's Sessions read sends (``live._read_table``): the counted
-summary with the filters; when filtered, the table-wide gauge at most every 30 s; then the list only
-when the count is known and at most ``MAX_UNFILTERED`` (5,000), parsed with J-Wicket's own
-``parse_summary``. That measures the device-side cost; it does not exercise J-Wicket's daemon or
-API. Run it with ``PYTHONPATH=src``.
+With ``--emulate`` each operator uses NETCONF directly with a fixed five-second wait. This
+models the counted summary, optional gauge and guarded list at ``MAX_UNFILTERED`` (500)
+without the daemon's pressure policy, pacing or HTTP delivery. Run it with ``PYTHONPATH=src``.
+
+In both modes ``delay_s`` is the requested delay after a response, before the step deadline
+or an abort can shorten it. A server suggestion, a requested delay and an observed interval
+between completions are separate measurements.
 
 Operator passwords are asked once on the terminal (``getpass``) and kept in memory only. The
 device's certificate is pinned by its SHA-256. It sends no configuration RPC.
@@ -69,6 +71,7 @@ BUSY_ABORT_S = 60.0
 SPU_MARGIN = 20.0
 PULL_GAP_S = 60.0
 MAX_PULLS = 3
+DEFAULT_WAIT_S = 15.0  # Sessions Auto fallback before a list supplies its own pace
 BIG = (10000, 20000)
 PROCESSES = ("mgd", "jwicket", "python", "sshd")
 
@@ -271,37 +274,82 @@ def _rpc_attempts(meta: Dict[str, Any]) -> Dict[str, int]:
     return attempts
 
 
+def _mapping(value: Any) -> Dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _count(value: Any) -> Optional[int]:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 2**53 else None
+
+
+def _duration(value: Any) -> Optional[float]:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 2**53:
+        return float(value)
+    return None
+
+
+def _known(value: Any, *choices: str) -> Optional[str]:
+    return value if isinstance(value, str) and value in choices else None
+
+
 def summarize(reply: Dict[str, Any]) -> Dict[str, Any]:
-    """What the record keeps of one Sessions answer: never the rows."""
-    payload = reply["payload"]
-    meta = payload.get("meta") or {}
-    table = payload.get("sessions") or {}
-    summary = payload.get("summary") or {}
+    """Keep only known codes, counts and timings. The summary is the table-wide gauge, which
+    can be cached on filtered reads. The matching count and the refusal cap describe the guard."""
+    payload = _mapping(reply["payload"])
+    meta = _mapping(payload.get("meta"))
+    table = _mapping(payload.get("sessions"))
+    summary = _mapping(payload.get("summary"))
     attempts = _rpc_attempts(meta)
     new_calls = 0 if meta.get("reused") is True else sum(attempts.values())
     sample = meta.get("sample_id")
+    rows = table.get("rows")
+    cached = summary.get("cached")
+    retry = reply.get("retry_after")
+    if isinstance(retry, str) and re.fullmatch(r"[0-9]{1,10}", retry.strip()):
+        retry = int(retry)
+    statuses = ("ok", "denied", "unsupported", "failed")
     return {
         "sample_id": sample if isinstance(sample, str) and re.fullmatch("[0-9a-f]{32}", sample) else None,
         "rpc_attempts": attempts, "new_rpc_attempts": new_calls if attempts else None,
-        "thread_cpu_ms": _stages(meta, "thread_cpu_ms"), "encode_thread_cpu_ms": reply.get("encode_thread_cpu_ms"),
-        "timing_ms": _stages(meta), "encode_ms": reply.get("encode_ms"), "joined": meta.get("joined") is True,
-        "status": reply["status"], "seconds": reply["seconds"], "bytes": reply["bytes"],
-        "retry_after": reply["retry_after"], "reason": payload.get("reason"),
-        "table_status": table.get("status"), "rows": len(table.get("rows") or []),
-        "matching": payload.get("matching"), "summary_status": summary.get("status"),
-        "reused": bool(meta.get("reused")), "min_interval_s": meta.get("min_interval_s"),
-        "suggested_interval_s": meta.get("suggested_interval_s"),
+        "thread_cpu_ms": _stages(meta, "thread_cpu_ms"),
+        "encode_thread_cpu_ms": _duration(reply.get("encode_thread_cpu_ms")),
+        "timing_ms": _stages(meta), "encode_ms": _duration(reply.get("encode_ms")),
+        "joined": meta.get("joined") is True,
+        "status": _count(reply["status"]), "seconds": _duration(reply["seconds"]), "bytes": _count(reply["bytes"]),
+        "retry_after": _count(retry) or _count(payload.get("retry_after_s")),
+        "reason": _known(payload.get("reason"), "busy", "pressure", "rate", "csrf", "fetch-site", "session-lost",
+                         "idle", "absolute", "shutdown", "replaced", "signed-out", "unknown", "none"),
+        "table_reason": _known(table.get("reason"), "over-limit", "summary-failed", "no-count", "no-count-over-limit"),
+        "table_status": _known(table.get("status"), *statuses, "refused", "count-unknown",
+                               "filter-rejected", "not-requested"),
+        "rows": len(rows) if isinstance(rows, list) else 0,
+        "matching": _count(payload.get("matching")),
+        "max_listed": _count(table.get("max_listed", meta.get("max_listed"))),
+        "summary_status": _known(summary.get("status"), *statuses),
+        "summary_cached": cached if isinstance(cached, bool) else None,
+        "active": _count(summary.get("active")), "valid": _count(summary.get("valid")),
+        "invalidated": _count(summary.get("invalidated")), "summary_max": _count(summary.get("max")),
+        "reused": meta.get("reused") is True, "read_s": _duration(meta.get("read_s")),
+        "min_interval_s": _duration(meta.get("min_interval_s")),
+        "suggested_interval_s": _duration(meta.get("suggested_interval_s")),
     }
 
 
 def poll(op: Operator, tag: str, query: str, until: float, log: Log, stop: threading.Event) -> None:
+    pace = DEFAULT_WAIT_S
     while time.monotonic() < until and not stop.is_set():
-        reply = op.sessions(query)
-        brief = summarize(reply)
-        log.write({"kind": "read", "step": tag, "user": op.user, **brief})
-        wait = max(float(brief["min_interval_s"] or 1.5), float(brief["suggested_interval_s"] or 5))
-        if brief["status"] == 429:
-            wait = max(wait, float(reply["retry_after"] or 5))
+        brief = summarize(op.sessions(query))
+        failed = brief["table_status"] in (None, "failed") or brief["table_reason"] == "summary-failed"
+        # A failed panel can carry a new pace. Without metadata preserve the previous pace.
+        if brief["status"] == 200 and (not failed or brief["suggested_interval_s"] or brief["min_interval_s"]):
+            pace = max(brief["min_interval_s"] or 1.5, brief["suggested_interval_s"] or DEFAULT_WAIT_S)
+        # A 429 has no list metadata. Keep the last list's pace and apply this retry's floor only once.
+        wait = max(pace, brief["retry_after"] or 0)
+        if brief["status"] != 429 and failed:
+            wait = max(wait, DEFAULT_WAIT_S)
+        if brief["table_reason"] == "no-count-over-limit":
+            wait = max(wait, 30.0)  # The table-wide gauge that bounds this read is cached for 30 s.
+        log.write({"kind": "read", "step": tag, "user": op.user, "delay_s": wait, **brief})
         stop.wait(max(0.0, min(wait, until - time.monotonic())))
 
 
@@ -351,7 +399,7 @@ def poll_emulated(op: Emulated, tag: str, filters: Dict[str, str], until: float,
             brief = op.read(filters)
         except Exception as exc:  # noqa: BLE001 - recorded; the browser would show the error and poll on
             brief = {"status": "error", "error": str(exc)[:200]}
-        log.write({"kind": "read", "step": tag, "user": op.user, "emulated": True, **brief})
+        log.write({"kind": "read", "step": tag, "user": op.user, "emulated": True, "delay_s": every, **brief})
         stop.wait(max(0.0, min(every, until - time.monotonic())))
 
 

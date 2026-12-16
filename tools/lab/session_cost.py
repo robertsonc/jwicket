@@ -34,13 +34,14 @@ def stamp(row: Record) -> datetime:
     return value
 
 
+def idle_pct(row: Record, field: str) -> Optional[float]:
+    cpu = row.get("re")
+    idle = number(cpu.get(field)) if isinstance(cpu, dict) else None
+    return idle if idle is not None and idle <= 100 else None
+
+
 def busy(samples: List[Record], field: str) -> Record:
-    values = []
-    for row in samples:
-        cpu = row.get("re")
-        idle = number(cpu.get(field)) if isinstance(cpu, dict) else None
-        if idle is not None and idle <= 100:
-            values.append(100 - idle)
+    values = [100 - idle for idle in (idle_pct(r, field) for r in samples) if idle is not None]
     return {
         "valid": len(values),
         "invalid": len(samples) - len(values),
@@ -82,8 +83,40 @@ def observations(lists: List[Record]) -> Record:
     return {"distinct_lists": len(times), "list_gap_p50_s": round(median(gaps), 4) if gaps else None}
 
 
-def deliveries(rows: List[Record], mode: str) -> Record:
-    reads = [r for r in rows if r["kind"] == "read"]
+def delay_stats(values: List[float]) -> Record:
+    return {
+        "count": len(values),
+        "min": min(values, default=None),
+        "p50": round(median(values), 4) if values else None,
+        "max": max(values, default=None),
+    }
+
+
+def pacing(reads: List[Record], suffix: Optional[str], emulated: bool) -> Record:
+    """Separate the planned setting from the server, driver and recorded timing."""
+    nominal = int(suffix) if suffix else None
+    if emulated and nominal is None and all(number(r.get("delay_s", 5)) == 5 for r in reads):
+        # The archived NETCONF emulator used a fixed five-second wait. HTTP follows the server.
+        nominal = 5
+    suggested = [s for s in (number(r.get("suggested_interval_s")) for r in reads) if s is not None and s > 0]
+    requested = [s for s in (number(r.get("delay_s")) for r in reads) if s is not None]
+    # Each UTC stamp follows a completed request. Never bridge a missing duration or
+    # count the end-of-step tail as a completed wait. Keep refusals and retries in order.
+    estimates = []
+    for previous, current in zip(reads, reads[1:]):
+        elapsed = (stamp(current) - stamp(previous)).total_seconds()
+        duration = number(current.get("seconds"))
+        if duration is not None and elapsed >= duration:
+            estimates.append(round(elapsed - duration, 4))
+    return {
+        "nominal_delay_s": nominal,
+        "suggested_interval_s": delay_stats(suggested),
+        "requested_delay_s": delay_stats(requested),
+        "estimated_delay_s": delay_stats(estimates),
+    }
+
+
+def deliveries(reads: List[Record], mode: str) -> Record:
     # A successful HTTP response can still be a refused list. A gauge cannot
     # confirm a fresh acquisition because its cache flag is absent in old traces.
     summaries = [r for r in reads if r.get("status") == 200 and r.get("table_status") == "not-requested"
@@ -123,6 +156,8 @@ def compare(records: List[Record], flows: int) -> Record:
         raise TypeError("unknown acquisition method")
     if records[-1].get("aborted") or any(r["kind"] == "abort" for r in records):
         raise ValueError("aborted run")
+    if any(r["kind"] == "sample" and idle_pct(r, "cpu-idle") == 0 for r in records):
+        raise ValueError("zero short-window RE idle meets the load plan's stop condition")
     sizes = [i for i, r in enumerate(records) if r["kind"] == "size" and r.get("size") == flows]
     if len(sizes) != 1:
         raise ValueError("expected exactly one matching generator size")
@@ -157,18 +192,16 @@ def compare(records: List[Record], flows: int) -> Record:
             if first is None or row.get("step") != rows[first].get("step"):
                 raise ValueError("unpaired sign-out")
             step = row.get("step")
-            match = re.fullmatch(rf"{flows}:(one|filtered|summary)(?::(5|10|15|30))?", str(step))
+            match = re.fullmatch(rf"{flows}:(one|filtered|summary)(?::(5|10|15|30|60))?", str(step))
             if not match:
                 raise ValueError("expected one operator and a known step")
             mode, delay = match.groups()
             active = rows[first + 1:i]
-            for entry in active:
-                if entry["kind"] == "read" and (
-                    entry.get("step") != step or entry.get("emulated", False) is not emulated
-                ):
-                    raise ValueError("mixed read steps or acquisition methods")
+            reads = [entry for entry in active if entry["kind"] == "read"]
+            if any(r.get("step") != step or r.get("emulated", False) is not emulated for r in reads):
+                raise ValueError("mixed read steps or acquisition methods")
             stats = window(active, stamp(rows[first]), stamp(row))
-            steps.append({"mode": mode, "nominal_delay_s": int(delay or 5), **stats, **deliveries(active, mode)})
+            steps.append({"mode": mode, **pacing(reads, delay, emulated), **stats, **deliveries(reads, mode)})
             first = None
             tail = i + 1
         elif row["kind"] == "read" and first is None:

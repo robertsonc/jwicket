@@ -1093,7 +1093,10 @@ class ReadPaceTests(LiveHttpBase):
         return f"{COOKIE_PLAIN}={token}"
 
     def test_the_interval_rule(self) -> None:
-        for read_s, wait in ((0, 15), (2.5, 15), (5, 15), (5.01, 16), (8.34, 26), (23, 69), (-1, 15)):
+        for read_s, wait in (
+            (0, 15), (2.5, 15), (5, 15), (5.01, 16), (5.666, 17), (5.667, 18),
+            (8.34, 26), (23, 69), (23.0000000001, 69), (-1, 15),
+        ):
             with self.subTest(read_s=read_s):
                 self.assertEqual(live.sessions_interval_s(read_s), wait)
 
@@ -1106,6 +1109,10 @@ class ReadPaceTests(LiveHttpBase):
                 self.assertEqual(data["meta"]["read_s"], read_s)
                 self.assertEqual(data["meta"]["suggested_interval_s"], wait)
                 self.assertEqual(data["meta"]["min_interval_s"], live.SESSIONS_INTERVAL_S)
+
+    def test_suggestion_rounds_up_even_one_millisecond_over_a_whole_second(self) -> None:
+        _, _, data = self.get("/api/sessions", self.timed_session(5.417))
+        self.assertEqual((data["meta"]["read_s"], data["meta"]["suggested_interval_s"]), (5.667, 18))
 
     def test_a_refused_list_suggests_the_floor(self) -> None:
         cookie = self.timed_session(9.0, active=S.MAX_UNFILTERED + 1)
