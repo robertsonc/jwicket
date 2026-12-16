@@ -208,7 +208,7 @@ counting and before the list RPC (5.8.3).
 
 ```mermaid
 flowchart TD
-    Q["GET /api/sessions with validated filters"] --> RU{"This web session read the same filters and limit under 1.5 s ago, or is reading them now?"}
+    Q["GET /api/sessions with validated filters"] --> RU{"This web session read the same filters and limit at this level under 1.5 s ago, or is reading them now?"}
     RU -- yes --> RR["200 with that read's payload, meta.reused (waits at most 5 s for a read in flight)"]
     RU -- no --> T{"Throttle: 1.5 s since this operator's last sessions read?"}
     T -- no --> E429["429 reason rate, Retry-After"]
@@ -280,6 +280,7 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
            "timing_ms": {"summary_rpc": 35.1, "list_wait": 0.012, "list_rpc": 450.5,
                          "normalize": 7.3, "read_total": 493.8}},
   "summary": {"status": "ok", "active": 1342, "max": 65536, "failed": 0, "matching": null,
+              "valid": 1300, "invalidated": 42,
               "read_at": "2026-11-24T05:59:41Z", "cached": true},
   "matching": 87,
   "sessions": {"status": "ok", "rows": ["<session row>"], "returned": 87, "sessions_returned": 87,
@@ -293,7 +294,9 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
   produced it) or a panel error `{status, message}`. An ok gauge also has `read_at`, the time it was
   read, and `cached`: `true` when this response reused the gauge (a filtered poll within 30 s of
   the gauge's read, or a summary-only read within 5 s of it, 30 s at high pressure), `false` when this response read it. That
-  answers open question 10. `active`, `max` and `matching` are the largest node's values. `failed` is
+  answers open question 10. `active`, `max` and `matching` are the largest node's values.
+  `valid` and `invalidated` are separate counts where reported, otherwise `null`. On a cluster,
+  each is a per-field maximum across nodes, so their sum can differ from `active`. `failed` is
   the sum over the SPUs of one node; with more than one node it is `null`, because J-Wicket never
   combines counts across nodes and whether each node counts its own failures is **unknown**. With
   more than one node the summary also has `nodes: [{node, active, max, failed, matching}]`, each
@@ -325,7 +328,7 @@ keys: `source-prefix` is `src`, `destination-prefix` `dst`, `source-port` `sport
   layout of a list reply is **inferred** (7.5). The full reply is still transferred and parsed before
   the cap, so `limit` bounds the browser's work, not the device's.
 
-**Summary-only read** (`rows=none`, [`live._summary_only`](../../src/jwicket/live.py)). The
+**Summary-only read** (`rows=none`, [`live._summary_only`](../../src/jwicket/live.py)).
 The Overview and Sessions during pressure backoff read the table-wide gauge without the list.
 
 - Any non-empty `src`, `dst`, `sport`, `dport`, `proto`, `app`, `iface` or `limit` is 400 "rows=none
@@ -524,7 +527,7 @@ the reply carries `security-logs-disabled`.
 read took on the server, from the counted summary to the end of the list, including any wait for the
 daemon's list slot; its `suggested_interval_s` is three times that, rounded up to whole seconds, and
 at least 15 (`live.sessions_interval_s`). On the SRX4100 the routing engine ran about 54 points
-busier while a list read was running, at 100 and at about 400 rows (verified, 15 December 2026;
+busier during list reads at 100 and about 400 rows (estimated from the 15 December 2026
 [evidence](../evidence/2026-12-15-session-polling/operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december)),
 which suggests about 13.5 extra busy points if a read occupies a quarter of each cycle.
 This estimate remains unverified. The interval test crossed the zero-idle stop rule. It cannot

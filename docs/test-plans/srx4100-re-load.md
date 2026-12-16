@@ -1,6 +1,7 @@
 # Test plan: routing-engine load on the lab SRX4100 (Q-LOAD-02 and Q-LOAD-04)
 
-**Draft, 2026-11-27, revised 2026-11-29. Nothing in this plan has run.** No step runs against the SRX4100 until its
+**Draft of 27 November, updated 16 December 2026.** Earlier measurements informed the cap in D25.
+The paced tests in section 9 await the dev10 lab prerelease. No step runs against the SRX4100 until its
 owner gives the go for that phase, in writing, in the pull request or the lab record. Every
 budget it checks against is written into [governance](../governance.md) before the run (D9); a run
 without budgets records numbers and cannot pass ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
@@ -161,7 +162,7 @@ B2 also into Q-LOAD-02.
 | Sampling cost (AC-004-37, part) | The local sampler at 5 s adds at most B3 [0.5 point] of sustained busy; the `rpc` fallback, one `get-route-engine-information` per 10 s, at most B3 [1 point] and no measurable mgd time | More: P10 is raised, or sampling is dropped and ADR 0016 is reopened ("Would be proven wrong by") |
 | Window semantics (open question 21) | Each window's behaviour in phase 1 is named and matches the CLI text | Ambiguous: section 5.8 keeps the latency signal only until Q-REL-01 records more |
 | Level entry (AC-004-37, part) | Each level is reached within P8 sampling intervals plus one (20 s at the defaults) of the device crossing its threshold | Slower, or a level is missed |
-| Back-off effect (AC-004-37, part) | J-Wicket's RPCs per minute at `elevated` and `high` fall as Spec 004 5.8.3's table says (within 10 %); at `high` every unfiltered list and whole-file log request is answered 429 `pressure` with `Retry-After`, no list RPC is logged except for lists filtered to at most P14 matches, and the count and gauge keep updating in the browser | Any list RPC at `high`, a frozen gauge, or the rates do not fall |
+| Back-off effect (AC-004-37, part) | J-Wicket's RPCs per minute at `elevated` and `high` fall as Spec 004 5.8.3's table says (within 10 %); at `high` every unfiltered list and whole-file log request is answered 429 `pressure` with `Retry-After`, no list RPC is logged except for lists filtered to at most P14 matches, and the count and gauge keep updating in the browser | Any unadmitted list RPC at `high`, a frozen gauge, or the rates do not fall |
 | No flapping (AC-004-37, part) | At a steady load at each boundary, at most 2 level changes in 10 minutes | More: P7, P8 or P9 are raised and phase 4 repeats |
 | J-Wicket's share at `high` | J-Wicket's own reads add at most B4 [5 points] at `high` with four operators | More: section 5.8.3's `high` column is tightened |
 | Recovery | The level steps down within B5 [3 min] of load returning to phase-0 levels, one step at a time | Stuck, or straight to `normal` |
@@ -194,7 +195,7 @@ two windows at Auto. It settles whether Auto keeps the added busy near the predi
 released build refuses lists above 500 matching sessions, so this needs a lab-only build with
 `MAX_UNFILTERED` raised to 1,000, never published, and a generator count above the owner's earlier
 approval of about 500 flows (about 0.9 flows per listed row at the interval test's load, **inferred**).
-It settles whether read time still justifies the cap now that pacing bounds the busy figure: D25 set
+It tests whether pacing reduces busy time and whether read duration still justifies the cap. D25 set
 500 because "time set the cap", from emulated off-box reads. The cap stays 500 unless the owner decides
 otherwise from these results.
 
