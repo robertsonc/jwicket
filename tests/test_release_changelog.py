@@ -397,11 +397,13 @@ class RepositoryChangelogTests(unittest.TestCase):
     def test_the_standing_limitations_match_the_code(self) -> None:
         if str(REPO / "src") not in sys.path:
             sys.path.insert(0, str(REPO / "src"))
-        from jwicket import settings
+        from jwicket import pressure, settings
         from jwicket.junos import sessions
 
         cap = sessions.MAX_UNFILTERED
         self.assertIn(f"at most {cap} match the request (`MAX_UNFILTERED` is {cap}, governance D25)", self.template)
+        self.assertIn(f"limits lists to {pressure.P12_ELEVATED_CAP} matches", self.template)
+        self.assertIn(f"at most {pressure.P14_FILTERED_CAP} matches per node", self.template)
         per_source = settings.AuthSettings().login_failures_per_source_per_min
         self.assertIn(f"({per_source} a minute by default)", self.template)
         try:

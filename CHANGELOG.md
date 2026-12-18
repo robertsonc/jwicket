@@ -40,17 +40,22 @@ commits between the tags, and say so.
 
 ### Changed
 
-- **Sessions paces its reads by their cost.** A session list reply now carries `meta.read_s`, how long the read took on the server, and suggests a wait of three times that, rounded up, and at least 15 s (`live.sessions_interval_s`; Spec 004 section 5.5, AC-004-42). The Sessions view waits that long after each read by default (Auto) and offers 30 s and 60 s as longer floors; the 2, 5 and 10 s choices are gone, and a stored 2, 5 or 10 s choice becomes Auto. On the SRX4100 an unfiltered read of about 400 rows took about 8 s, so Auto waits about 25 s where dev9 waited 5 s; a 100-row filtered read waits 15 s. Zone pairs expires its rates at twice the new wait. Logs and the Overview are unchanged.
-- **Sessions → Polling diagnostics** separates the original device read from delivery to this tab. It shows the last stage timings, fresh receipt gap and age, plus p50 and p95 over up to 20 fresh reads for the current query. Session list responses include a sample ID, stage durations and a JSON encoding time. No additional device reads are issued for these measurements.
-- The panel distinguishes RPC attempts on the original read from new work on this delivery and shows request-thread CPU where the runtime supports it.
-- Sessions uses local routing engine load to limit list size and defer expensive reads. During pressure backoff the table-wide gauge can refresh every 15 s while full lists wait for both the paced interval and `Retry-After`. A failed list can update the retry delay without replacing the last good rows.
-- Zone pairs can retain a dated snapshot without expired rates during a slow read and restore drill-down selections after a transient gap. The idle pause hides the read timer.
+### Known limitations
+
+## v0.1.0.dev10 (2026-12-16)
+
+### Changed
+
+- **Sessions now defaults to Auto.** After each list, the browser waits three times the server's read duration rounded up to whole seconds, with a 15 s minimum. An 8.3 s read gives a 25 s wait. You can raise the minimum to 30 s or 60 s. Saved 2, 5 and 10 s choices become Auto. The Logs and Overview schedules are unchanged.
+- **Sessions → Polling diagnostics** shows where the last read spent time, the gap between fresh results and the age of the displayed data. It reports p50 and p95 for up to 20 fresh reads of the current query. Sample IDs distinguish original device reads from deliveries to other tabs. RPC attempts, JSON encoding time and available request-thread CPU measurements use the existing read path.
+- **Sessions responds to routing engine load.** The normal limit is 500 matches. Elevated or unknown load reduces it to 200. At high load, use a device filter with at most 100 explicit matches per node. While full lists are held, the gauge can refresh every 15 s. Full-list retries wait for both the paced interval and `Retry-After`. A failed read can update the retry delay while the last good rows remain visible.
+- **Zone pairs** keeps a dated snapshot during a slow, uninterrupted read after live rates expire. Motion and rates stop until a fresh sample arrives. The view can restore drill-down selections after a temporary gap in the same context. The idle pause hides the read timer.
 
 ### Known limitations
 
-- The pacing rule's effect on the device is predicted, not measured: at three times the read, a read is in flight about a quarter of the time, which on the SRX4100's measured cost (about 54 points of routing-engine busy while a read runs) is about 13.5 points of added busy (inferred from the 15 December 2026 interval test at 5, 10 and 30 s). The rule was checked with synthetic replies and Node tests only.
-- Polling diagnostics have fixture coverage only. RPC time includes transport and XML handling. Browser update time excludes paint. Hardware overhead, rendered layout and SRX4100 performance remain unverified.
-- The dev9 lab run exceeded the informal SRX4100 RE budget at the default interval. B1 remains open. Missing local pressure data limits lists to 200 matches. Live pressure transitions, two-window retry timing and drill-down recovery need device checks. The dev9 interval test continued after a zero-idle sample triggered a mandatory stop. Its results support planning only. Two tabs that miss the five-second join window can each start a list after waiting their paced interval.
+- **Lab only.** Hardware checks for this build are pending. The dev9 SRX4100 measurements exceeded the 15-point B1 budget at the five-second default. The interval follow-up continued after zero idle triggered a mandatory stop. The estimate of 13.5 extra busy points under Auto is a projection from that follow-up. B1 still requires a five-second delay at 500 matches and remains open.
+- Diagnostics have fixture coverage. RPC time includes transport and XML handling. Browser update time excludes paint. On-device overhead, load transitions, two-window RPC counts, rate accuracy and drill-down recovery still need verification. Two tabs that miss the five-second sharing window can start separate reads.
+- A cached result cannot provide a fresh rate sample. A counter reset that recovers past the previous value without an observable identity or age change can understate a rate.
 
 ## v0.1.0.dev9 (2026-12-14)
 
