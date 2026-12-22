@@ -65,12 +65,16 @@ The current routing-engine safeguard is **500 matching sessions**. Use `meta.max
 Each successful list updates the matrix or detail view once after filtering and sorting.
 Local filter edits, inventory updates, pause and read failures still refresh it independently.
 
-For a temporary inventory failure or a size refusal in the same context, keep the operator's
-navigation in memory. Hide unavailable assignments and never project prior rows through a refusal.
+For a temporary inventory failure, a failed read, a 429, or a list refused for its size or an unknown
+count in the same context, keep the operator's navigation in memory. Hide unavailable assignments and
+never project prior rows through a refusal.
 When a valid inventory and a complete list are available again, revalidate the pair, apply the
 selected host and application (including **Unidentified**) and clamp the page to the result size.
-A missing pair of endpoints in the recovered inventory, denial, change of reader, device, device
-filter or scope, or teardown clears the saved navigation. Explicit navigation supersedes it.
+A missing pair of endpoints in the recovered inventory, denial (of the list, the inventory request or
+the configuration read), change of reader, device, device filter or scope, or teardown clears the saved
+navigation. Explicit navigation supersedes it. The selection is never in the URL (section 13): a link or
+the browser's Back button keeps it while the device filters stay the same, and never brings it back
+after they changed.
 
 ### 6.3 Directional measurement
 
@@ -217,10 +221,28 @@ Proposed fixture additions include two successive counter snapshots, reused IDs,
 
 ## 15. Qualification needed
 
-Use `tests/js/sessions-pairs-render.test.mjs` for synthetic slow reads and navigation recovery, and
-`tests/js/sessions-pairs-slow.test.mjs` for whole paced cycles, timeouts and interruptions. During the
-browser check, record time with a readable matrix, time with usable rates and age of the last unique
-observation separately. A static snapshot contributes only to readability.
+Use `tests/js/sessions-pairs-render.test.mjs` for synthetic slow reads,
+`tests/js/sessions-pairs-slow.test.mjs` for whole paced cycles, timeouts and interruptions, and
+`tests/js/sessions-pairs-navigation.test.mjs` for navigation recovery. During the browser check, record
+time with a readable matrix, time with usable rates and age of the last unique observation separately.
+A static snapshot contributes only to readability.
+
+**Zone pairs log.** What reset the drill-down in SRX4100 window C
+([evidence](../evidence/2026-12-15-session-polling/README.md)) is unknown. The end of the **Polling
+diagnostics** panel keeps the last 200 changes in this view, in memory, one line each: a UTC time from the
+browser's clock and the state of the panel, the inventory and the selection, in fixed words without zone,
+host, application, session or user names. It makes no read. To repeat window C:
+
+1. Select the pair, host, **Unidentified** and page 2, and leave the page visible and untouched for the
+   window. The log records while the diagnostics panel is closed.
+2. Before leaving Sessions, open **Polling diagnostics**, select the log text and copy it into the evidence.
+   Leaving the view or signing out discards it.
+3. Read it against the RPC log. `live` to `snapshot` or `reading` is the display expiry during a read, and
+   `waiting` with no read running is the end of the collection. A line whose selection falls back to
+   `matrix` ends with its cause: `operator`, `denied`, `device`, `context` (reader, scope or device filter),
+   `zones` (missing from the inventory) or `reset` (new device filter, scope change or a list status that
+   does not keep the selection). `rows` means a shorter list clamped the page. A log that starts
+   after the selection was made means that the view itself was mounted again.
 
 Use Q-REL-01 to capture repeated lists for a long-running controlled flow with known packet counts in both directions. Include an idle interval, unequal packet sizes, a short-lived flow, a session restart, NAT and a role change. Compare deltas against the same session's CLI counters over aligned windows, record collection latency and counter lag, and explain discrepancies before setting tolerances. The [load plan](../test-plans/srx4100-re-load.md) section 9.3 has the steps for the SRX4100 generator (not run). Q-AUTH-03 checks restricted reads. Q-LOAD-02 and Q-LOAD-04 compare read cost and backoff against Table. Q-SEC-01 covers the browser checks in section 13.
 

@@ -1810,7 +1810,8 @@ export class SessionsView {
     const idx = this.ctx.store.policyIndex();
 
     if (table.status !== 'ok') {
-      this.pairs?.reset({ keepNavigation: table.status === 'refused' });
+      // A guard's refusal (too many matches, or no count to tell) can pass: the pair waits for it.
+      this.pairs?.reset({ keepNavigation: table.status === 'refused' || table.status === 'count-unknown' });
       this.current = [];
       this.ended.clear();
       this.prevIds = null;

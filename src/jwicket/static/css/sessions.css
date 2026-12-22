@@ -2173,7 +2173,8 @@ button.zp-row:hover { background: var(--hover); }
 }
 
 .sx-poll > div:first-child dt:first-child + dd { color: var(--sky); }
-.sx-poll p { grid-column: 1 / -1; font-size: var(--fs-meta); }
+.sx-poll p, .sx-poll-log { grid-column: 1 / -1; font-size: var(--fs-meta); }
+.sx-poll-log pre { margin: var(--s2) 0 0; white-space: pre-wrap; font-family: var(--font-mono); }
 
 /* Keep both scroll regions reachable on short displays. */
 .view.sx-view:has(.sx-poll:not([hidden])) {

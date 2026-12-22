@@ -925,6 +925,8 @@ device read. It is a J-Wicket operator aid within the existing Sessions view. It
 parity row. Opening the panel does not initiate a read. The table, Zone pairs and detail share
 the same poll. The polling schedule, query, guard, concurrency limits and audit policy stay as in
 5.2 and 5.5. No additional RPC, route, setting, persistence or reporting destination is involved.
+The panel ends with the Zone pairs log, described in
+[Spec 009 section 15](009-zone-pairs.md#15-qualification-needed).
 
 Every HTTP 200 session **list** payload has an opaque `meta.sample_id` for the original attempt and
 a `meta.timing_ms` object. A joined response and a cache hit keep the original values. The random

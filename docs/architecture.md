@@ -1016,9 +1016,9 @@ the browser stops polling while its tab is hidden
 [Polling diagnostics](specs/004-live-sessions-and-logs.md#59-polling-diagnostics-ac-004-43-and-ac-004-44)
 measure the existing list path. A result keeps its opaque sample ID and original durations through
 the normal reuse window. Each response carries its own JSON encoding time. The view retains at
-most 20 sample IDs and numeric stage measurements for the current query, in memory. Expanding
-diagnostics makes no requests. Auto starts its wait after each reply. A 30 s or 60 s selection
-can extend that wait. On a pressure 429 the list waits for both its paced deadline and
+most 20 sample IDs and numeric stage measurements for the current query, and the last 200 Zone pairs
+state changes without device names, in memory. Expanding diagnostics makes no requests.
+Auto starts its wait after each reply. A 30 s or 60 s selection can extend that wait. On a pressure 429 the list waits for both its paced deadline and
 `Retry-After` while the gauge alone can refresh every 15 s.
 See the [acquisition comparison](test-plans/session-acquisition.md) for measured historical costs
 and open questions about alternative sources.
