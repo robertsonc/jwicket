@@ -31,6 +31,11 @@ In both modes ``delay_s`` is the requested delay after a response, before the st
 or an abort can shorten it. A server suggestion, a requested delay and an observed interval
 between completions are separate measurements.
 
+``thread_cpu_ms`` and ``encode_thread_cpu_ms`` are CPU of J-Wicket's request thread alone.
+``unattributed_ms`` is each stage's elapsed time beyond that: waiting, the NETCONF transport threads
+and every other process, which these records cannot tell apart. A stage without a CPU reading is in
+neither. Reconcile with process counters as docs/test-plans/session-thread-cpu.md says.
+
 Operator passwords are asked once on the terminal (``getpass``) and kept in memory only. The
 device's certificate is pinned by its SHA-256. It sends no configuration RPC.
 """
@@ -260,6 +265,11 @@ def _stages(meta: Dict[str, Any], key: str = "timing_ms") -> Dict[str, float]:
     return stages
 
 
+def _unattributed(wall: Dict[str, float], cpu: Dict[str, float]) -> Dict[str, float]:
+    """Elapsed time not charged to the request thread, only for stages with both readings."""
+    return {stage: round(max(0.0, wall[stage] - cpu[stage]), 3) for stage in wall if stage in cpu}
+
+
 def _rpc_attempts(meta: Dict[str, Any]) -> Dict[str, int]:
     """Accept just the three original-read counts. Missing or invalid counts are unknown."""
     counts = meta.get("rpc_attempts")
@@ -300,6 +310,7 @@ def summarize(reply: Dict[str, Any]) -> Dict[str, Any]:
     table = _mapping(payload.get("sessions"))
     summary = _mapping(payload.get("summary"))
     attempts = _rpc_attempts(meta)
+    wall, thread_cpu = _stages(meta), _stages(meta, "thread_cpu_ms")
     new_calls = 0 if meta.get("reused") is True else sum(attempts.values())
     sample = meta.get("sample_id")
     rows = table.get("rows")
@@ -311,9 +322,9 @@ def summarize(reply: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "sample_id": sample if isinstance(sample, str) and re.fullmatch("[0-9a-f]{32}", sample) else None,
         "rpc_attempts": attempts, "new_rpc_attempts": new_calls if attempts else None,
-        "thread_cpu_ms": _stages(meta, "thread_cpu_ms"),
+        "thread_cpu_ms": thread_cpu, "unattributed_ms": _unattributed(wall, thread_cpu),
         "encode_thread_cpu_ms": _duration(reply.get("encode_thread_cpu_ms")),
-        "timing_ms": _stages(meta), "encode_ms": _duration(reply.get("encode_ms")),
+        "timing_ms": wall, "encode_ms": _duration(reply.get("encode_ms")),
         "joined": meta.get("joined") is True,
         "status": _count(reply["status"]), "seconds": _duration(reply["seconds"]), "bytes": _count(reply["bytes"]),
         "retry_after": _count(retry) or _count(payload.get("retry_after_s")),

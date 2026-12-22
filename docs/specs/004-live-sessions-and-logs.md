@@ -976,7 +976,10 @@ handler thread. Omit unavailable stages. An empty object means no CPU readings w
 Each delivery may also carry `encode-thread-cpu` in `Server-Timing`. The panel shows the latest
 read, list RPC and encoding CPU durations even in percentile mode. The lab driver retains each
 available stage and the per-delivery encoding cost. See the [CPU test plan](../test-plans/session-thread-cpu.md)
-for the limits of attribution. Other threads and processes require independent measurements.
+for the limits of attribution. The NETCONF library receives a reply on threads of its own, so their
+CPU is in no stage, `list_rpc` included. That work, waiting and other processes are **unattributed**,
+never reported as zero: the panel says so, and the lab driver records each stage's elapsed time
+beyond the handler's CPU as `unattributed_ms`. Other threads and processes require independent measurements.
 
 The browser measures the final fetch attempt through response headers, then body consumption
 including UTF-8 decoding, JSON parsing, and synchronous view work. Headers include time waiting

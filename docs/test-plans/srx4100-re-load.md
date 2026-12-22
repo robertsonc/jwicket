@@ -55,8 +55,8 @@ Each row is a reason to stop and ask before the phase that carries it.
   experiment artifact, [governance 3.4](../governance.md#run-a-labdev-experiment)). It reports
   `ctypes` import, `kern.cp_time` through `sysctlbyname`, `/sbin/sysctl -n kern.cp_time` as an
   argument list (no shell, empty environment, 2 s timeout), and `os.getloadavg()`, each sampled
-  twice. Whether the daemon itself may run `/sbin/sysctl` (Spec 004 5.8.2) is for the security
-  reviewer.
+  twice, and the cost and scope of the [thread CPU clock](session-thread-cpu.md). Whether the
+  daemon itself may run `/sbin/sysctl` (Spec 004 5.8.2) is for the security reviewer.
   Phase 4 needs [Spec 004 section 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy)
   built, with its thresholds settable, and runs on that build's own release.
 - **Accounts.** The lab accounts of 2026-11-25 (`jw-ro`, `jw-op`, `jw-su`, Q-AUTH-01) for

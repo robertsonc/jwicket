@@ -245,7 +245,7 @@ test('latest RPC counts include failed attempts and exclude new work on shared d
 });
 
 test('optional handler CPU stays separate from wall time and follows each delivery', t => {
-  const { read, value, toggle } = fixture(t);
+  const { diag, read, value, toggle } = fixture(t);
   toggle();
   const res = response('a', { thread_cpu_ms: { read_total: 14, list_rpc: 0 } });
   res.timingMs.encodeCPU = 1.2;
@@ -259,6 +259,10 @@ test('optional handler CPU stays separate from wall time and follows each delive
   assert.equal(value('readCPU'), '14 ms');
   assert.equal(value('encodeCPU'), '2 ms');
   assert.equal(value('count'), '1');
+  // The adapter's own threads and other processes did work this clock cannot see.
+  const note = diag.el.children.find(child => child?.tag === 'p').textContent;
+  assert.match(note, /only the latest server request thread/);
+  assert.match(note, /NETCONF transport threads and other processes are not in it, so 0 ms does not mean no work/);
   read(response('b'), 7000);
   for (const key of ['readCPU', 'listCPU', 'encodeCPU']) assert.equal(value(key), '—');
 });
