@@ -203,7 +203,7 @@ ansible-check:
 		PYTHONPATH=src $(PYTHON) -m unittest discover -s tests -p test_ansible_contract.py -v
 
 actionlint:
-	$(ACTIONLINT) .github/workflows/ci.yml .github/workflows/release.yml
+	$(ACTIONLINT) .github/workflows/ci.yml .github/workflows/pr-issues.yml .github/workflows/release.yml
 
 clean:
 	rm -rf dist build $(CONTAINER_BUILD) .mypy_cache .ruff_cache .coverage

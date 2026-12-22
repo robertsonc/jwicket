@@ -7,7 +7,7 @@
 <!--
 Fixes #N     for each issue this finishes. Repeat the word for every issue.
 Refs #N      for each issue this only advances, and what is left.
-No issue     if there is none.
+No issue: why, if there is none.
 -->
 
 ## Spec, ADR, ledger and acceptance criteria

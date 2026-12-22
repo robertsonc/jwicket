@@ -1,0 +1,34 @@
+# Fails a pull request whose description has no "Fixes #N", "Refs #N" or "No issue" line
+# (CONTRIBUTING.md, "Close the issue with the fix").
+#
+# A workflow of its own, because it must also run when only the description is edited, and that should
+# not run all of ci.yml again. The script reads the description from GitHub's event file: untrusted
+# text never reaches a run: script. The rules of ci.yml's header apply (tests/test_workflows.py).
+name: pr-issues
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  issue-line:
+    name: issue line (Fixes, Refs or No issue)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the description
+        run: python3 tools/pr_issue_check.py

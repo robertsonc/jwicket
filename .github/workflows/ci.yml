@@ -344,7 +344,7 @@ jobs:
           tar -xzf "$archive" -C "$dir" actionlint
       - name: actionlint (runs shellcheck on run scripts when the runner image has it)
         run: |
-          "$RUNNER_TEMP/actionlint/actionlint" -color .github/workflows/ci.yml .github/workflows/release.yml
+          "$RUNNER_TEMP/actionlint/actionlint" -color .github/workflows/ci.yml .github/workflows/pr-issues.yml .github/workflows/release.yml
 
   container:
     name: container (local image build, never pushed)

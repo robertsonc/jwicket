@@ -33,6 +33,8 @@ REPO = Path(__file__).resolve().parent.parent
 WORKFLOWS = REPO / ".github" / "workflows"
 RELEASE = WORKFLOWS / "release.yml"
 CI = WORKFLOWS / "ci.yml"
+PR_ISSUES = WORKFLOWS / "pr-issues.yml"
+ALL_WORKFLOWS = (RELEASE, CI, PR_ISSUES)
 REQUIRE_YAML = os.environ.get("JWICKET_REQUIRE_YAML") == "1"
 
 USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(?P<value>.*?)\s*$")
@@ -212,9 +214,22 @@ class ShellLexerTests(unittest.TestCase):
 class TextChecks(unittest.TestCase):
     """Run without PyYAML."""
 
+    def test_every_workflow_file_is_checked_here_and_by_actionlint(self) -> None:
+        self.assertEqual({p for p in WORKFLOWS.iterdir() if p.is_file()}, set(ALL_WORKFLOWS))
+        for path in (CI, REPO / "Makefile"):
+            command = next(line for line in read(path).splitlines() if ".github/workflows/release.yml" in line)
+            with self.subTest(file=path.name):
+                for workflow in ALL_WORKFLOWS:
+                    self.assertIn(f".github/workflows/{workflow.name}", command)
+
+    def test_an_edited_description_is_checked_again(self) -> None:
+        text = read(PR_ISSUES)
+        self.assertIn("    types: [opened, edited, reopened, synchronize]\n", text)
+        self.assertEqual([script for _, script in run_blocks(text)], ["python3 tools/pr_issue_check.py"])
+
     def test_every_action_is_pinned_by_commit_sha_with_its_version(self) -> None:
         pins: Dict[str, str] = {}
-        for path in (RELEASE, CI):
+        for path in ALL_WORKFLOWS:
             values = uses_values(read(path))
             self.assertTrue(values, path.name)
             for value in values:
@@ -226,7 +241,7 @@ class TextChecks(unittest.TestCase):
                     self.assertEqual(pins.setdefault(action, sha), sha, f"{action} is pinned to two commits")
 
     def test_no_run_script_interpolates_an_expression(self) -> None:
-        for path in (RELEASE, CI):
+        for path in ALL_WORKFLOWS:
             blocks = run_blocks(read(path))
             self.assertTrue(blocks, path.name)
             for line, script in blocks:
@@ -234,13 +249,13 @@ class TextChecks(unittest.TestCase):
                     self.assertNotIn("${{", script)
 
     def test_every_expansion_in_a_script_is_double_quoted(self) -> None:
-        for path in (RELEASE, CI):
+        for path in ALL_WORKFLOWS:
             for line, script in run_blocks(read(path)):
                 with self.subTest(workflow=path.name, line=line):
                     self.assertEqual(unquoted_expansions(script), [], script)
 
     def test_every_checkout_drops_its_credentials(self) -> None:
-        for path in (RELEASE, CI):
+        for path in ALL_WORKFLOWS:
             text = read(path)
             checkouts = sum(1 for v in uses_values(text) if v.startswith("actions/checkout@"))
             dropped = len(re.findall(r"^\s*persist-credentials: false\s*$", text, re.MULTILINE))
@@ -259,7 +274,7 @@ class TextChecks(unittest.TestCase):
         self.assertNotIn("actions/cache", text)
 
     def test_no_dangerous_trigger_secret_or_floating_reference(self) -> None:
-        for path in (RELEASE, CI):
+        for path in ALL_WORKFLOWS:
             text = read(path)
             with self.subTest(workflow=path.name):
                 for forbidden in (
@@ -373,7 +388,7 @@ class Python37RunnerTests(unittest.TestCase):
 
     def test_python_3_7_only_on_ubuntu_22_04(self) -> None:
         found = 0
-        for path in (RELEASE, CI):
+        for path in ALL_WORKFLOWS:
             for name, job in load_workflow(path)["jobs"].items():
                 for step in uses_of(job, "actions/setup-python"):
                     requested = str(step["with"]["python-version"])
@@ -690,7 +705,7 @@ class CiWorkflowTests(unittest.TestCase):
         self.assertIn("sha256sum -c -", download)
         self.assertIn('--proto "=https"', download)
         lint = step_named(job, "actionlint (")["run"]
-        self.assertIn(".github/workflows/ci.yml .github/workflows/release.yml", lint)
+        self.assertIn(".github/workflows/ci.yml .github/workflows/pr-issues.yml .github/workflows/release.yml", lint)
 
     def test_the_container_is_built_locally_and_never_pushed(self) -> None:
         job = self.jobs["container"]

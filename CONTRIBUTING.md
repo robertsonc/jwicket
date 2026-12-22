@@ -535,9 +535,12 @@ work is left, and nobody has to check again whether it was already solved.
 - **Finishes only part of it:** write `Refs #N` and what is left, such as a lab run or a decision. When
   it merges, edit the issue so that it lists only what is left. Keep words like "fixes" away
   from that issue's number, also in commit messages: GitHub would close it.
-- **Fixes a bug that has no issue:** say so. You need not file one just to close it.
+- **Has no issue:** write a line `No issue:` and why. You need not file one just to close it.
 - **Finds a bug it does not fix:** file an issue and link it. A list in the description is lost after
   the merge.
+- **CI checks the description:** the `pr-issues` workflow fails when it has no `Fixes #N`, no `Refs #N` and
+  no line that starts with `No issue`. Text in comments and code does not count. Editing the description
+  runs it again. It cannot tell whether the choice is right.
 - **Whoever merges** checks that each finished issue closed, and closes any that did not, with a link to
   the pull request. An issue that is no longer needed is closed as not planned, with the reason.
 
