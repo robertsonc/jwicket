@@ -4340,8 +4340,8 @@ export class LogsView {
 
   /**
    * What is known about the session now. A CLOSE line is the end of it, a DENY line means none was
-   * created; for CREATE the last Sessions read is checked on the 5-tuple, not the id alone (Junos
-   * reuses session ids), and a match counts only when that read came after the line (readOrder).
+   * created. A newer Sessions read may show a match for a CREATE's flow fields, but those fields
+   * and the session id can be reused together. A matching row is not proof of session identity.
    */
   refreshLiveLink() {
     const el = this.liveLinkEl;
@@ -4356,8 +4356,7 @@ export class LogsView {
     el.hidden = false;
     const at = row.time !== null ? `${stampMs(row.time, hasMs(row.p)).slice(11)} ${this.zoneName || row.p.zoned ? this.zoneTag(row.p) : '(device clock)'}` : null;
     const terms = sessionTerms(fl, null);
-    const go = (sel) => this.ctx.navigate('sessions', sel ? { q: terms, sel } : { q: terms });
-    const btn = (label, sel) => h('button', { class: 'btn sm', type: 'button', title: `Sessions with ${terms}`, on: { click: () => go(sel) } }, icon('sessions'), label);
+    const btn = (label) => h('button', { class: 'btn sm', type: 'button', title: `Sessions with ${terms}`, on: { click: () => this.ctx.navigate('sessions', { q: terms }) } }, icon('sessions'), label);
     if (row.fam === 'close') {
       put(
         el,
@@ -4418,12 +4417,11 @@ export class LogsView {
       return;
     }
     if (hit) {
-      const bytes = ((hit.in && hit.in.bytes) || 0) + ((hit.out && hit.out.bytes) || 0);
       put(
         el,
-        h('span', { class: 'lg-live-dot is-live', 'aria-hidden': 'true' }),
-        h('span', null, h('b', null, 'Still open'), ` in the Sessions read at ${readAt} (same 5-tuple${row.sid ? ' and id' : ''})`, hit.duration !== null && hit.duration !== undefined ? ` · ${this.fmt.duration(hit.duration)} old` : '', bytes ? ` · ${this.fmt.bytes(bytes)} so far` : '', hit.location ? ` · ${hit.location}` : ''),
-        btn('Open in Sessions', hit.id),
+        h('span', { class: 'lg-live-dot is-unknown', 'aria-hidden': 'true' }),
+        h('span', null, h('b', null, 'Matching row'), ` in the Sessions read at ${readAt} (matching flow fields${row.sid ? ' and id' : ''}). The same fields can be reused, so this does not confirm this session is still open.`),
+        btn('Look for it in Sessions'),
       );
       return;
     }
