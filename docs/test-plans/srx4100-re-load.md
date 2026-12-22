@@ -1,7 +1,7 @@
 # Test plan: routing-engine load on the lab SRX4100 (Q-LOAD-02 and Q-LOAD-04)
 
-**Draft of 27 November, updated 16 December 2026.** Earlier measurements informed the cap in D25.
-The paced tests in section 9 await the dev10 lab prerelease. No step runs against the SRX4100 until its
+**Draft of 27 November, updated 22 December 2026.** Earlier measurements informed the cap in D25.
+The paced tests in section 9 can run on the dev10 lab prerelease and have not. No step runs against the SRX4100 until its
 owner gives the go for that phase, in writing, in the pull request or the lab record. Every
 budget it checks against is written into [governance](../governance.md) before the run (D9); a run
 without budgets records numbers and cannot pass ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
@@ -121,6 +121,26 @@ Wait for phase-0 levels after an abort, record what happened and ask before resu
 Before reporting a pass, replay the raw series against both rules, even if the run has no abort
 marker. A missed stop disqualifies the run. Retain subsequent observations only for diagnosis.
 
+**Who enforces what.** The phase 2 driver ([`re_load_phase2.py`](../../tools/lab/re_load_phase2.py))
+stops its own reads and sets the generator to 0 as soon as it sees a stop. The
+[collector](../../tools/lab/re_load_collector.py) stops only itself, so a browser or a generator
+beside it goes on until a person stops it. Use the driver whenever a list is being polled on the SRX4100.
+
+| Criterion | Driver |
+| --- | --- |
+| Idle 0 on a sample, or idle at or below 10 for more than 60 s | Stops |
+| `show version` or `show route summary` over 5 s, failing or unanswered | Stops |
+| `outbound-ssh` gone, a new system alarm, or either unreadable | Stops |
+| SPU CPU more than 20 points over its first reading | Stops. The first reading stands in for phase 0 |
+| No CPU sample for 30 s, a missing figure, or a failed monitor | Stops |
+| Section 9: one read over 30 s, or one read that holds two samples at or above 90 % busy | Stops, except with `--emulate` |
+| Canary loss or latency through the device | **Not seen.** The canary's own watcher creates the `--stop-file` |
+| Routing-protocol or BFD alarms, and `KERNEL`, `chassisd` or `mgd` log lines | **Not seen.** A person watches the log and creates the `--stop-file` |
+| The owner says stop | Ctrl-C, or the `--stop-file` |
+
+A read already in flight cannot be recalled, so the device may work on it for up to `rpc_timeout_s` more.
+Exit 3 is an abort. Exit 4 means the generator was not confirmed off: stop it by hand.
+
 ## 6. Metrics
 
 | Metric | Source | Phases |
@@ -177,7 +197,8 @@ this plan. This plan is not evidence and records nothing; it does not edit exist
 
 ## 9. Paced reads, and sizes above the cap (draft, 2026-12-15)
 
-**Run sections 9.1 and 9.2 only after the dev10 lab prerelease.** Both remain untested. The
+**Sections 9.1 and 9.2 remain untested.** The December [20][dec20] and [21][dec21] runs used dev10 at 100
+generated flows with another runner and its own CPU cutoffs, so they stand for neither. The
 [15 December interval test](../evidence/2026-12-15-session-polling/operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december),
 recorded 100 % busy at 04:43:39 UTC in U5b. The run continued past that mandatory stop.
 [The collector replay](../../tests/test_re_load_collector.py) checks both archived series.
@@ -191,32 +212,58 @@ Auto, 30 s and 60 s, then 10 min at Auto with the `dport:9001` filter (100 rows)
 two windows at Auto. It settles whether Auto keeps the added busy near the predicted 13.5 points
 (inferred from the interval test) and what two windows add under the rule.
 
+```sh
+python3 tools/lab/re_load_phase2.py --host <srx> --user <collector> --key <key> \
+  --jwicket https://<srx>:<port> --cert-sha256 <pin> --loadhost <host-a> --loadhost-key <key> \
+  --sizes 370 --steps one,one:30,one:60,filtered,two --settle 600 --step 600 --hold 4500 \
+  --stop-file <path> --out <folder>
+python3 tools/lab/session_cost.py <folder>/samples.jsonl --flows 370
+```
+
+`--settle` is the ten-minute idle baseline before the reads, and what is left of `--hold` is the one after.
+The driver is an HTTP client. `two` is two clients sharing one sign-in, the second starting 7 s
+later. A browser adds only what it draws. If one is wanted, a person has to be ready to close it on a stop.
+
 **9.2 Above the cap.** At 500, 750 and 1,000 rows, hold each size 10 min with one tab at Auto. The
 released build refuses lists above 500 matching sessions, so this needs a lab-only build with
 `MAX_UNFILTERED` raised to 1,000, never published, and a generator count above the owner's earlier
 approval of about 500 flows (about 0.9 flows per listed row at the interval test's load, **inferred**).
 It tests whether pacing reduces busy time and whether read duration still justifies the cap. D25 set
 500 because "time set the cap", from emulated off-box reads. The cap stays 500 unless the owner decides
-otherwise from these results.
+otherwise from these results. For 9.2 the command is the same with `--sizes 450,675,900 --steps one
+--hold 2000`. Raising `MAX_UNFILTERED` alone is not enough: at `elevated` or `unknown` pressure the
+cap is still P12 (200), and at `high` an unfiltered list gets a 429. A refused list measures
+nothing about size, so report how many reads in each window were listed, and their `pressure_level`.
 
 **Measure, for every window in 9.1 and 9.2:**
 
 | Metric | How |
 | --- | --- |
-| Added routing-engine busy | Mean of the 5 s samples, both endpoints, minus the same session's no-browser baseline mean; median, p95 and maximum alongside |
+| Added routing-engine busy | Mean of the 5 s samples minus the same run's idle mean, before and after (`over_idle_before`, `over_idle_after`), with the margin; median, p95 and maximum alongside |
 | Read time | Median, p95 and maximum per list, against B1's 20 s and the 30 s RPC timeout |
 | Staleness | Record `read_s`, `suggested_interval_s`, `min_interval_s` and planned `delay_s` separately from measured completion gaps and estimated waits. Record gauge reads separately during browser pressure holds |
-| Longest busy stretch | The longest run of consecutive samples at or above 90 %, and above baseline plus 50 points |
-| Per-process CPU | Cumulative CPU seconds per process, last snapshot minus first, for J-Wicket's process, mgd and sshd; J-Wicket's resident memory |
+| Longest busy stretch | The longest run of consecutive samples at or above 90 % (`longest_run_90`), and at or above the idle mean plus 50 points (`longest_run_50_over_idle`) |
+| Per-process CPU | Cumulative CPU seconds per process, last snapshot minus first, for J-Wicket's process (`cscript`), mgd and sshd; J-Wicket's resident memory. By hand from the driver's `processes` lines |
 | RPCs | Summary and list RPCs per window from the device's `interactive-commands` log (`UI_NETCONF_CMD`) |
-| Refusals | Record HTTP `reason` separately from `table_reason`, `matching` and the refusal limit `max_listed`. Keep `active`, `valid`, `invalidated` and `summary_cached` for the table-wide gauge. Cached counts may predate the refusal (operator report defect 19) |
+| Refusals | Record `pressure_level`. Record HTTP `reason` separately from `table_reason`, `matching` and the refusal limit `max_listed`. Keep `active`, `valid`, `invalidated` and `summary_cached` for the table-wide gauge. Cached counts may predate the refusal (operator report defect 19) |
 
 **Stop** for any criterion in section 5, and also stop a size, without going larger, when one list
 takes more than 30 s or a single read holds busy at or above 90 % for more than one sample in a row.
+The driver ends the whole run on any of them, so no larger size follows.
 
 **What the results decide.** B1 as written specifies a five-second delay after each list. Whether B1
 keeps that condition, or is restated for the paced rule, is the owner's decision; these runs record
 numbers against both readings and pass nothing by themselves ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
+
+**B1 as written cannot run against the current build with these tools.** The driver follows the
+server's suggestion, which is at least 15 s, and `--emulate`, which does wait five seconds, leaves out
+J-Wicket's own process. Two more conditions need a decision before any B1 run:
+
+- **"500 matching" is also the refusal limit.** The count moves with background sessions and includes
+  invalidated ones. At 370 generated flows, 5 of 48 reads were already refused on 15 December. B1 needs a band below 500.
+- **Pressure can refuse the list B1 measures.** At `elevated` only 200 matches are listed.
+
+[What five seconds asks of a read](session-acquisition.md#what-b1s-five-seconds-asks-for) gives the arithmetic.
 
 **9.3 Zone pairs rates over complete generator cycles (not run).** The 15 December readings,
 20.77 pps at 400 flows and 20.58 pps at 370, are single intervals of about 13 s against a 20 s send
@@ -292,3 +339,6 @@ separate the effects in this order:
 Record any remaining difference with its size and the row it belongs to. Change the rate calculation
 only if a difference remains that is not send phase or churn. Publish the report and the count of sends per
 interval, not the capture.
+
+[dec20]: ../evidence/2026-12-20-srx4100-dev10/README.md
+[dec21]: ../evidence/2026-12-21-srx4100-dev10/README.md

@@ -12,7 +12,9 @@ the named lab account it reads, on a schedule of phases:
 
 It writes one JSON object per line to ``samples.jsonl`` and stops at once, exit 3, on an abort
 criterion it can see: short-window routing-engine idle 0, idle at or below 10 for more than 60 s, or a
-CLI command slower than 5 s or failing. It reads only; it sends no configuration RPC.
+CLI command slower than 5 s or failing, or no idle figure to check. It reads only; it sends no
+configuration RPC. It stops only itself: whoever runs the generator or a browser must stop them on
+that exit. ``re_load_phase2.py`` stops its own reads and generator.
 """
 
 from __future__ import annotations
@@ -175,14 +177,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 record["spu"] = fields(spu, SPU_FIELDS)
                 write(record)
                 reason = busy.check(record["re"]["cpu-idle"], now)
-                if now - last_process >= PROCESS_EVERY_S:
+                if record["re"]["cpu-idle"] is None:
+                    reason = "no short-window routing-engine idle in the reply"
+                # An abort is written before the slower reads, which could wait on a busy device.
+                if not reason and now - last_process >= PROCESS_EVERY_S:
                     last_process = now
                     t = time.monotonic()
                     reply = dev.rpc.cli("show system processes extensive", format="text")
                     text = "".join(reply.itertext()) if reply is not None else ""
                     write({"kind": "processes", "utc": utc(), "phase": phase.name,
                            "seconds": round(time.monotonic() - t, 3), **process_lines(text)})
-                if now - last_canary >= CANARY_EVERY_S:
+                if not reason and now - last_canary >= CANARY_EVERY_S:
                     last_canary = now
                     for command in ("show version", "show route summary"):
                         timing = timed_cli(ssh, command)
