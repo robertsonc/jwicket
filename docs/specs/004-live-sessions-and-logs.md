@@ -950,7 +950,9 @@ failed attempts or zero elapsed time, and 0 when skipped. Each stage calls the a
 once. The filtered count and the row list have the same Junos RPC name. A cached gauge skips
 the extra unfiltered count. Compare these attempts with the independent RPC log in Q-LOAD-02
 to establish actual on-device execution. HTTP errors and summary-only reads omit this field.
-An absent count is unknown, even when the response is an error.
+An absent count is unknown, even when the response is an error. A list request answered 429 for a
+busy list slot or for pressure, or 401 for a lost device session, can already have sent its summary,
+gauge or list. Set those calls and the summary-only reads apart when reconciling with a device log.
 
 The original counts travel with the sample ID. Keep one copy per ID when totaling observations.
 The panel shows the latest counts even in percentile mode. **New RPC attempts** is zero for
@@ -1512,8 +1514,8 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
 | AC-004-41 | At `high` a session list with a device-side filter runs the filtered counted summary first and lists only when `matching` is at most P14; above P14 it gets the pressure 429 and no list RPC is sent | `PressureGuardTests.test_high_allows_a_narrow_list` and `.test_high_rejects_large_or_unknown_counts_before_gauge` | **Not met**. Fixture coverage only |
 | AC-004-42 | A session list reply carries `read_s` and suggests three times it, rounded up, and at least 15 s, refused and shared replies included; the Sessions view waits the larger of that suggestion, the operator's 30 s or 60 s choice and `min_interval_s`, and offers no shorter choice | `ReadPaceTests.*`, `SlowListTests` (a joined reply keeps the original's figures); [`sessions.test.mjs`](../../tests/js/sessions.test.mjs) and [`sessions-retention.test.mjs`](../../tests/js/sessions-retention.test.mjs): the wait rule | Met (fixtures). The added busy it predicts (about 13.5 points) is not measured on a device |
-| AC-004-43 | Each 200 list identifies one original attempt with RPC counts by purpose and monotonic stage times, omits skipped work, preserves the observation on cache/join and times encoding per delivery. RPC counts, guards and summary-only responses are unchanged. | HTTP fixture tests, including concurrent reads, plus Q-LOAD-02 | Fixture checks only, device check pending |
-| AC-004-44 | Sessions shows original and delivery timings, original and new RPC counts, sample count, receipt age, gap and rolling percentiles. No extra polling or stale sample promotion. Reset on device query change and break gaps on interruptions. | Node fetch and view tests, browser check and Q-LOAD-01 | Fixture checks only, browser and hardware qualification pending |
+| AC-004-43 | Each 200 list identifies one original attempt with RPC counts by purpose and monotonic stage times, omits skipped work, preserves the observation on cache/join and times encoding per delivery. RPC counts, guards and summary-only responses are unchanged. | HTTP fixture tests, including concurrent reads; [`test_session_rpc_counts.py`](../../tests/test_session_rpc_counts.py) compares the lab driver's counts with the fake device's own call log for full, filtered, refused, shared and failed reads; plus Q-LOAD-02 | Fixture checks only, device check pending |
+| AC-004-44 | Sessions shows original and delivery timings, original and new RPC counts, sample count, receipt age, gap and rolling percentiles. No extra polling or stale sample promotion. Reset on device query change and break gaps on interruptions. | Node fetch and view tests, browser check and Q-LOAD-01 | Fixture checks only, including a [fixture browser check](../evidence/2026-12-22-session-diagnostics-browser.md) in Chromium. Hardware qualification pending |
 
 ## 11. Qualification needed
 
