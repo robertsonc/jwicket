@@ -758,7 +758,7 @@ export const flowAddress = (query, s) => (isIp(query, s) ? query.wireNet(s) : nu
 
 // ---- the view ------------------------------------------------------------------------------------
 
-class PoliciesView {
+export class PoliciesView {
   constructor(el, ctx) {
     this.el = el;
     this.ctx = ctx;
@@ -769,7 +769,7 @@ class PoliciesView {
     this.snap = null;
     this.model = null;
     this.receivedAt = 0;
-    this.text = '';
+    this.appliedText = '';
     this.ast = null;
     this.match = () => true;
     this.terms = [];
@@ -894,10 +894,10 @@ class PoliciesView {
     const p = route && route.params ? route.params : new URLSearchParams();
     const q = p.get('q') || '';
     const sel = p.get('sel') || null;
-    if (first || q !== this.text) {
-      this.text = q;
+    if (first || q !== this.appliedText) {
       if (this.bar) this.bar.setValue(q);
       const parsed = this.bar ? this.bar.parsed : this.Q ? this.Q.parse(q, { view: 'policies' }) : { ast: null, error: null };
+      this.appliedText = parsed.error ? '' : q;
       this.setAst(parsed.error ? null : parsed.ast, false);
       // A link that names one policy ("#/policies?q=name:allow-web", from a log line or the deny
       // ticker) opens it, with its evaluation order, when the name is used in one place only.
@@ -929,7 +929,7 @@ class PoliciesView {
   }
 
   saveRoute(push = false) {
-    this.ctx.setParams({ q: this.text || null, sel: this.sel || null }, { replace: !push });
+    this.ctx.setParams({ q: this.appliedText || null, sel: this.sel || null }, { replace: !push });
   }
 
   // ---- frame -----------------------------------------------------------------------------------
@@ -2002,11 +2002,11 @@ class PoliciesView {
   // ---- query -----------------------------------------------------------------------------------
 
   onQuery(text, parsed) {
-    this.text = text;
     if (parsed && parsed.error) {
       if (this.bar) this.bar.setPlan(null);
       return; // the bar shows the error; the last good filter stays
     }
+    this.appliedText = text;
     this.setAst(parsed ? parsed.ast : null, true);
     this.saveRoute(false);
   }
@@ -2156,7 +2156,7 @@ class PoliciesView {
         this.ctx.dom.stateCard({
           status: 'empty',
           title: 'No policy matches this query',
-          message: this.text,
+          message: this.appliedText,
           hint: 'Free text searches names, descriptions, comments, zones, groups and addresses; addr:, src:, dst: are CIDR-aware. The default policy below still applies.',
           actions: [this.h('button', { class: 'btn sm', type: 'button', on: { click: () => this.setQuery('') } }, 'Clear the query')],
         }),
@@ -2177,7 +2177,7 @@ class PoliciesView {
     const el = this.qmarks[idx];
     if (!el) return;
     const key = mark || '';
-    const stamp = mark ? `${mark}\u0000${this.text}` : '';
+    const stamp = mark ? `${mark}\u0000${this.appliedText}` : '';
     if (el.dataset.mark === key && this.markStamps[idx] === stamp) return;
     el.dataset.mark = key;
     this.markStamps[idx] = stamp;
@@ -2226,7 +2226,6 @@ class PoliciesView {
   }
 
   setQuery(text) {
-    this.text = text;
     if (this.bar) {
       this.bar.setValue(text);
       this.onQuery(text, this.bar.parsed);
@@ -2248,7 +2247,7 @@ class PoliciesView {
 
   togglePair(from, to) {
     const cur = this.termValue('from') === starControls(from) && this.termValue('to') === starControls(to);
-    const next = editQuery(this.Q, this.text, {
+    const next = editQuery(this.Q, this.appliedText, {
       drop: (it) => this.isKey(it, 'from') || this.isKey(it, 'to') || this.isKey(it, 'zone'),
       add: cur ? [] : [`from:${qvDevice(from)}`, `to:${qvDevice(to)}`],
     });
@@ -2262,7 +2261,7 @@ class PoliciesView {
     const term = `${key}:${qvDevice(value)}`;
     const want = starControls(value);
     const has = topItems(this.ast).some((it) => this.isKey(it, key) && it.op !== '!=' && it.values.length === 1 && it.values[0].text === want);
-    this.setQuery(editQuery(this.Q, this.text, { drop: (it) => this.isKey(it, key) && it.values.length === 1 && it.values[0].text === want, add: has ? [] : [term] }));
+    this.setQuery(editQuery(this.Q, this.appliedText, { drop: (it) => this.isKey(it, key) && it.values.length === 1 && it.values[0].text === want, add: has ? [] : [term] }));
   }
 
   addFilter(key, value, exclude) {
@@ -2270,7 +2269,7 @@ class PoliciesView {
     const sameValue = (it) => it.values.length === 1 && it.values[0].text.toLowerCase() === want;
     const drop = (it) => (this.isKey(it, key) && sameValue(it)) || (it.type === 'not' && this.isKey(it.item, key) && sameValue(it.item));
     const present = topItems(this.ast).some((it) => (exclude ? it.type === 'not' && this.isKey(it.item, key) && sameValue(it.item) : this.isKey(it, key) && it.op !== '!=' && sameValue(it)));
-    this.setQuery(editQuery(this.Q, this.text, { drop, add: present ? [] : [`${exclude ? '-' : ''}${key}:${qvDevice(value)}`] }));
+    this.setQuery(editQuery(this.Q, this.appliedText, { drop, add: present ? [] : [`${exclude ? '-' : ''}${key}:${qvDevice(value)}`] }));
     this.ctx.ui.announce(present ? `Removed ${key} ${plain(value, { all: true })}` : `${exclude ? 'Excluding' : 'Filtering by'} ${key} ${plain(value, { all: true })}`);
   }
 
@@ -2300,7 +2299,7 @@ class PoliciesView {
           class: a ? `pv-qa-${a}` : null,
           'aria-pressed': (a ? actions.length === 1 && actions[0] === a : !actions.length) ? 'true' : 'false',
           on: {
-            click: () => this.setQuery(editQuery(this.Q, this.text, { drop: (it) => this.isKey(it, 'action'), add: a ? [`action:${a}`] : [] })),
+            click: () => this.setQuery(editQuery(this.Q, this.appliedText, { drop: (it) => this.isKey(it, 'action'), add: a ? [`action:${a}`] : [] })),
           },
         },
         a || 'any action',
@@ -2311,16 +2310,16 @@ class PoliciesView {
       toggle('Hide inactive', hideInactive, 'Adds -inactive:yes to the query', () =>
         this.setQuery(
           hideInactive
-            ? editQuery(this.Q, this.text, { drop: (it) => (it.type === 'not' && this.isKey(it.item, 'inactive')) || (this.isKey(it, 'inactive') && it.values.every((v) => /^(no|false)$/i.test(v.text))) })
-            : editQuery(this.Q, this.text, { add: ['-inactive:yes'] }),
+            ? editQuery(this.Q, this.appliedText, { drop: (it) => (it.type === 'not' && this.isKey(it.item, 'inactive')) || (this.isKey(it, 'inactive') && it.values.every((v) => /^(no|false)$/i.test(v.text))) })
+            : editQuery(this.Q, this.appliedText, { add: ['-inactive:yes'] }),
         ),
       ),
       toggle('From configuration groups', groupsOnly, 'Adds group:* to the query: policies with any part from a configuration group', () =>
-        this.setQuery(editQuery(this.Q, this.text, { drop: (it) => this.isKey(it, 'group') && it.values.length === 1 && it.values[0].text === '*', add: groupsOnly ? [] : ['group:*'] })),
+        this.setQuery(editQuery(this.Q, this.appliedText, { drop: (it) => this.isKey(it, 'group') && it.values.length === 1 && it.values[0].text === '*', add: groupsOnly ? [] : ['group:*'] })),
       ),
       toggle('Not logged', items.some((it) => this.isKey(it, 'log') && it.op !== '!=' && it.values.some((v) => /^(none|no)$/i.test(v.text))), 'Adds log:none: policies that log neither session-init nor session-close', () => {
         const on = items.some((it) => this.isKey(it, 'log') && it.values.some((v) => /^(none|no)$/i.test(v.text)));
-        this.setQuery(editQuery(this.Q, this.text, { drop: (it) => this.isKey(it, 'log'), add: on ? [] : ['log:none'] }));
+        this.setQuery(editQuery(this.Q, this.appliedText, { drop: (it) => this.isKey(it, 'log'), add: on ? [] : ['log:none'] }));
       }),
       h('span', { class: 'spacer' }),
       this.ast
