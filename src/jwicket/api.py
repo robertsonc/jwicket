@@ -936,18 +936,44 @@ def _csv_comment(row: Json) -> str:
     return " | ".join(parts)
 
 
+def _security_missing(payload: Json) -> bool:
+    """The scope was read but has no security section: no evidence that it has no policies."""
+    return (payload.get("scope") or {}).get("security_present") is False
+
+
+def _csv_title(payload: Json, empty: bool) -> str:
+    """The CSV's first row. A reader away from the device has only this file, so it says when the data is
+    synthetic, and whether an empty list was read as empty or could not be verified."""
+    meta = payload["meta"]
+    host = (payload.get("device") or {}).get("hostname") or "unknown"
+    missing = _security_missing(payload)
+    fixture = bool(meta.get("fixture"))
+    title = "# J-Wicket policy inventory"
+    if fixture:
+        title += ", FIXTURE DATA (synthetic, not read from a device)"
+    if missing:
+        title += ", POLICIES NOT VERIFIED"
+    title += (
+        f", read {meta['read_at']} from the {'fixture' if fixture else 'committed'} configuration of {host} as "
+        f"{meta['read_as']['user']}; scope {meta['scope']}"
+    )
+    if missing:
+        title += (
+            "; no security section in the configuration J-Wicket could read: this scope may have no security "
+            "configuration, or the Junos login class may hide it, so this file is not evidence that there are no "
+            "policies"
+        )
+    elif empty and (payload.get("scope") or {}).get("security_present"):
+        title += "; the security section was read and has no policies"
+    return title
+
+
 def _to_csv(payload: Json) -> bytes:
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\r\n")
-    meta = payload["meta"]
-    device = payload.get("device") or {}
-    title = (
-        f"# J-Wicket policy inventory, read {meta['read_at']} from the committed configuration of "
-        f"{device.get('hostname') or 'unknown'} as {meta['read_as']['user']}; scope {meta['scope']}"
-    )
-    writer.writerow([_csv_cell(title)])
-    writer.writerow(_CSV_COLUMNS)
     rows = ((payload.get("scope") or {}).get("policies") or {}).get("rows") or []
+    writer.writerow([_csv_cell(_csv_title(payload, not rows))])
+    writer.writerow(_CSV_COLUMNS)
     for row in rows:
         match = row["match"]
         writer.writerow([
@@ -993,8 +1019,14 @@ def export(app: App, req: Request) -> Response:
     host = _FILENAME_SAFE.sub("_", str((payload.get("device") or {}).get("hostname") or "device"))[:40]
     scope = _FILENAME_SAFE.sub("_", scope_id)
     stamp = payload["meta"]["read_at"].replace(":", "").replace("-", "")
-    state = "" if config_state == "ok" else f"-config-{_FILENAME_SAFE.sub('_', config_state)}"
-    filename = f"jwicket-{host}-{scope}-{stamp}{state}.{fmt}"
+    # The file name says what the title says: synthetic data, and a read that is no evidence of the policies.
+    # Its longest form must stay within what the browser accepts (filenameOf in static/js/api.js).
+    source = "fixture-" if payload["meta"]["fixture"] else ""
+    if config_state != "ok":
+        state = f"-config-{_FILENAME_SAFE.sub('_', config_state)}"
+    else:
+        state = "-no-security-section" if _security_missing(payload) else ""
+    filename = f"jwicket-{source}{host}-{scope}-{stamp}{state}.{fmt}"
     app.audit.record("export", user=sess.user, source=req.client, scope=scope_id, format=fmt, status=config_state)
     disposition = ("Content-Disposition", f'attachment; filename="{filename}"')
     if fmt == "csv":

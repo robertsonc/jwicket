@@ -304,10 +304,11 @@ function whenVisible(signal) {
   });
 }
 
-// Only a plain file name from Content-Disposition; anything else falls back to the caller's name.
+// Only a plain file name from Content-Disposition; anything else falls back to the caller's name. The
+// longest export name (40-character host, 63-character tenant, both markers) has 169 characters.
 function filenameOf(res) {
   const cd = res.headers.get('Content-Disposition') || '';
-  const m = /filename="([A-Za-z0-9._-]{1,120})"/.exec(cd);
+  const m = /filename="([A-Za-z0-9._-]{1,200})"/.exec(cd);
   return m ? m[1] : '';
 }
 
