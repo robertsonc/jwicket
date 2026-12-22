@@ -507,6 +507,8 @@ section 5 provides, with no further terms. Submit only work you have the right t
 Work on a branch and open the pull request against `main`. CI must pass. The description covers:
 
 - **What and why**, in a few sentences.
+- **Issues:** `Fixes #N` for each issue it finishes, `Refs #N` for each it only advances
+  ([below](#close-the-issue-with-the-fix)).
 - **Spec, ADR and ledger rows** it implements or changes.
 - **Acceptance criteria** whose status changes, and to what.
 - **Qualification impact:** the Q-tests it touches or that must be re-run, and why.
@@ -517,6 +519,30 @@ Work on a branch and open the pull request against `main`. CI must pass. The des
   violations.
 - **Checklist:** `make test`, `make lint`, `make typecheck`, the Node tests and `make bundle` pass;
   docs updated; no secrets; fixtures labelled.
+
+GitHub fills in the [template](.github/pull_request_template.md) with these headings.
+
+### Close the issue with the fix
+
+An issue closes when the pull request that finishes it merges. An open issue then always means that
+work is left, and nobody has to check again whether it was already solved.
+
+- **Before you start,** search the open issues and pull requests for the same problem.
+- **Finishes an issue:** write `Fixes #N` in the pull request's description. Repeat the word for each
+  issue (`Fixes #12, fixes #15`): in `Fixes #12, #15`, GitHub closes only #12. It closes them on the merge
+  to `main`, not to another branch
+  ([GitHub's documentation](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)).
+- **Finishes only part of it:** write `Refs #N` and what is left, such as a lab run or a decision. When
+  it merges, edit the issue so that it lists only what is left. Keep words like "fixes" away
+  from that issue's number, also in commit messages: GitHub would close it.
+- **Has no issue:** write a line `No issue:` and why. You need not file one just to close it.
+- **Finds a bug it does not fix:** file an issue and link it. A list in the description is lost after
+  the merge.
+- **CI checks the description:** the `pr-issues` workflow fails when it has no `Fixes #N`, no `Refs #N` and
+  no line that starts with `No issue`. Text in comments and code does not count. Editing the description
+  runs it again. It cannot tell whether the choice is right.
+- **Whoever merges** checks that each finished issue closed, and closes any that did not, with a link to
+  the pull request. An issue that is no longer needed is closed as not planned, with the reason.
 
 ### Review
 
