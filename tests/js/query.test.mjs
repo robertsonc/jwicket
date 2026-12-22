@@ -162,7 +162,7 @@ test('quoted strings, escapes, alternatives, regex literals', () => {
 });
 
 test('addresses, URLs and times are never read as key:value', () => {
-  for (const s of ['fe80::1', '2001:db8::/32', '12:30:01', '00:11:22:33:44:55', 'http://example.com/x', '10.0.0.0/8']) {
+  for (const s of ['fe80::1', 'dead::1', '::1', '2001:db8::/32', '12:30:01', '00:11:22:33:44:55', 'http://example.com/x', '10.0.0.0/8']) {
     const a = ok(s);
     assert.equal(a.key, null, s);
     assert.equal(a.values[0].text, s);
@@ -553,8 +553,7 @@ const SPELLINGS = JSON.parse(readFileSync(new URL('../fixtures/address-spellings
 test('address spellings: the planner sends only the form the server accepts, and keeps the text as typed', () => {
   for (const { typed, sent } of SPELLINGS) {
     for (const key of ['src', 'dst']) {
-      // "src:::1" is read as free text (the "fe80::1" rule), so an address that starts with "::" takes "=" or quotes.
-      for (const text of [`${key}${typed.startsWith('::') ? '=' : ':'}${typed}`, `${key}:"${typed}"`]) {
+      for (const text of [`${key}:${typed}`, `${key}=${typed}`, `${key}:"${typed}"`]) {
         const ast = q.parse(text, { view: 'sessions' }).ast;
         if (!ast) {
           assert.equal(sent, null, text); // an inline error, so nothing is read
@@ -576,10 +575,29 @@ test('address spellings: the planner sends only the form the server accepts, and
   assert.ok(!q.sameNet('10.0.0.1', '10.0.0.2') && !q.sameNet('x', 'x'));
 });
 
+test('a leading IPv6 double colon after a known key stays distinct from bare log text', () => {
+  for (const view of ['sessions', 'logs']) {
+    const text = 'source-address:::1';
+    const ast = ok(text, view);
+    assert.equal(ast.key, 'source-address');
+    assert.equal(ast.op, ':');
+    assert.equal(ast.values[0].text, '::1');
+    assert.deepEqual(q.scan(text, { view }), [
+      { t: 'key', v: 'source-address' }, { t: 'op', v: ':' }, { t: 'val', v: '::1' },
+    ]);
+    const bare = ok('UI_COMMIT:::start', view);
+    assert.equal(bare.key, null);
+    assert.equal(bare.values[0].text, 'UI_COMMIT:::start');
+  }
+  const alternative = q.plan(ok('src:::1|::2', 'sessions'), 'sessions');
+  assert.deepEqual(alternative.device, {}, 'an address alternative stays in the browser');
+  assert.deepEqual(alternative.browser.values.map(v => v.text), ['::1', '::2']);
+});
+
 test('address spellings: links from Logs, log hints and report expressions use the same form', () => {
   for (const { typed, sent } of SPELLINGS) {
     const link = q.parse(sessionTerms({ src: typed, dst: typed, sport: null, dport: null, protocol: null, protocolId: null }, null), { view: 'sessions' });
-    if (link.ast && !typed.startsWith('::')) assert.deepEqual(q.plan(link.ast, 'sessions').device, sent === null ? {} : { src: sent, dst: sent }, typed);
+    if (link.ast) assert.deepEqual(q.plan(link.ast, 'sessions').device, sent === null ? {} : { src: sent, dst: sent }, typed);
     // A log line holds one address, never a prefix, so only a single address narrows the tail.
     const hint = sent !== null && !sent.includes('/') ? sent : undefined;
     const keyed = q.parse(`src=${typed}`, { view: 'logs' });

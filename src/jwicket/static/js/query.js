@@ -430,13 +430,16 @@ function readTerm(text, i, keyOk) {
           }
         }
       }
-      // "fe80::1" and URLs ("scheme" followed by "://") are values, not key:value.
-      if (om && !(om[0] === ':' && (text[opPos + 1] === ':' || text.startsWith('//', opPos + 1)))) {
+      const known = om && (!keyOk || keyOk(key));
+      // Leave bare IPv6 and URLs alone. For a known key, a third colon can be the
+      // separator followed by an IPv6 value starting with "::", as in "src:::1".
+      const bareColon = om?.[0] === ':' && (text.startsWith('//', opPos + 1) ||
+        (text[opPos + 1] === ':' && !(known && text[opPos + 2] === ':')));
+      if (om && !bareColon) {
         const op = om[0];
         const opEnd = opPos + op.length;
         let vpos = opEnd;
         if (opPos > keyEnd) while (vpos < n && isSpace(text[vpos])) vpos += 1;
-        const known = keyOk ? keyOk(key) : true;
         const atEnd = vpos >= n || isSpace(text[vpos]) || text[vpos] === ')';
         if (!known && atEnd) {
           // "UI_COMMIT:" or "FIN:" copied from a log line: plain text, not a key.
