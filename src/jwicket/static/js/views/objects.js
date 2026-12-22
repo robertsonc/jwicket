@@ -500,7 +500,7 @@ function offReason(r) {
 
 // ---- the view ------------------------------------------------------------------------------------
 
-class ObjectsView {
+export class ObjectsView {
   constructor(el, ctx) {
     this.el = el;
     this.ctx = ctx;
@@ -512,7 +512,7 @@ class ObjectsView {
     this.idx = null;
     this.receivedAt = 0;
     this.tab = 'zones';
-    this.texts = { zones: '', 'address-books': '', applications: '' };
+    this.appliedTexts = { zones: '', 'address-books': '', applications: '' };
     this.asts = { zones: null, 'address-books': null, applications: null };
     this.items = { zones: [], 'address-books': [], applications: [] };
     this.limit = PAGE;
@@ -631,7 +631,7 @@ class ObjectsView {
     const sel = p.get('sel') || null;
     const tabChanged = tab !== this.tab;
     if (first || tabChanged) this.showTab(tab, { save: false });
-    if (first || tabChanged || q !== this.texts[tab]) this.setText(tab, q, { save: false });
+    if (first || tabChanged || q !== this.appliedTexts[tab]) this.setText(tab, q, { save: false });
     if (sel !== this.sel) {
       if (sel) {
         this.wantSel = sel;
@@ -649,7 +649,7 @@ class ObjectsView {
   }
 
   saveRoute(push = false) {
-    this.ctx.setParams({ tab: this.tab === 'zones' ? null : this.tab, q: this.texts[this.tab] || null, sel: this.sel || null }, { replace: !push });
+    this.ctx.setParams({ tab: this.tab === 'zones' ? null : this.tab, q: this.appliedTexts[this.tab] || null, sel: this.sel || null }, { replace: !push });
   }
 
   // ---- frame -----------------------------------------------------------------------------------
@@ -1079,19 +1079,18 @@ class ObjectsView {
   // ---- query -----------------------------------------------------------------------------------
 
   setText(tab, text, { save = true } = {}) {
-    this.texts[tab] = text;
     const bar = this.bars[tab];
     if (bar) {
       bar.setValue(text);
       this.onQuery(tab, text, bar.parsed, { save });
     } else {
+      this.appliedTexts[tab] = '';
       this.asts[tab] = null;
       if (tab === this.tab && this.idx) this.renderTab();
     }
   }
 
   onQuery(tab, text, parsed, { save = true } = {}) {
-    this.texts[tab] = text;
     const bar = this.bars[tab];
     if (parsed && parsed.error) {
       if (bar) bar.setPlan(null);
@@ -1101,6 +1100,7 @@ class ObjectsView {
     const err = ast && this.Q ? this.Q.validate(ast, FIELDS[tab]) : null;
     if (bar) bar.setError(err);
     if (err) return;
+    this.appliedTexts[tab] = text;
     this.asts[tab] = ast;
     if (bar && this.Q) bar.setPlan(ast ? this.Q.plan(ast, 'policies') : null);
     this.limit = PAGE;
@@ -1122,7 +1122,7 @@ class ObjectsView {
   }
 
   addFilter(key, value, exclude) {
-    const text = this.texts[this.tab] || '';
+    const text = this.appliedTexts[this.tab] || '';
     const term = `${exclude ? '-' : ''}${key}:${qvDevice(value)}`;
     const has = text.split(/\s+/).includes(term);
     const next = has ? text.split(/\s+/).filter((t) => t !== term).join(' ') : [text.trim(), term].filter(Boolean).join(' ');
@@ -1171,7 +1171,7 @@ class ObjectsView {
     const shown = all.filter(match);
     // A set the query keeps only through a catalog port (J-Wicket's table, not the device) is marked.
     this.viaCatalog = new Set();
-    if (tab === 'applications' && this.asts[tab] && /\bport\b|dport|destination-port/i.test(this.texts[tab] || '')) {
+    if (tab === 'applications' && this.asts[tab] && /\bport\b|dport|destination-port/i.test(this.appliedTexts[tab] || '')) {
       const strict = this.matcher(tab, APP_FIELDS_DEVICE);
       for (const it of shown) if (it.catalogPorts.length && !strict(it)) this.viaCatalog.add(it.id);
     }
@@ -1200,7 +1200,7 @@ class ObjectsView {
         this.ctx.dom.stateCard({
           status: 'empty',
           title: `No ${TABS.find((t) => t.id === tab).label.toLowerCase()} match this query`,
-          message: this.texts[tab],
+          message: this.appliedTexts[tab],
           hint: null,
           actions: [h('button', { class: 'btn sm', type: 'button', on: { click: () => this.setText(tab, '') } }, 'Clear the query')],
         }),
