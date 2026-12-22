@@ -55,6 +55,8 @@ const PREF = {
 // Fields, Table 2); the grouping is J-Wicket's own (inferred), see logparse.CLOSE_REASONS.
 const CR_PILL = { normal: 'teal', reset: 'amber', timeout: 'muted', error: 'deny', admin: 'sky', other: 'muted' };
 const IDLE_LABEL = 'Live reads paused: no activity. Move the pointer or press a key to resume.';
+const HELD_LABEL = 'Log files are not read while the routing engine is very busy. J-Wicket tries again by itself. Pause (space).';
+const SOURCES_AGE_MS = 60 * 1000; // the server's normal sources cache; older only under pressure
 const CLICKABLE = new Set(['ip', 'port', 'proto', 'zone', 'policy', 'iface', 'nat', 'num', 'str', 'bad', 'good', 'user', 'val', 'tag', 'daemon', 'host', 'pid']);
 const FLOW_FAMS = new Set(['create', 'close', 'deny']);
 const SEP = ' \u00b7 ';
@@ -94,6 +96,22 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function pollInterval(preferred, meta) {
   const minimum = Number(meta && meta.min_interval_s) || 0;
   return { minimum, seconds: Math.max(preferred, minimum) };
+}
+
+/**
+ * AC-004-36: the line that says how routing-engine load changes the reading of logs, or null at normal.
+ * It names the load, never its cause. `src` is the source on screen, null before one is chosen.
+ */
+export function pressureLine(level, src) {
+  if (level === 'high') {
+    const paused = 'The routing engine is very busy, so J-Wicket has paused reading log files.';
+    if (src && src.kind !== 'file') return { kind: 'bad', text: `${paused} This source is still read, less often.` };
+    const rest = src ? ' Reports and the security log buffer are still read, less often.' : '';
+    return { kind: 'bad', text: `${paused}${rest} CLI: show log ${src ? src.name : '<file>'} | last 100` };
+  }
+  if (level === 'elevated') return { kind: 'warn', text: 'The routing engine is busy, so J-Wicket reads logs less often.' };
+  if (level === 'unknown') return { kind: 'muted', text: "J-Wicket cannot read the routing engine's load on this device, so it is reading less often, as if the routing engine were busy." };
+  return null;
 }
 
 // UI-004-04: label the completion time of the last attempt, never the timestamp of a log line.
@@ -889,6 +907,9 @@ export class LogsView {
     this.whereOpen = false;
     this.whereAuto = true;
     this.firstDone = false; // a read of this source has been ingested (LOG-09)
+    this.level = 'normal'; // the daemon's routing-engine pressure level, from the last reply (Spec 004 5.8)
+    this.sourcesFrom = null; // when the sources were read, if that was long ago
+    this.hold = null; // the source a pressure 429 paused, and until when: { src, until }
     this.limited = null; // 429s in a row on this source: { src, n, reason, since, interval, retryAfter } (LOG-07)
     this.unchecked = []; // rows (oldest first) the last refilter's time budget did not reach (LOG-02)
     this.filterCut = null; // that refilter: { ms, checked, total, time }
@@ -1104,7 +1125,9 @@ export class LogsView {
     this.blockEl = h('section', { class: 'lg-block', 'aria-label': 'Why there are no lines', hidden: true });
 
     this.sourceInfo = h('div', { class: 'lg-source-info', role: 'status', hidden: true });
-    this.el.append(this.head, this.srcRow, this.sourceInfo, this.blockEl, this.whereEl, this.queryEl, this.timeline, this.mainEl);
+    // Announced when its text changes, so once per level and source, not on every poll (AC-004-36).
+    this.pressureEl = h('div', { class: 'lg-notice lg-pressure', role: 'status', hidden: true });
+    this.el.append(this.head, this.pressureEl, this.srcRow, this.sourceInfo, this.blockEl, this.whereEl, this.queryEl, this.timeline, this.mainEl);
 
     this.list = new LineList(this.scroller, { h, render: (row) => this.renderRow(row), onScroll: (programmatic) => this.onScroll(programmatic) });
     this.updatePaintKey();
@@ -1253,6 +1276,7 @@ export class LogsView {
     // failing, and say so on the loading card.
     const res = await this.ctx.api.get('/api/logs/sources', null, {
       retry429: { attempts: 5 },
+      noWait: true,
       onWait: () => {
         if (this.dead || this.sources) return;
         this.showState({ status: 'loading', title: 'Reading the log configuration', message: 'Waiting for another read on your session to finish\u2026', skeleton: true });
@@ -1262,12 +1286,14 @@ export class LogsView {
     if (res.status === 401) return;
     if (!res.ok) {
       if (res.status === 429) {
+        const pressed = res.reason === 'pressure';
+        if (pressed) this.setLevel(res.data);
         // Still busy after the retries: a state of this session, never a device failure. Try again in 30 s.
-        this.failSources({ status: 'busy', message: null, retryLabel: 'Retry' });
+        this.failSources({ status: pressed ? 'pressure' : 'busy', message: pressed ? res.data.error : null, retryLabel: 'Retry' });
         this.timers.sources = setTimeout(() => {
           this.timers.sources = 0;
           if (!this.dead && !this.sources) this.loadSources();
-        }, SOURCES_RETRY_S * 1000);
+        }, (pressed ? res.retryAfter || SOURCES_RETRY_S : SOURCES_RETRY_S) * 1000);
         return;
       }
       this.failSources({ status: res.status === 0 ? 'offline' : res.internal ? 'internal' : 'failed', message: res.data.error || `The log sources could not be read (HTTP ${res.status}).` });
@@ -1286,6 +1312,9 @@ export class LogsView {
       return;
     }
     this.sources = src;
+    // Under pressure the server answers from an older read; decided once, so the line does not change by itself.
+    this.sourcesFrom = Date.now() - Date.parse(src.read_at) >= SOURCES_AGE_MS ? this.fmt.time(src.read_at) : null;
+    this.setLevel(res.data.meta);
     this.el.classList.remove('is-blocked');
     this.selfNote = src.self_noise || '';
     this.sourceList = this.buildSourceList(src);
@@ -1306,7 +1335,7 @@ export class LogsView {
     this.renderSources();
     this.renderWhere();
     const denied = state.status === 'denied';
-    this.subEl.textContent = state.status === 'busy' ? 'The log configuration was not read yet.' : 'The log configuration could not be read.';
+    this.subEl.textContent = state.status === 'busy' || state.status === 'pressure' ? 'The log configuration was not read yet.' : 'The log configuration could not be read.';
     this.showState({
       status: state.status,
       title: denied ? 'Your Junos login class cannot read the log configuration' : undefined,
@@ -1596,6 +1625,7 @@ export class LogsView {
     this.clockChecked = false;
     this.firstDone = false;
     this.limited = null;
+    this.renderPressure();
     // A new source or query must not inherit another read's time or stopped state.
     this.lastRead = null;
     this.bufferDisabled = false;
@@ -1612,6 +1642,11 @@ export class LogsView {
   }
 
   refresh(fromButton) {
+    if (this.sources && this.held(this.src)) {
+      // Starting over would drop the lines on screen for a read the server refuses until then.
+      this.ctx.ui.toast('Log files are not read while the routing engine is very busy. The lines on screen stay.', 'info');
+      return;
+    }
     if (fromButton) this.ctx.ui.toast(`Reading ${this.src ? this.src.label : 'the logs'} again from the device\u2026`, 'info');
     if (!this.sources) {
       this.loadSources();
@@ -1686,7 +1721,8 @@ export class LogsView {
     this.nextAt = null;
     this.renderFoot();
     this.abort = new AbortController();
-    const res = await this.ctx.api.get('/api/logs', params, { signal: this.abort.signal });
+    // noWait: a new query, a resume or a return to this source during a pressure pause is answered at once.
+    const res = await this.ctx.api.get('/api/logs', params, { signal: this.abort.signal, noWait: true });
     if (this.dead || gen !== this.readGen) return;
     this.inflight = false;
     this.abort = null;
@@ -1699,6 +1735,7 @@ export class LogsView {
       return;
     }
     if (res.status === 429) {
+      if (res.reason === 'pressure') this.hold = { src: src.id, until: Date.now() + (res.retryAfter || 30) * 1000 };
       this.noteLimited(res, src, initial);
       this.schedule(res.retryAfter || 2);
       return;
@@ -1709,6 +1746,7 @@ export class LogsView {
       this.meta = res.data.meta;
       this.ctx.ui.noteFixture(res.data.meta);
       if (res.data.meta.read_as && res.data.meta.read_as.user) this.readAs = res.data.meta.read_as.user;
+      this.setLevel(res.data.meta);
     }
     if (res.status === 400) {
       const message = res.data.error || 'The device read was refused.';
@@ -1790,7 +1828,15 @@ export class LogsView {
       retryAfter: Math.max(1, Math.ceil(res.retryAfter || 2)),
     };
     const L = this.limited;
-    if (L.n >= 2 || initial) {
+    this.setLevel(data);
+    if (L.reason === 'pressure') {
+      // Not a failure and not another read: the line under the header says it. The lines stay, dimmed.
+      if (this.notice && this.notice.tag === 'limited') {
+        this.notice = null;
+        this.renderNotice();
+      }
+      if (!this.rows.length) this.showState({ status: 'pressure', title: 'Log files are not read for now', message: data.error });
+    } else if (L.n >= 2 || initial) {
       let text;
       if (L.reason === 'busy') text = `Another read on your session is still running (a slow device or another tab). J-Wicket waits ${L.retryAfter} s, as the server asked.`;
       else if (L.reason === 'rate' && L.interval !== null) text = `J-Wicket reads ${this.lp.escapeControls(src.label)} at most once every ${String(L.interval)} s for your session, and another J-Wicket tab or window of this session seems to be reading it too. This tab waits its turn (next read in ${L.retryAfter} s).`;
@@ -1801,10 +1847,42 @@ export class LogsView {
     this.renderFoot();
   }
 
+  /** A pressure 429 still pauses reads of this source. */
+  held(src) {
+    return Boolean(src && this.hold && this.hold.src === src.id && this.hold.until > Date.now());
+  }
+
+  /** The pressure level a reply carries: `pressure` in meta or a pressure 429, `pressure_level` in a rate 429. */
+  setLevel(from) {
+    const level = (from && from.pressure && from.pressure.level) || (from && from.pressure_level);
+    if (level) this.level = level;
+    this.renderPressure();
+  }
+
+  renderPressure() {
+    if (!this.pressureEl) return;
+    const { h, put, icon } = this.dom;
+    this.stream.classList.toggle('is-held', Boolean(this.limited && this.limited.reason === 'pressure'));
+    const line = pressureLine(this.level, this.src);
+    if (line && this.sourcesFrom) line.text += ` The list of log sources is from ${this.sourcesFrom} UTC.`;
+    const text = line ? line.text : '';
+    if (this.pressureEl.dataset.text === text) return;
+    this.pressureEl.dataset.text = text;
+    this.pressureEl.hidden = !line;
+    if (!line) {
+      this.pressureEl.replaceChildren();
+      return;
+    }
+    this.pressureEl.className = `lg-notice lg-pressure is-${line.kind}`;
+    put(this.pressureEl, icon(line.kind === 'bad' ? 'alert' : 'clock'), h('span', null, this.vis(text)));
+  }
+
   /** Any answer other than a 429 ends a run of them. */
   clearLimited() {
+    this.hold = null;
     if (!this.limited) return;
     this.limited = null;
+    this.renderPressure();
     if (this.notice && this.notice.tag === 'limited') {
       this.notice = null;
       this.renderNotice();
@@ -4478,7 +4556,7 @@ export class LogsView {
 
   showState(opts) {
     const { put, stateCard, skeleton, h } = this.dom;
-    const bad = ['denied', 'unsupported', 'failed', 'offline', 'session-lost', 'busy', 'internal'].includes(opts.status);
+    const bad = ['denied', 'unsupported', 'failed', 'offline', 'session-lost', 'busy', 'pressure', 'internal'].includes(opts.status);
     // Nothing was read: the explanation sits right under the header, not centred in an empty frame,
     // and the timeline and stream step aside.
     const block = bad && !this.rows.length;
@@ -4790,17 +4868,19 @@ export class LogsView {
     const live = can && !this.paused;
     // The shell's idle pause: the tail is on, but reads wait for operator activity (SL-08).
     const idle = live && this.idle;
-    this.livePill.className = `live-pill${live && !idle ? '' : ' paused'}${idle ? ' lg-idle' : ''}`;
+    // A pressure pause: the tail is on, but no log file is read until the server's Retry-After.
+    const held = live && !idle && this.held(this.src);
+    this.livePill.className = `live-pill${live && !idle && !held ? '' : ' paused'}${idle ? ' lg-idle' : ''}`;
     this.livePill.disabled = !can;
     put(
       this.livePill,
       h('span', { class: 'dot', 'aria-hidden': 'true' }),
-      idle ? 'PAUSED' : live ? 'LIVE' : can ? 'PAUSED' : 'STOPPED',
-      h('span', { class: 'sub' }, idle ? 'idle' : live ? `${seconds} s` : can ? 'space' : ''),
+      idle || held ? 'PAUSED' : live ? 'LIVE' : can ? 'PAUSED' : 'STOPPED',
+      h('span', { class: 'sub' }, idle ? 'idle' : held ? 'load' : live ? `${seconds} s` : can ? 'space' : ''),
     );
     this.livePill.setAttribute('aria-pressed', live ? 'false' : 'true');
-    this.livePill.setAttribute('aria-label', idle ? IDLE_LABEL : live ? `Live: reading new lines every ${seconds} s. Pause (space).` : can ? 'Paused. Resume the live tail (space).' : 'The live tail is stopped.');
-    this.livePill.title = idle ? IDLE_LABEL : live ? 'Pause the live tail (space)' : can ? 'Resume the live tail (space)' : 'Nothing to tail';
+    this.livePill.setAttribute('aria-label', idle ? IDLE_LABEL : held ? HELD_LABEL : live ? `Live: reading new lines every ${seconds} s. Pause (space).` : can ? 'Paused. Resume the live tail (space).' : 'The live tail is stopped.');
+    this.livePill.title = idle ? IDLE_LABEL : held ? HELD_LABEL : live ? 'Pause the live tail (space)' : can ? 'Resume the live tail (space)' : 'Nothing to tail';
     for (const b of this.ivSeg.querySelectorAll('button')) {
       const s = Number(b.dataset.s);
       b.disabled = s < minimum;
@@ -4863,7 +4943,12 @@ export class LogsView {
     } else if (L && this.src && L.src === this.src.id) {
       // In place of the stale "read … ago": the reads were refused by J-Wicket's own floor or a busy read.
       const next = this.nextAt ? Math.max(0, Math.ceil((this.nextAt - Date.now()) / 1000)) : L.retryAfter;
-      parts.push(h('span', { class: 'act-reject', title: L.reason === 'busy' ? 'Another read on your session was still running.' : 'J-Wicket reads each source at most once every few seconds per signed-in session; another tab or window of this session is reading too.' }, `rate-limited \u00d7${L.n}`));
+      if (L.reason === 'pressure') {
+        if (lr && lr.ok) parts.push(h('span', null, `lines as of ${clock(lr.at)} UTC (${this.fmt.ago(lr.at)})`));
+        parts.push(h('span', { class: 'act-reject' }, 'not read: routing engine load'));
+      } else {
+        parts.push(h('span', { class: 'act-reject', title: L.reason === 'busy' ? 'Another read on your session was still running.' : 'J-Wicket reads each source at most once every few seconds per signed-in session; another tab or window of this session is reading too.' }, `rate-limited \u00d7${L.n}`));
+      }
       if (!this.paused) parts.push(h('span', null, `next in ${next} s`));
     } else if (lr) {
       parts.push(h('span', { class: lr.ok ? null : 'act-deny' }, `${lr.ok ? 'read' : 'read failed'} ${clock(lr.at)} (${this.fmt.ago(lr.at)})`));

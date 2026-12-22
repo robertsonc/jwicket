@@ -1,7 +1,7 @@
 """Routing-engine read pressure: the local CPU sampler and the level (Spec 004 sections 5.8.1 and 5.8.2).
 
-Session list admission consults this level. Only the coarse level reaches the client.
-The log and Overview-specific policies are still pending (Spec 004 section 5.8.3).
+The session list, log and log-sources reads consult this level (live.py, Spec 004 section 5.8.3).
+Only the coarse level reaches the client; the rest of 5.8.4 waits for open question 15.
 
 Sources, in order, the first that passes its start-up check is kept for the daemon's life:
 
@@ -15,8 +15,8 @@ Sources, in order, the first that passes its start-up check is kept for the daem
 
 The spec's other ``cp_time`` path, running ``/sbin/sysctl``, is left out: the bundle starts no
 subprocess (SECURITY.md, environment-manipulation class). The ``rpc`` fallback needs an operator's
-NETCONF session and is deferred. A device where neither local source works is at
-``unknown``.
+NETCONF session, and its level would cross login classes (open question 15), so it is not built. A
+device where neither local source works is at ``unknown``.
 
 Every number marked P*n* is Spec 004's provisional default.
 """
@@ -340,7 +340,10 @@ class Pressure:
         if level != self.level:
             LOG.info("pressure: %s -> %s (%s)", self.level, level, ", ".join(reasons) or "clear")
             if self.on_change is not None:
-                self.on_change(self.level, level, list(reasons))
+                try:
+                    self.on_change(self.level, level, list(reasons))
+                except Exception:  # noqa: BLE001 - a failed record must not leave the old, lower level in force
+                    LOG.warning("pressure: the level change could not be recorded", exc_info=True)
             self._since_mono, self._since_wall = now, wall
             self._below_el = self._below_hi = 0
         self.level = level
@@ -356,13 +359,21 @@ def choose_source(
     probe_ctypes: bool = True,
 ) -> Optional[Any]:
     """The first source that passes its start-up check (5.8.2), or None."""
+
+    def works(source: Any) -> bool:
+        try:
+            return bool(source.start())
+        except Exception:  # noqa: BLE001 - a source that cannot start is skipped, never fatal to the daemon
+            LOG.debug("pressure: %s start-up check raised", source.name, exc_info=True)
+            return False
+
     found = cp_time if cp_time is not None else (ctypes_cp_time() if probe_ctypes else None)
     if found is not None:
         source = CpTimeSource(*found)
-        if source.start():
+        if works(source):
             return source
     lavg = LoadavgSource(loadavg) if loadavg is not None else LoadavgSource()
-    if lavg.start():
+    if works(lavg):
         return lavg
     return None
 
@@ -389,7 +400,8 @@ class Sampler:
                 LOG.debug("pressure: sample raised", exc_info=True)
                 short, sustained = None, None
             seconds = time.monotonic() - started
-            ok = sustained is not None
+            # NaN is below every threshold, so it would read as normal.
+            ok = sustained is not None and math.isfinite(sustained)
             self.pressure.observe(Sample(ok, short, sustained, seconds), now, self._wall())
         self.pressure.tick(now, self._wall())
 

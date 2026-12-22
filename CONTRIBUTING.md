@@ -186,6 +186,9 @@ configuration read, to show how a denied read looks), `admin` and `lsys-a-admin`
 `cluster-lsys`. It is a demonstration harness, not an authentication test. Never point it at a
 network.
 
+`--re-busy 20,20,90,20` scripts the routing-engine load that Spec 004 section 5.8 reacts to, one busy
+percentage per 5 s with the last one repeating; `--re-busy unknown` runs without a CPU source.
+
 ## Release a lab pre-release
 
 Pre-releases are lab-only and unsupported (owner decision,

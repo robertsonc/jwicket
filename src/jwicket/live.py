@@ -1,6 +1,8 @@
 """Spec 004 endpoints: live flow sessions and logs. Read-only.
 
 * ``GET /api/sessions?src=&dst=&sport=&dport=&proto=&app=&iface=&limit=`` (``rows=list``, the default)
+* ``GET /api/sessions?view=overview``: the same list for the Overview's background tiles, refused
+  at any level above normal
 * ``GET /api/sessions?rows=none``: the table-wide summary only, for gauges
 * ``GET /api/logs/sources``
 * ``GET /api/logs?source=file:<name>&cursor=<n:digest>&lines=&contains=&exclude=``
@@ -11,7 +13,9 @@
 Every device read runs on the signed-in operator's own Junos session. ``/api/sessions`` and
 ``/api/logs`` are rate-limited per endpoint (and per log source); ``/api/logs/sources`` is bounded by
 its cache, which also keeps a failed read (denied or unsupported for 60 s, any other failure for
-10 s). "Live" in the browser is incremental polling: sessions are re-read with the same device-side
+10 s). Routing-engine pressure raises the floors, lengthens the sources cache and refuses whole-file
+log reads at high (Spec 004 5.8.3). Health, summary-only and report or buffer reads are never refused
+for pressure. "Live" in the browser is incremental polling: sessions are re-read with the same device-side
 filters; file logs return only lines after the cursor; report and buffer reads move their start
 time forward.
 
@@ -33,6 +37,7 @@ read's payload (``meta.reused``) instead of a 429; see ``api.reuse_or_wait``.
 
 from __future__ import annotations
 
+import math
 import secrets
 import threading
 import time
@@ -89,9 +94,17 @@ SESSIONS_SUGGESTED_S = 15
 SESSIONS_READ_PACE = 3
 GAUGE_TTL_S = 30.0
 SOURCES_TTL_S = 60.0
+SOURCES_ELEVATED_TTL_S = 300.0
 # A failed sources read other than denied/unsupported (a timeout, say) is retried sooner.
 SOURCES_FAILED_TTL_S = 10.0
 MODEL_TTL_S = 600.0
+# Log floors and suggested waits in seconds per pressure level (Spec 004 5.8.3). Unknown reads as
+# elevated. A whole file has no high row: it is refused there.
+FILE_PACE = {pressure.NORMAL: (LOGS_INTERVAL_S, SUGGESTED_INTERVAL_S), pressure.ELEVATED: (10.0, 15)}
+BOUNDED_PACE = {
+    pressure.NORMAL: (LOGS_INTERVAL_S, SUGGESTED_INTERVAL_S), pressure.ELEVATED: (5.0, SUGGESTED_INTERVAL_S),
+    pressure.HIGH: (15.0, 15),
+}
 
 
 def _meta(app: App, sess: WebSession, **extra: Any) -> Json:
@@ -210,8 +223,26 @@ def _cached_gauge(app: App, sess: WebSession, ttl: float) -> Optional[Json]:
     return cached
 
 
+_VERY_BUSY = "The routing engine is very busy, so J-Wicket is not reading {} for now."
+_LIST, _LOG_FILE, _LOG_SOURCES = "the session list", "log files", "the log configuration"
+_OVERVIEW_PAUSED = "J-Wicket has paused the Overview's session list for now."
+
+
 class _PressureRefusal(Exception):
     """The RE became busy while the request waited or its summary ruled out a narrow list."""
+
+    def __init__(self, level: str = pressure.HIGH, text: str = _VERY_BUSY.format(_LIST)) -> None:
+        super().__init__(text)
+        self.level = level
+        self.text = text
+
+    def response(self) -> Response:
+        return Response.json(
+            429,
+            {"error": self.text, "reason": "pressure", "retry_after_s": pressure.P13_RETRY_S,
+             "pressure": {"level": self.level}},
+            [("Retry-After", str(pressure.P13_RETRY_S))],
+        )
 
 
 def _level(app: App) -> str:
@@ -221,13 +252,17 @@ def _level(app: App) -> str:
     return app.pressure.tick(app.mono_clock(), app.wall_clock())
 
 
-def _pressure_response() -> Response:
-    return Response.json(
-        429,
-        {"error": "The routing engine is very busy, so J-Wicket is not reading the session list for now.",
-         "reason": "pressure", "retry_after_s": pressure.P13_RETRY_S, "pressure": {"level": pressure.HIGH}},
-        [("Retry-After", str(pressure.P13_RETRY_S))],
-    )
+def _admit_list(level: str, filters: Dict[str, str], background: bool) -> None:
+    """Refuse a list its level rules out before any count: unfiltered at high, and the Overview's own
+    background list at any level but normal (5.8.3)."""
+    if background and level != pressure.NORMAL:
+        why = {
+            pressure.HIGH: "The routing engine is very busy, so ",
+            pressure.ELEVATED: "The routing engine is busy, so ",
+        }.get(level, "The routing engine's load is unavailable, so ")
+        raise _PressureRefusal(level, why + _OVERVIEW_PAUSED)
+    if level == pressure.HIGH and not filters:
+        raise _PressureRefusal()
 
 
 def _list_cap(level: str) -> int:
@@ -273,14 +308,19 @@ def sessions(app: App, req: Request) -> Response:
         if any((req.query.get(k) or "").strip() for k in ROWS_NONE_FILTERS):
             return Response.error(400, "rows=none reads the table-wide summary only; it takes no filters.")
         return _summary_only(app, sess, req)
+    if req.query.get("view", "overview") != "overview":
+        return Response.error(400, "view must be overview")
+    background = "view" in req.query
     try:
         filters = sessmod.device_filters(req.query)
         limit = sessmod.parse_limit(req.query.get("limit"))
     except sessmod.FilterError as exc:
         return Response.error(400, str(exc))
     level = _level(app)
-    if level == pressure.HIGH and not filters:
-        return _pressure_response()
+    try:
+        _admit_list(level, filters, background)
+    except _PressureRefusal as refused:
+        return refused.response()
     key = (tuple(sorted(filters.items())), limit, level)
     with reuse_or_wait(
         app, sess, "sessions", key, SESSIONS_INTERVAL_S,
@@ -299,12 +339,12 @@ def sessions(app: App, req: Request) -> Response:
         started = app.mono_clock()
         cpu_start = _thread_ns()
         try:
-            gauge, matching, table = _read_table(app, sess, filters, limit, timings)
+            gauge, matching, table = _read_table(app, sess, filters, limit, timings, background)
             timings.finish(app, "read_total", started, cpu_start)
         except SessionLost as err:
             return session_lost(app, sess, req, err)
-        except _PressureRefusal:
-            return _pressure_response()
+        except _PressureRefusal as refused:
+            return refused.response()
         except ListBusy:
             return busy("Another session list is still running. Try again shortly.")
         except SessionBusy:
@@ -350,15 +390,14 @@ def sessions_interval_s(read_s: float) -> int:
 
 
 def _read_table(
-    app: App, sess: WebSession, filters: Dict[str, str], limit: int, timings: _ReadTimings
+    app: App, sess: WebSession, filters: Dict[str, str], limit: int, timings: _ReadTimings, background: bool
 ) -> Tuple[Json, Any, Json]:
     """(gauge, matching, sessions panel) for one list request. RPC times include PyEZ XML handling."""
     kwargs = sessmod.rpc_kwargs(filters)
     gauge: Json
     table: Json
     with device_turn(sess):
-        if not filters and _level(app) == pressure.HIGH:
-            raise _PressureRefusal()
+        _admit_list(_level(app), filters, background)
         # 1. How many sessions match: a (filtered) summary, which is cheap for the device.
         try:
             with _timed(app, timings, "summary_rpc"):
@@ -412,6 +451,7 @@ def _read_table(
             # Recheck immediately before listing in case a new sample tightened admission.
             current = _level(app)
             if current != level:
+                _admit_list(current, filters, background)
                 _admit_high(current, filters, counted)
                 refusal = _guard(counted, gauge, matching, filters, _list_cap(current))
                 if refusal is not None:
@@ -566,12 +606,19 @@ def _model(app: App, sess: WebSession) -> Tuple[Optional[str], Optional[str]]:
 _FAILED_KEY = "log-sources-failed"
 
 
-def _cached_failure(app: App, sess: WebSession) -> Optional[JunosError]:
+def _sources_ttl(level: str) -> float:
+    """How long the log sources answer is kept (5.8.3): at high for as long as this session has one."""
+    if level == pressure.HIGH:
+        return math.inf
+    return SOURCES_TTL_S if level == pressure.NORMAL else SOURCES_ELEVATED_TTL_S
+
+
+def _cached_failure(app: App, sess: WebSession, ttl_s: float) -> Optional[JunosError]:
     entry = sess.cache.get(_FAILED_KEY)
     if entry is None:
         return None
     stored_at, (cls, text, public) = entry
-    ttl = SOURCES_TTL_S if cls.kind in ("denied", "unsupported") else SOURCES_FAILED_TTL_S
+    ttl = ttl_s if cls.kind in ("denied", "unsupported") else SOURCES_FAILED_TTL_S
     if app.mono_clock() - stored_at >= ttl:
         return None
     err: JunosError = cls(text, public)
@@ -580,19 +627,24 @@ def _cached_failure(app: App, sess: WebSession) -> Optional[JunosError]:
 
 
 def _log_sources(app: App, sess: WebSession) -> Json:
-    """What the configuration says about where logs are. A success is cached for SOURCES_TTL_S; a
-    failure is cached too (denied or unsupported for SOURCES_TTL_S, anything else for
+    """What the configuration says about where logs are. A success is cached for ``_sources_ttl``; a
+    failure is cached too (denied or unsupported as long as a success, anything else for
     SOURCES_FAILED_TTL_S) and raised again from the cache, so a class that cannot read the log
-    configuration does not send a configuration read with every request. SessionLost is never cached."""
+    configuration does not send a configuration read with every request. SessionLost is never cached.
+    At high pressure only the cache answers: without one this raises _PressureRefusal and reads nothing."""
 
     def from_cache() -> Optional[Json]:
-        hit, found = _cached(app, sess, "log-sources", SOURCES_TTL_S)
+        level = _level(app)
+        ttl = _sources_ttl(level)
+        hit, found = _cached(app, sess, "log-sources", ttl)
         if hit:
             cached: Json = found
             return cached
-        failure = _cached_failure(app, sess)
+        failure = _cached_failure(app, sess, ttl)
         if failure is not None:
             raise failure
+        if level == pressure.HIGH:
+            raise _PressureRefusal(level, _VERY_BUSY.format(_LOG_SOURCES))
         return None
 
     found = from_cache()
@@ -610,7 +662,8 @@ def _log_sources(app: App, sess: WebSession) -> Json:
         except JunosError as err:
             sess.cache[_FAILED_KEY] = (app.mono_clock(), (type(err), str(err), err.public))
             raise
-    result = logmod.sources(config, model, version)
+    # Its own read time: under pressure the answer can be minutes old (5.8.3).
+    result = {**logmod.sources(config, model, version), "read_at": _utc(app.wall_clock())}
     _store(app, sess, "log-sources", result)
     sess.cache.pop(_FAILED_KEY, None)
     return result
@@ -626,9 +679,11 @@ def log_sources(app: App, req: Request) -> Response:
         return session_lost(app, sess, req, err)
     except SessionBusy:
         return busy()
+    except _PressureRefusal as refused:
+        return refused.response()
     except JunosError as err:
         found = _panel_error(err, "log sources")
-    return Response.json(200, {"meta": _meta(app, sess), "sources": found})
+    return Response.json(200, {"meta": _meta(app, sess, pressure={"level": _level(app)}), "sources": found})
 
 
 def _parse_log_request(req: Request) -> Tuple[str, Json]:
@@ -662,10 +717,17 @@ def _parse_log_request(req: Request) -> Tuple[str, Json]:
     raise logmod.LogQueryError("unknown log source")
 
 
-def _read_file(sess: WebSession, name: str) -> List[str]:
+def _admit_file(level: str) -> None:
+    """``get-log`` sends the whole file, so it is refused at high (5.8.3)."""
+    if level == pressure.HIGH:
+        raise _PressureRefusal(level, _VERY_BUSY.format(_LOG_FILE))
+
+
+def _read_file(app: App, sess: WebSession, name: str) -> List[str]:
     """The cleaned lines of ``show log <name>``: what a reused read keeps (each request tails them with
     its own cursor, line count and terms)."""
     with device_turn(sess):
+        _admit_file(_level(app))  # the level can have risen while this read waited for its turn
         reply = sess.device.rpc("get-log", filename=name)
     return logmod.clean_file_reply(reply)
 
@@ -761,27 +823,40 @@ def log_lines(app: App, req: Request) -> Response:
         source, params = _parse_log_request(req)
     except logmod.LogQueryError as exc:
         return Response.error(400, str(exc))
+    whole_file = source.startswith("file:")
     # 2. Where logs are (cached, including a failure).
     try:
+        if whole_file:
+            _admit_file(_level(app))
         found = _log_sources(app, sess)
     except SessionLost as err:
         return session_lost(app, sess, req, err)
     except SessionBusy:
         return busy()
+    except _PressureRefusal as refused:
+        if whole_file:
+            return refused.response()
+        # A report or buffer read is bounded and never refused for pressure. Only the configuration
+        # is not read, so an unsupported report is learned from the device's own answer.
+        found = {}
     except JunosError as err:
         # One bucket for every source while the sources cannot be read, so the slot keys stay bounded.
         limited = throttle_read(app, sess, "logs:sources", LOGS_INTERVAL_S)
         if limited is not None:
             return limited
         empty = {**_panel_error(err, "log sources"), "lines": []}
-        return Response.json(200, {"meta": _meta(app, sess, source=source), "log": empty})
+        return Response.json(
+            200, {"meta": _meta(app, sess, source=source, pressure={"level": _level(app)}), "log": empty})
     # 3. Membership: a file must be configured. Read slots are keyed only by known sources.
     try:
         info = _file_source(source, found.get("files") or [])
     except logmod.LogQueryError as exc:
         return Response.error(400, str(exc))
+    level = _level(app)
+    pace = FILE_PACE if whole_file else BOUNDED_PACE
+    floor_s, suggested_s = pace.get(level, pace[pressure.ELEVATED])
     meta_extra: Json = {
-        "source": source, "min_interval_s": LOGS_INTERVAL_S,
+        "source": source, "min_interval_s": floor_s, "suggested_interval_s": suggested_s, "pressure": {"level": level},
         "structured_data": bool(info and info.get("structured_data")), "self_noise": logmod.SELF_NOISE,
     }
     bucket = f"logs:{source}"
@@ -791,7 +866,10 @@ def log_lines(app: App, req: Request) -> Response:
     body: Json
     report = next((d for d in found.get("databases") or [] if d.get("id") == "report"), None)
     try:
-        with reuse_or_wait(app, sess, bucket, key, LOGS_INTERVAL_S) as (stored, refusal, _):
+        with reuse_or_wait(
+            app, sess, bucket, key, LOGS_INTERVAL_S,
+            floor_s=floor_s, pressure_level=level if level != pressure.NORMAL else None,
+        ) as (stored, refusal, _):
             if stored is not None:
                 again: Json = _tail(stored["lines"], params) if "lines" in stored else stored["body"]
                 meta = _meta(app, sess, **meta_extra, read_at=stored["read_at"], reused=True)
@@ -802,7 +880,7 @@ def log_lines(app: App, req: Request) -> Response:
             lines: Optional[List[str]] = None
             try:
                 if info is not None:
-                    lines = _read_file(sess, info["name"])
+                    lines = _read_file(app, sess, info["name"])
                     body = _tail(lines, params)
                 elif source == "report" and report is not None and report.get("supported") is False:
                     # The in-detail report queries do not exist on this release: say so without asking.
@@ -825,6 +903,8 @@ def log_lines(app: App, req: Request) -> Response:
         return session_lost(app, sess, req, err)
     except SessionBusy:
         return busy()
+    except _PressureRefusal as refused:
+        return refused.response()
 
     return Response.json(200, {"meta": _meta(app, sess, **meta_extra, read_at=read_at), "log": body})
 
@@ -866,7 +946,8 @@ def health(app: App, req: Request) -> Response:
             "read_health", user=sess.user, source=req.client,
             route_engine=parts["route_engine"]["status"], spu=parts["spu"]["status"],
         )
-    meta = _meta(app, sess, min_interval_s=HEALTH_INTERVAL_S)
+    # Never refused or slowed for pressure: this is how the operator sees the device recover.
+    meta = _meta(app, sess, min_interval_s=HEALTH_INTERVAL_S, pressure={"level": _level(app)})
     meta["suggested_interval_s"] = HEALTH_SUGGESTED_S
     return Response.json(200, {"meta": meta, **parts})
 

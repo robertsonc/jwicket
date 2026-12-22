@@ -2465,7 +2465,9 @@ class PoliciesView {
       this.ctx.ui.toast(
         res.reason === 'busy'
           ? `Another read on your session is still running. Try again in ${n} s.`
-          : `Sessions were read moments ago for your session (perhaps in another tab). Try again in ${n} s.`,
+          : res.reason === 'pressure'
+            ? `${plain(res.data.error)} Try again in ${n} s.`
+            : `Sessions were read moments ago for your session (perhaps in another tab). Try again in ${n} s.`,
         'warn',
       );
     } else if (res.status !== 401) {

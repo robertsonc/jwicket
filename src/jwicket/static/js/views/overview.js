@@ -19,6 +19,10 @@
 // A 429 (another read of this session is running, or J-Wicket's per-session read floor) is never
 // shown as an error or as data: the tiles keep what they have and read again after Retry-After.
 //
+// Routing-engine pressure (Spec 004 5.8.3): above "normal" the server refuses this page's list
+// (view=overview), and at "high" log files; the last rows stay, dimmed, with their age, and the health
+// tile says why. The summary and health are never refused for it.
+//
 // Device text (names, addresses, log fields) is shown through dom.vis(), so a hidden or
 // direction-changing character is a visible badge; titles and aria labels use format.plain().
 
@@ -60,6 +64,24 @@ export const view = {
     return { update: (route) => ov.update(route), unmount: () => ov.destroy() };
   },
 };
+
+/** AC-004-36: the health tile's line for a pressure level, or null at normal. It names no cause. */
+export function loadLine(level) {
+  if (level === 'high') {
+    return {
+      kind: 'bad',
+      text: 'The routing engine is very busy, so J-Wicket has paused the full session list. The count and the gauge still update. Narrow the filter in Sessions to 100 sessions or fewer to list them there. CLI: show security flow session summary',
+    };
+  }
+  if (level === 'elevated') return { kind: 'warn', text: 'The routing engine is busy, so J-Wicket has paused the session list on this page and lists at most 200 matches in Sessions.' };
+  if (level === 'unknown') {
+    return {
+      kind: 'muted',
+      text: "J-Wicket cannot read the routing engine's load on this device, so it is reading less often, as if the routing engine were busy. The session list on this page is paused.",
+    };
+  }
+  return null;
+}
 
 // ---- helpers -------------------------------------------------------------------------------------
 
@@ -275,7 +297,7 @@ export function parseDeny(line) {
 
 // ---- the view ------------------------------------------------------------------------------------
 
-class Overview {
+export class Overview {
   constructor(el, ctx) {
     this.el = el;
     this.ctx = ctx;
@@ -294,6 +316,8 @@ class Overview {
     this.listAt = 0;
     this.listErr = null;
     this.list429 = 0;
+    this.level = 'normal'; // the daemon's pressure level, from the last reply that carried it
+    this.listPaused = false; // the last list read was refused for pressure
     this.denySource = null; // { kind: 'file'|'report'|'buffer', id, name, label, live, note }
     this.denySources = null;
     this.denyCursor = null;
@@ -306,6 +330,7 @@ class Overview {
     this.denyAt = 0;
     this.denyWait = 0; // no deny read before this time (a 429's Retry-After)
     this.denyWaiting = false; // the last deny read was answered 429
+    this.denyPaused = false; // ... for pressure
     this.denyDisabled = false; // security log disable
     this.health = null; // last /api/health payload
     this.healthError = null;
@@ -420,6 +445,9 @@ class Overview {
 
   buildHealthTile() {
     const t = this.t.health;
+    // Outside the body, which a state card may replace. Announced when its text changes, not on every poll.
+    this.loadEl = h('p', { class: 'hl-load', role: 'status', hidden: true });
+    t.el.insertBefore(this.loadEl, t.body);
     const series = [
       { id: 're', label: 'Routing engine' },
       { id: 'spu', label: 'Data plane (SPU)' },
@@ -1044,6 +1072,25 @@ class Overview {
     );
   }
 
+  // -- routing-engine pressure --
+
+  /** The level a reply carries (meta.pressure, or a pressure 429's own). */
+  noteLevel(res) {
+    const data = res.data || {};
+    const found = (data.meta && data.meta.pressure) || data.pressure;
+    if (!found || !found.level || found.level === this.level) return;
+    this.level = found.level;
+    const line = loadLine(this.level);
+    this.loadEl.hidden = !line;
+    this.loadEl.className = `hl-load${line ? ` is-${line.kind}` : ''}`;
+    this.loadEl.textContent = line ? line.text : '';
+  }
+
+  /** The card of a tile whose first read is paused for pressure. */
+  pausedCard(what) {
+    return stateCard({ status: 'pressure', title: this.level === 'unknown' ? 'Paused: the routing engine load is unavailable' : undefined, message: `${what} is not read for now.`, compact: true });
+  }
+
   // -- sessions --
 
   schedule(name, fn, ms) {
@@ -1064,6 +1111,7 @@ class Overview {
     const res = await this.ctx.api.get('/api/sessions', { scope: 'root', rows: 'none' }, { signal: this.ctl.signal });
     this.inflightSum = false;
     if (this.dead || res.status === 401 || res.aborted) return;
+    this.noteLevel(res);
     const wasRetrying = this.retrying();
     let next = SUMMARY_EVERY_S * 1000;
     if (res.ok) {
@@ -1105,9 +1153,11 @@ class Overview {
     }
     if ((this.paused && !now) || this.inflightList) return;
     this.inflightList = true;
-    const res = await this.ctx.api.get('/api/sessions', { scope: 'root' }, { signal: this.ctl.signal });
+    const res = await this.ctx.api.get('/api/sessions', { scope: 'root', view: 'overview' }, { signal: this.ctl.signal, noWait: true });
     this.inflightList = false;
     if (this.dead || res.status === 401 || res.aborted) return;
+    this.noteLevel(res);
+    this.listPaused = res.status === 429 && res.reason === 'pressure';
     const wasRetrying = this.retrying();
     let next = LIST_EVERY_S * 1000;
     if (res.ok) {
@@ -1187,6 +1237,7 @@ class Overview {
     const res = await this.ctx.api.get('/api/health', null, { signal: this.ctl.signal });
     this.inflightHealth = false;
     if (this.dead || res.status === 401) return;
+    this.noteLevel(res);
     let next = HEALTH_EVERY_S * 1000;
     if (res.ok) {
       const hadError = Boolean(this.healthError);
@@ -1387,6 +1438,7 @@ class Overview {
   renderTop() {
     const t = this.t.top;
     this.topAgo = null;
+    t.el.classList.toggle('is-held', this.listPaused && Boolean(this.sess) && this.ctx.store.scope === 'root');
     if (this.ctx.store.scope !== 'root') {
       t.meta.replaceChildren();
       put(t.body, stateCard({ status: 'unsupported', title: 'Needs the root system', message: 'Live sessions are read for the root system only, so this list is shown there.', hint: null, compact: true }));
@@ -1407,7 +1459,8 @@ class Overview {
     }
     const data = this.sess;
     if (!data) {
-      if (this.list429 >= 2) put(t.body, stateCard({ status: 'waiting', message: 'Waiting to read the session list: another read of your session is running.', compact: true }));
+      if (this.listPaused) put(t.body, this.pausedCard('The session list for this tile'));
+      else if (this.list429 >= 2) put(t.body, stateCard({ status: 'waiting', message: 'Waiting to read the session list: another read of your session is running.', compact: true }));
       return;
     }
     const table = data.sessions || {};
@@ -1444,6 +1497,7 @@ class Overview {
       h('span', null, table.truncated ? `first ${fmt.num(rows.length)} of ${fmt.num(listed)}` : `of ${fmt.plural(rows.length, 'session')}`),
       dropped ? h('span', { title: 'Each cluster session is listed by both nodes; the copy on the other node is left out.' }, '· backup copies not counted') : null,
       h('span', null, '· ', this.topAgo),
+      this.listPaused ? h('span', null, '· list paused') : null,
     );
     if (!top.length) {
       put(t.body, stateCard({ status: 'empty', title: 'No active sessions', message: 'The device listed no flow sessions in this read.', compact: true }));
@@ -1559,14 +1613,17 @@ class Overview {
 
   /** A 429 for a deny read: keep what is shown, and wait at least the Retry-After. */
   noteDenyWait(res) {
+    this.noteLevel(res);
     this.denyWaiting = true;
+    this.denyPaused = res.reason === 'pressure';
     this.denyWait = Date.now() + Math.max(1, Number(res.retryAfter) || 1) * 1000;
   }
 
   async readDenies() {
     this.denyWaiting = false;
+    this.denyPaused = false;
     if (!this.denySources) {
-      const res = await this.ctx.api.get('/api/logs/sources', null, { signal: this.ctl.signal });
+      const res = await this.ctx.api.get('/api/logs/sources', null, { signal: this.ctl.signal, noWait: true });
       if (this.dead || res.status === 401 || res.aborted) return;
       if (res.status === 429) {
         this.noteDenyWait(res);
@@ -1597,13 +1654,14 @@ class Overview {
     if (s.kind === 'file') {
       const params = { source: s.id, contains: DENY_TAG, lines: this.denyCursor ? 200 : 50 };
       if (this.denyCursor) params.cursor = this.denyCursor;
-      res = await this.ctx.api.get('/api/logs', params, { signal: this.ctl.signal });
+      res = await this.ctx.api.get('/api/logs', params, { signal: this.ctl.signal, noWait: true });
     } else if (s.kind === 'report') {
       res = await this.ctx.api.get('/api/logs', { source: 'report', type: s.sub === 'session-all' ? 'session-all' : 'session-deny', count: s.sub === 'session-all' ? 200 : 50 }, { signal: this.ctl.signal });
     } else {
       res = await this.ctx.api.get('/api/logs', { source: 'buffer' }, { signal: this.ctl.signal });
     }
     if (this.dead || res.status === 401 || res.aborted) return;
+    this.noteLevel(res);
     if (res.status === 429) {
       this.noteDenyWait(res);
       return;
@@ -1662,6 +1720,7 @@ class Overview {
     t.heading.title = s && s.note ? fmt.plain(s.note) : '';
     // A short list keeps its own height instead of filling two rows with empty tile.
     t.el.classList.toggle('is-short', Boolean(this.denyError) || !s || this.denies.length < 5);
+    t.el.classList.toggle('is-held', this.denyPaused && Boolean(this.denyAt));
     if (this.denyError) {
       t.meta.replaceChildren();
       put(t.body, stateCard({ ...this.denyError, compact: true }));
@@ -1669,7 +1728,8 @@ class Overview {
       return;
     }
     if (!this.denySources) {
-      if (this.denyWaiting) put(t.body, stateCard({ status: 'waiting', message: 'Waiting to read the log sources: another read of your session is running.', compact: true }));
+      if (this.denyPaused) put(t.body, this.pausedCard('The list of log sources'));
+      else if (this.denyWaiting) put(t.body, stateCard({ status: 'waiting', message: 'Waiting to read the log sources: another read of your session is running.', compact: true }));
       return;
     }
     if (!s) {
@@ -1691,8 +1751,8 @@ class Overview {
     if (s.live) {
       const idle = !this.paused && this.idle;
       this.denyLive = this.denyLive || h('button', { class: 'live-pill', type: 'button', on: { click: () => this.onPillClick() } });
-      this.denyLive.className = `live-pill${this.paused || idle ? ' paused' : ''}${idle ? ' idle' : ''}`;
-      put(this.denyLive, h('span', { class: 'dot', 'aria-hidden': 'true' }), this.paused || idle ? 'PAUSED' : 'LIVE', h('span', { class: 'sub' }, this.paused ? 'space' : idle ? 'idle' : `${DENIES_EVERY_S} s`));
+      this.denyLive.className = `live-pill${this.paused || idle || this.denyPaused ? ' paused' : ''}${idle ? ' idle' : ''}`;
+      put(this.denyLive, h('span', { class: 'dot', 'aria-hidden': 'true' }), this.paused || idle || this.denyPaused ? 'PAUSED' : 'LIVE', h('span', { class: 'sub' }, this.paused ? 'space' : idle ? 'idle' : this.denyPaused ? 'load' : `${DENIES_EVERY_S} s`));
       this.denyLive.setAttribute('aria-label', this.paused ? 'Paused. Resume (space).' : idle ? IDLE_LABEL : `Live every ${DENIES_EVERY_S} s. Pause (space).`);
       pill = this.denyLive;
     } else {
@@ -1711,7 +1771,7 @@ class Overview {
     t.foot.hidden = false;
     if (!this.denyAt) {
       // SL-03: nothing read yet. A 429 says so; no head figure, and never "No denied sessions".
-      put(t.body, this.denyWaiting ? stateCard({ status: 'waiting', message: `Waiting to read ${s.name}: another read of your session is running.`, compact: true }) : skeleton(3));
+      put(t.body, this.denyPaused ? this.pausedCard(s.name) : this.denyWaiting ? stateCard({ status: 'waiting', message: `Waiting to read ${s.name}: another read of your session is running.`, compact: true }) : skeleton(3));
       return;
     }
     const head = h(
