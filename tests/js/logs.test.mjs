@@ -738,10 +738,11 @@ function liveLink({ line = CREATE, readAt, rows, zoneName = null, clock = null, 
   return { text: text(drawn[1]), dot: drawn[0].props.class, button: btn ? text(btn) : null, went };
 }
 
-test('live link: only a Sessions read that began after the CREATE confirms a match (#150)', () => {
+test('live link: only a Sessions read that began after the CREATE can show a current candidate (#150)', () => {
   const newer = liveLink({ readAt: '2026-11-24T22:53:51Z' });
-  assert.match(newer.text, /^Still open in the Sessions read at 22:53:51 UTC/);
-  assert.equal(newer.went.sel, 'n0-4100');
+  assert.match(newer.text, /^Matching row in the Sessions read at 22:53:51 UTC/);
+  assert.match(newer.text, /does not confirm this session is still open/);
+  assert.equal('sel' in newer.went, false);
   const naive = CREATE.replace('.217Z', '');
   const cases = [
     ['older', { readAt: '2026-11-24T22:43:41Z' }, /22:43:41 UTC\) is older than this line, so it cannot show whether/],
@@ -764,8 +765,23 @@ test('live link: only a Sessions read that began after the CREATE confirms a mat
     assert.doesNotMatch(absent.text, /lists the same|has ended|[Cc]losed/, what);
   }
   // The device zone shown on screen moves the drawn time, not the instant that is compared.
-  assert.match(liveLink({ readAt: '2026-11-24T22:53:51Z', zoneName: 'Asia/Tokyo', clock: zoneClock('Asia/Tokyo') }).text, /^Still open/);
+  assert.match(liveLink({ readAt: '2026-11-24T22:53:51Z', zoneName: 'Asia/Tokyo', clock: zoneClock('Asia/Tokyo') }).text, /^Matching row/);
   assert.match(liveLink({ readAt: '2026-11-24T22:43:41Z', zoneName: 'America/Chicago', clock: zoneClock('America/Chicago') }).text, /older than this line/);
+});
+
+test('live link: a newer row with a reused flow tuple and ID is a lookup candidate, not the original CREATE', () => {
+  const reused = {
+    id: 'n0-4100', session_id: 4100,
+    in: { src: '192.0.2.10', sport: 50211, dst: '198.51.100.20', dport: 443, proto: 'tcp', bytes: 8000 },
+    start_time: '1795555500', duration: 4,
+  };
+  const got = liveLink({ readAt: '2026-11-25T00:05:04Z', rows: [reused] });
+  assert.match(got.text, /^Matching row in the Sessions read/);
+  assert.match(got.text, /same fields can be reused/);
+  assert.doesNotMatch(got.text, /^Still open|old|so far/);
+  assert.equal(got.dot.includes('is-unknown'), true);
+  assert.equal(got.button, 'Look for it in Sessions');
+  assert.deepEqual(got.went, { q: 'src:192.0.2.10 sport:50211 dst:198.51.100.20 dport:443 proto:tcp' });
 });
 
 test('live link: absence from a newer read is not called an end, and a paired CLOSE wins over any read (#150)', () => {
