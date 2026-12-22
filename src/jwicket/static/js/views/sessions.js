@@ -881,6 +881,13 @@ export class SessionsView {
     if (first || q !== this.goodText) {
       if (this.bar) this.bar.setValue(q);
       this.applyQuery(q, { fromRoute: true });
+      if (this.queryError) {
+        // A link whose query has an error: the bar keeps it, the hash names the query in force.
+        const clean = new URLSearchParams(p);
+        if (this.goodText) clean.set('q', this.goodText);
+        else clean.delete('q');
+        this.ctx.setParams(clean, { replace: true });
+      }
     } else if (changed) {
       this.recompute();
     }
@@ -2719,7 +2726,9 @@ export class SessionsView {
   filterInBrowser(filters) {
     for (const [k, v] of Object.entries(filters || {})) this.rejected.set(k, String(v));
     // The same query, planned again: those values now stay in the browser, and the read changes.
+    const draft = this.queryError ? this.text : null;
     this.applyQuery(this.goodText, { push: false });
+    if (draft !== null) this.applyQuery(draft); // a draft with an error stays in the bar, marked as such
     this.ctx.ui.announce(`Filtering ${Object.keys(filters || {}).join(', ')} in the browser; the device reads without ${Object.keys(filters || {}).length === 1 ? 'it' : 'them'}.`);
   }
 
@@ -3713,7 +3722,7 @@ export class SessionsView {
       read_as: (meta.read_as && meta.read_as.user) || (this.ctx.store.session && this.ctx.store.session.user) || null,
       read_at: meta.read_at || null,
       exported_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      query: this.text,
+      query: this.goodText, // the query the rows follow, not a draft with an error in the bar
       device_filters: meta.device_filters || {},
       browser_filter: this.plan && this.plan.browser ? this.q.toQueryString(this.plan.browser) : '',
       sort: this.sort,

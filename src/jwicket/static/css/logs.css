@@ -228,6 +228,18 @@
   font-size: 12px;
 }
 
+/* the applied plan while the bar holds a draft with an error */
+.lg-qb-stale .qb-chip {
+  border-style: dashed;
+}
+
+.lg-still {
+  margin: 0;
+  color: var(--amber);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .lg-qhint {
   display: flex;
   align-items: center;

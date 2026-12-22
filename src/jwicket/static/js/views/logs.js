@@ -721,7 +721,7 @@ class LineList {
 
 // ---- the view ---------------------------------------------------------------------------------------
 
-class LogsView {
+export class LogsView {
   constructor(el, ctx) {
     this.el = el;
     this.ctx = ctx;
@@ -764,7 +764,10 @@ class LogsView {
     this.famCounts = null;
     this.denyReasons = new Set(); // reason values seen on DENY lines: never shown as close reasons
     this.hist = { times: [], series: [] };
+    // `queryText` is the applied query (the last one that parsed): the lines, the exports and the hash
+    // follow it. The bar may hold a draft with an error (`queryError`), which is never applied.
     this.queryText = '';
+    this.queryError = null;
     this.plan = null;
     this.deviceKey = '';
     this.pred = () => true;
@@ -898,7 +901,8 @@ class LogsView {
       h('span', { class: 'lg-qh-wide' }, k('f'), ' follow'),
       h('span', { class: 'lg-qh-wide' }, 'drag the chart to pick a time range'),
     );
-    this.queryEl = h('div', { class: 'lg-query' }, this.bar ? this.bar.el : null, this.queryHint);
+    this.stillEl = h('p', { class: 'lg-still', role: 'status', hidden: true });
+    this.queryEl = h('div', { class: 'lg-query' }, this.bar ? this.bar.el : null, this.stillEl, this.queryHint);
 
     // timeline: family toggles (also the histogram legend), time presets and the histogram
     this.famEl = h('div', { class: 'lg-fams', role: 'group', 'aria-label': 'Event families: click to show only one (again: all), Alt-click to hide one, Shift-click to add or remove one' });
@@ -1113,10 +1117,13 @@ class LogsView {
     this.reportType = type && /^[a-z-]{2,32}$/.test(type) ? type : 'session-all';
     this.wantSource = p.get('source') || null;
     const q = p.get('q') || '';
+    const clean = new URLSearchParams(p);
     if (initial || q !== this.queryText) {
-      this.queryText = q;
       if (this.bar) this.bar.setValue(q);
       this.applyQuery(q, this.bar ? this.bar.parsed : this.q.parse(q, { view: 'logs' }), { fromRoute: true });
+      // A link whose query has an error: the bar keeps it, the hash names the query in force.
+      if (this.queryError && this.queryText) clean.set('q', this.queryText);
+      else if (this.queryError) clean.delete('q');
     }
     if (!initial && (famChanged || selfChanged)) {
       this.renderFams();
@@ -1124,11 +1131,8 @@ class LogsView {
     }
     const keys = p.getAll('sel');
     this.selectionKey = this.wantSource && keys.length === 1 && /^[a-f0-9]{64}$/.test(keys[0]) ? keys[0] : null;
-    if (keys.length && !this.selectionKey) {
-      const clean = new URLSearchParams(p);
-      clean.delete('sel');
-      this.ctx.setParams(clean, { replace: true });
-    }
+    if (keys.length && !this.selectionKey) clean.delete('sel');
+    if (clean.toString() !== p.toString()) this.ctx.setParams(clean, { replace: true });
   }
 
   update(route) {
@@ -1444,7 +1448,7 @@ class LogsView {
     }
     this.renderSources();
     this.renderWhere();
-    this.applyQuery(this.queryText, this.bar ? this.bar.parsed : this.q.parse(this.queryText, { view: 'logs' }), { silent: true });
+    this.reapplyQuery();
     if (!keepRoute || this.wantSource !== s.id) this.writeRoute();
     this.wantSource = s.id;
     this.restart();
@@ -1796,9 +1800,9 @@ class LogsView {
     this.reportType = 'session-all';
     this.src.reportType = 'session-all';
     if (q && !this.queryText.includes(q)) {
-      this.queryText = this.queryText ? `${this.queryText} ${q}` : q;
-      if (this.bar) this.bar.setValue(this.queryText);
-      this.applyQuery(this.queryText, this.bar ? this.bar.parsed : this.q.parse(this.queryText, { view: 'logs' }), { silent: true });
+      const next = this.queryText ? `${this.queryText} ${q}` : q;
+      if (this.bar) this.bar.setValue(next);
+      this.applyQuery(next, this.bar ? this.bar.parsed : this.q.parse(next, { view: 'logs' }), { silent: true });
     }
     this.renderSources();
     this.writeRoute();
@@ -2129,7 +2133,6 @@ class LogsView {
   // ---- filtering ----------------------------------------------------------------------------------
 
   onQuery(text, parsed) {
-    this.queryText = text;
     this.applyQuery(text, parsed, {});
     this.writeRoute();
   }
@@ -2159,12 +2162,21 @@ class LogsView {
     return { rest: join(rest), time: join(timeItems), lo, hi, items: timeItems };
   }
 
-  applyQuery(text, parsed, { silent = false, fromRoute = false } = {}) {
+  /** The applied query planned again (source or zone changed); a draft with an error stays a draft. */
+  reapplyQuery() {
+    this.applyQuery(this.queryText, null, { silent: true, draftError: this.queryError });
+  }
+
+  applyQuery(text, parsed, { silent = false, fromRoute = false, draftError = null } = {}) {
     if (!parsed) parsed = this.q.parse(text, { view: 'logs' });
     if (parsed.error) {
       // Keep the last good filter while the text does not parse; the bar shows the error.
+      this.queryError = parsed.error;
+      this.renderPlan();
       return;
     }
+    this.queryText = text;
+    this.queryError = draftError;
     const kind = (this.src && this.src.kind) || 'file';
     // In Logs `app` also matches the Junos application (service-name), as it does in Sessions. The
     // report database's `application` key is the layer-7 name, so a Junos application name is not
@@ -2185,7 +2197,7 @@ class LogsView {
       for (const e of plan.explain) if (e.where === 'device') e.refine = true;
     }
     this.plan = plan;
-    if (this.bar) this.bar.setPlan(plan);
+    this.renderPlan();
     const split = this.splitTime(plan.browser);
     const ctx = { now: Date.now() };
     this.pred = this.q.compile(split.rest, this.fields, ctx);
@@ -2208,6 +2220,20 @@ class LogsView {
       return;
     }
     if (!fromRoute || this.rows.length) this.refilter();
+  }
+
+  /** The applied plan's chips; while the bar holds a draft with an error, marked as still applied. */
+  renderPlan() {
+    const stale = Boolean(this.queryError);
+    this.queryEl.classList.toggle('lg-qb-stale', stale);
+    // Positions point into the applied text, not the draft in the bar: no remove buttons then.
+    if (this.bar) this.bar.setPlan(stale && this.plan ? { ...this.plan, explain: this.plan.explain.map((e) => ({ ...e, pos: undefined, end: undefined })) } : this.plan);
+    const still = this.queryText ? `Still showing and exporting: ${this.queryText}` : 'Still showing and exporting without a query.';
+    const text = stale ? `The query in the bar has an error, so it is not applied. ${still}` : '';
+    if (this.stillEl.dataset.text === text) return;
+    this.stillEl.dataset.text = text;
+    this.dom.put(this.stillEl, this.vis(text));
+    this.stillEl.hidden = !text;
   }
 
   /** Top-level positive app terms whose value is a Junos application (junos-*, or one in the inventory). */
@@ -2517,7 +2543,6 @@ class LogsView {
   }
 
   setQuery(text) {
-    this.queryText = text;
     if (this.bar) this.bar.setValue(text);
     this.applyQuery(text, this.bar ? this.bar.parsed : this.q.parse(text, { view: 'logs' }), {});
     this.writeRoute();
@@ -3674,7 +3699,7 @@ class LogsView {
       row.time = this.frameOf(row.p);
       if (row.time !== null && (this.newestFrame === null || row.time > this.newestFrame)) this.newestFrame = row.time;
     }
-    this.applyQuery(this.queryText, this.bar ? this.bar.parsed : this.q.parse(this.queryText, { view: 'logs' }), { silent: true });
+    this.reapplyQuery();
     this.repaint();
     this.renderSub();
     if (this.panelSeq !== null) {
@@ -3799,7 +3824,7 @@ class LogsView {
       device: host,
       source: this.src ? this.src.id : null,
       report_type: this.src && this.src.kind === 'report' ? this.reportType : undefined,
-      query: this.queryText || '',
+      query: this.queryText,
       device_filter: (this.plan && this.plan.device) || {},
       hidden_families: [...this.famOff],
       own_reads_hidden: !this.showSelf,
