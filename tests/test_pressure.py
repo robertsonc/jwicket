@@ -66,6 +66,15 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(getattr(chosen, "name", None), "loadavg")
         self.assertIsNone(p.choose_source(cp_time=(lambda: None, 32), loadavg=lambda: None))
 
+    def test_a_source_that_raises_or_answers_nothing_at_start_up_is_passed_over(self) -> None:
+        def broken() -> None:
+            raise OSError("sysctl")
+
+        for reader in (broken, lambda: None, lambda: [1, 2, 3, 4]):
+            chosen = p.choose_source(cp_time=(reader, 32), loadavg=lambda: 10.0)  # type: ignore[arg-type]
+            self.assertEqual(getattr(chosen, "name", None), "loadavg")
+            self.assertIsNone(p.choose_source(cp_time=(reader, 32), loadavg=broken))  # type: ignore[arg-type]
+
     def test_loadavg_has_no_short_window(self) -> None:
         self.assertEqual(p.LoadavgSource(lambda: 40.0).take(0.0), (None, 40.0))
 
@@ -179,6 +188,34 @@ class SamplerTests(unittest.TestCase):
         t[0] += 60.0
         s.step()
         self.assertEqual(s.pressure.level, p.UNKNOWN)
+
+    def test_a_figure_that_is_not_a_number_is_a_failed_sample(self) -> None:
+        """NaN is under every threshold, so taken as a figure it would read as normal for ever."""
+        t = [0.0]
+        s = p.Sampler(p.LoadavgSource(lambda: float("nan")), clock=lambda: t[0], wall=lambda: W)
+        for _ in range(13):
+            t[0] += 5.0
+            s.step()
+        self.assertEqual(s.pressure.level, p.UNKNOWN)
+
+    def test_a_level_change_that_cannot_be_recorded_still_takes_effect(self) -> None:
+        s = p.Sampler(p.LoadavgSource(lambda: 90.0), clock=lambda: 0.0, wall=lambda: W)
+
+        def broken(*_: object) -> None:
+            raise OSError("audit file")
+
+        s.pressure.on_change = broken
+        with self.assertLogs("jwicket", "WARNING"):
+            s.step()
+        self.assertEqual(s.pressure.level, p.HIGH)
+
+    def test_the_source_in_use_is_named_in_the_log(self) -> None:
+        for source, words in ((p.LoadavgSource(lambda: 1.0), "source loadavg"), (None, "none (level unknown)")):
+            s = p.Sampler(source)
+            with self.assertLogs("jwicket", "INFO") as logged:
+                s.start()
+            s.stop()
+            self.assertIn(words, logged.output[0])
 
     def test_no_source_is_unknown_and_step_is_harmless(self) -> None:
         s = p.Sampler(None)

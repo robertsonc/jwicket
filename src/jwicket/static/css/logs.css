@@ -228,6 +228,18 @@
   font-size: 12px;
 }
 
+/* the applied plan while the bar holds a draft with an error */
+.lg-qb-stale .qb-chip {
+  border-style: dashed;
+}
+
+.lg-still {
+  margin: 0;
+  color: var(--amber);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .lg-qhint {
   display: flex;
   align-items: center;
@@ -1259,6 +1271,34 @@
 
 .lg-notice.is-info > svg {
   color: var(--sky);
+}
+
+/* The routing-engine pressure line under the header (Spec 004 5.8.4). */
+.lg-pressure {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.lg-pressure.is-bad {
+  border-color: var(--deny-line);
+  background: var(--deny-soft);
+}
+
+.lg-pressure.is-bad > svg {
+  color: var(--deny);
+}
+
+.lg-pressure.is-muted {
+  background: none;
+  color: var(--muted);
+}
+
+.lg-pressure.is-muted > svg {
+  color: var(--muted);
+}
+
+.lg-stream.is-held .lg-scroll {
+  opacity: .6;
 }
 
 .lg-notice > svg {

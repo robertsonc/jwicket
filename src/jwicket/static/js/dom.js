@@ -363,6 +363,7 @@ export const STATE_TITLES = {
   'filter-rejected': 'The device did not accept this filter',
   waiting: 'Waiting for another read',
   busy: 'Other reads for your session kept J-Wicket busy',
+  pressure: 'Paused while the routing engine is busy',
   internal: 'J-Wicket could not complete this request',
   offline: 'J-Wicket did not answer',
   empty: 'Nothing to show',
@@ -383,6 +384,7 @@ export const STATE_HINTS = {
   'filter-rejected': 'Remove the device filters, or filter in the browser instead.',
   waiting: 'Another read for your session is running (another tab or window of this session?). J-Wicket tries again by itself.',
   busy: 'J-Wicket tries again in 30 s, or read again now.',
+  pressure: 'Nothing failed. J-Wicket tries again by itself.',
   internal: 'This is a J-Wicket fault, not a device failure. Refresh to try again; the J-Wicket log on the device has the details.',
 };
 
@@ -417,6 +419,7 @@ const STATE_ICONS = {
   'filter-rejected': 'filter',
   waiting: 'clock',
   busy: 'clock',
+  pressure: 'clock',
   internal: 'alert',
   offline: 'wifi',
   empty: 'info',

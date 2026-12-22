@@ -3,8 +3,10 @@
 // Rows and inventory below are synthetic, shaped like the /api/sessions and /api/inventory replies.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as q from '../../src/jwicket/static/js/query.js';
 import * as lp from '../../src/jwicket/static/js/logparse.js';
+import { sessionTerms } from '../../src/jwicket/static/js/views/logs.js';
 import { ENGINE_QUIRKS } from '../../src/jwicket/static/js/regexvm.js';
 
 const wingIn = (src, sport, dst, dport, proto, iface, bytes, packets) => ({ direction: 'In', src, sport, dst, dport, proto, iface, bytes, packets, tunnel: null });
@@ -545,6 +547,59 @@ test('sessions pushdown keeps negations, ORs, alternatives, wildcards, ranges an
   assert.deepEqual(q.plan(null, 'sessions'), { view: 'sessions', source: null, device: {}, browser: null, explain: [] });
 });
 
+// The server's half reads the same table: tests/test_live.py, AddressSpellingHttpTests (#151).
+const SPELLINGS = JSON.parse(readFileSync(new URL('../fixtures/address-spellings.json', import.meta.url), 'utf8')).rows;
+
+test('address spellings: the planner sends only the form the server accepts, and keeps the text as typed', () => {
+  for (const { typed, sent } of SPELLINGS) {
+    for (const key of ['src', 'dst']) {
+      // "src:::1" is read as free text (the "fe80::1" rule), so an address that starts with "::" takes "=" or quotes.
+      for (const text of [`${key}${typed.startsWith('::') ? '=' : ':'}${typed}`, `${key}:"${typed}"`]) {
+        const ast = q.parse(text, { view: 'sessions' }).ast;
+        if (!ast) {
+          assert.equal(sent, null, text); // an inline error, so nothing is read
+          continue;
+        }
+        const p = q.plan(ast, 'sessions');
+        assert.deepEqual(p.device, sent === null ? {} : { [key]: sent }, text);
+        assert.equal(p.browser, sent === null ? ast : null, text);
+        assert.equal(q.toQueryString(ast), text, 'the query stays as typed');
+        assert.equal(text.slice(p.explain[0].pos, p.explain[0].end), text);
+        assert.ok(p.explain[0].text.includes(typed), 'the explain line shows the term as typed');
+      }
+    }
+  }
+  for (const { typed, sent } of SPELLINGS) {
+    assert.equal(q.wireNet(typed), sent, typed);
+    if (sent !== null) assert.ok(q.sameNet(typed, sent), `${typed}: the device and the browser filter the same addresses`);
+  }
+  assert.ok(!q.sameNet('10.0.0.1', '10.0.0.2') && !q.sameNet('x', 'x'));
+});
+
+test('address spellings: links from Logs, log hints and report expressions use the same form', () => {
+  for (const { typed, sent } of SPELLINGS) {
+    const link = q.parse(sessionTerms({ src: typed, dst: typed, sport: null, dport: null, protocol: null, protocolId: null }, null), { view: 'sessions' });
+    if (link.ast && !typed.startsWith('::')) assert.deepEqual(q.plan(link.ast, 'sessions').device, sent === null ? {} : { src: sent, dst: sent }, typed);
+    // A log line holds one address, never a prefix, so only a single address narrows the tail.
+    const hint = sent !== null && !sent.includes('/') ? sent : undefined;
+    const keyed = q.parse(`src=${typed}`, { view: 'logs' });
+    if (!keyed.ast) continue;
+    assert.equal(q.plan(keyed.ast, 'logs:file').device.contains, hint, typed);
+    assert.equal(q.plan(keyed.ast, 'logs:report').expression, sent === null ? undefined : `source-address=${sent}`, typed);
+  }
+  assert.equal(q.plan(ok('[2001:DB8::1]'), 'logs:file').device.contains, '2001:db8::1');
+  assert.equal(q.plan(ok('10.0.0.0/8'), 'logs:file').device.contains, undefined, 'a free-text prefix stays in the browser');
+});
+
+test('an IPv4 part with a leading zero is an inline error, not a guess', () => {
+  for (const s of ['src:010.0.0.1', 'dst:10.0.0.001', 'src:[010.0.0.1]', 'src:10.0.0.01/24', 'src=::ffff:10.0.0.07', 'src:010.0.*', 'src:10.0.0.01-10.0.0.09']) {
+    assert.match(q.parse(s, { view: 'sessions' }).error.message, /is ambiguous: write its IPv4 parts without leading zeros/, s);
+  }
+  for (const s of ['src:10.0.0.0/08', 'src:0.0.0.0', 'src:2001:0db8::1', 'addr:web-01', 'addr:web.01']) {
+    assert.equal(q.parse(s, { view: s.startsWith('addr') ? 'policies' : 'sessions' }).error, null, `${s}: not an ambiguous address`);
+  }
+});
+
 test('explain items carry the source span of each top-level term', () => {
   const text = 'dport:443  (a OR b) -c';
   const p = q.plan(ok(text), 'sessions');
@@ -856,6 +911,22 @@ test('sessionCopies: the device marks Backup, or zero counters beside traffic (i
   assert.deepEqual([...c.backups], []);
   assert.equal(c.groups, 1);
   assert.deepEqual(q.sessionCopies(null), { backups: new Set(), why: new Map(), groups: 0 });
+});
+
+test('sessionCopies: rows without an identifier are never paired or merged (#141)', () => {
+  const noId = (r) => ({ ...r, id: null, session_id: null });
+  // Traffic beside zero counters, but nothing says they are one session.
+  let c = q.sessionCopies([noId(node0(1)), noId(node1(1))]);
+  assert.deepEqual([c.backups.size, c.groups], [0, 0]);
+  // A copy the device marks Backup is that row only, not every row without an identifier.
+  const active = noId(node0(2, { state: 'Active' }));
+  const backup = noId({ ...node1(2), state: 'Backup' });
+  c = q.sessionCopies([active, backup]);
+  assert.deepEqual([active, backup].map((r) => c.backups.has(r.id ?? r)), [false, true]);
+  assert.equal(c.why.get(backup), 'the device marks this copy Backup');
+  // Session 0 is a real identifier.
+  c = q.sessionCopies([node0(0), node1(0)]);
+  assert.deepEqual([[...c.backups], c.groups], [['node1:0'], 1]);
 });
 
 test('sessionCopies: missing or invalid counters are never inferred to be a backup (#146)', () => {

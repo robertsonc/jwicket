@@ -185,3 +185,44 @@ for (const mode of ['pacing', 'Retry-After', 'network retry']) {
     assert.equal(calls.length, 2);
   });
 }
+
+test('a pressure 429 on the Overview list holds only that list, not the list of the Sessions view', async (t) => {
+  // Above "normal" the server refuses view=overview but still lists for the Sessions view (Spec 004 5.8.3).
+  const { api, calls } = await setup(t, (c, i) => (i === 0 ? PRESSURE() : reply(200, {})));
+  assert.equal((await api.get('/api/sessions', { scope: 'root', view: 'overview' })).reason, 'pressure');
+  const list = api.get('/api/sessions', { scope: 'root' });
+  await advance(t, 2000);
+  assert.equal((await list).ok, true);
+  assert.ok(after(calls[1]) < 2000, `the Sessions list waited for pacing only: ${after(calls[1])} ms`);
+  const again = api.get('/api/sessions', { scope: 'root', view: 'overview' });
+  await advance(t, 31000, 500);
+  await again;
+  assert.ok(after(calls[2]) >= 30000, `the Overview list waited out Retry-After: ${after(calls[2])} ms`);
+});
+
+test('a busy 429 on the Overview list holds the Sessions list too: it is the same device session', async (t) => {
+  const { api, calls } = await setup(t, (c, i) => (i === 0 ? reply(429, { reason: 'busy', retry_after_s: 5 }, { 'Retry-After': '5' }) : reply(200, {})));
+  await api.get('/api/sessions', { scope: 'root', view: 'overview' });
+  const list = api.get('/api/sessions', { scope: 'root' });
+  await advance(t, 6000);
+  await list;
+  assert.ok(after(calls[1]) >= 5000, `${after(calls[1])} ms`);
+});
+
+test('noWait: a read held by a pressure 429 gets that refusal at once, unsent; other holds still wait', async (t) => {
+  const { api, calls } = await setup(t, (c, i) => (i === 0 ? PRESSURE() : i === 1 ? reply(429, { reason: 'busy', retry_after_s: 2 }, { 'Retry-After': '2' }) : reply(200, {})));
+  const params = { source: 'file:messages' };
+  // Not retried inside the call either: the view has to say "paused", not "reading".
+  assert.equal((await api.get('/api/logs', params, { noWait: true, retry429: { maxWaitMs: 60000 } })).status, 429);
+  await advance(t, 10000, 500);
+  const held = await api.get('/api/logs', params, { noWait: true });
+  assert.deepEqual([held.ok, held.status, held.reason, held.retryAfter], [false, 429, 'pressure', 20]);
+  assert.match(held.data.error, /device is busy/);
+  assert.equal(calls.length, 1, 'nothing was sent');
+  await advance(t, 20000, 500);
+  assert.equal((await api.get('/api/logs', params, { noWait: true })).reason, 'busy');
+  const after429 = api.get('/api/logs', params, { noWait: true });
+  await advance(t, 2500);
+  assert.equal((await after429).ok, true);
+  assert.ok(after(calls[2]) - after(calls[1]) >= 2000, 'a busy 429 is waited out as before');
+});

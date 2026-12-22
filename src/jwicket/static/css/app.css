@@ -3229,6 +3229,18 @@ tr:hover .cell-actions,
   font-size: var(--fs-meta);
   color: var(--muted);
 }
+/* The routing-engine pressure line (Spec 004 5.8.4), and tiles whose reads it pauses. */
+.hl-load {
+  margin: 0;
+  padding: 6px var(--s3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-meta);
+  color: var(--text);
+}
+.hl-load.is-warn { background: var(--amber-soft); }
+.hl-load.is-bad { background: var(--deny-soft); }
+.hl-load.is-muted { color: var(--muted); }
+.tile.is-held > .tile-body { opacity: .6; }
 .hl-cmds {
   font-size: var(--fs-micro);
   color: var(--faint);

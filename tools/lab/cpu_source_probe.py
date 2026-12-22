@@ -13,7 +13,12 @@ It answers Spec 004 section 5.8.2's three questions, one per source, and prints 
   empty environment and a timeout, and print exactly five non-negative integers?
 - ``loadavg``: does ``os.getloadavg()`` work, and what does ``os.cpu_count()`` say?
 
-Each source is sampled twice, ``--interval`` seconds apart, so the busy share between the two
+It also reports ``thread_clock``, the clock behind J-Wicket's ``meta.thread_cpu_ms`` (Spec 004
+section 5.9): which clock this Python uses, its cost per call, and how much of a sleep, of another
+thread's work and of this thread's own work it charges to this thread. A per-thread clock charges
+close to nothing for the first two.
+
+Each CPU source is sampled twice, ``--interval`` seconds apart, so the busy share between the two
 samples is reported too. Nothing here sends an RPC, writes a file, or reads anything from a
 request; it takes no input but its two optional arguments.
 """
@@ -25,14 +30,17 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 SYSCTL = "/sbin/sysctl"
 CP_TIME = "kern.cp_time"
 CPUSTATES = 5  # FreeBSD: user, nice, system, interrupt, idle
 IDLE = 4
 TIMEOUT_S = 2.0  # P6 in Spec 004 section 5.8
+CLOCK_CALLS = 10_000
+SLEEP_S = 0.05
 
 
 def parse_cp_time(text: str) -> Optional[List[int]]:
@@ -86,6 +94,40 @@ def read_sysctl() -> List[int]:
     return parsed
 
 
+def _work() -> None:
+    sum(range(1_000_000))  # some tens of milliseconds of CPU
+
+
+def _work_elsewhere() -> None:
+    worker = threading.Thread(target=_work)
+    worker.start()
+    worker.join()
+
+
+def read_thread_clock() -> Dict[str, Any]:
+    """What ``time.thread_time_ns`` measures here and what a call costs; raises when it is missing."""
+    clock = time.thread_time_ns
+    info = time.get_clock_info("thread_time")
+
+    def charged_ms(fn: Callable[[], None]) -> float:
+        before = clock()
+        fn()
+        return round((clock() - before) / 1_000_000, 3)
+
+    started = time.monotonic()
+    for _ in range(CLOCK_CALLS):
+        clock()
+    per_call_us = (time.monotonic() - started) / CLOCK_CALLS * 1_000_000
+    return {
+        "implementation": info.implementation,
+        "resolution_s": info.resolution,
+        "us_per_call": round(per_call_us, 3),
+        "sleep_ms": charged_ms(lambda: time.sleep(SLEEP_S)),
+        "other_thread_ms": charged_ms(_work_elsewhere),
+        "own_work_ms": charged_ms(_work),
+    }
+
+
 def _timed(fn: Any) -> Dict[str, Any]:
     start = time.monotonic()
     try:
@@ -118,6 +160,7 @@ def probe(interval: float) -> Dict[str, Any]:
         "platform": sys.platform,
         "interval_s": interval,
         "sources": {},
+        "thread_clock": _timed(read_thread_clock),
     }
     ctypes_import = _timed(lambda: __import__("ctypes").__name__)
     result["ctypes_import"] = ctypes_import

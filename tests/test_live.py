@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import threading
 import time
@@ -68,6 +69,16 @@ class SessionFilterTests(unittest.TestCase):
 
     def test_host_bits_are_normalised_not_rejected(self) -> None:
         self.assertEqual(S.device_filters({"src": "10.10.3.4/16"}), {"source-prefix": "10.10.0.0/16"})
+
+    def test_ambiguous_ipv4_and_zone_ids_are_refused_on_every_python(self) -> None:
+        # Python 3.7's ipaddress takes "10.0.0.001" and refuses "fe80::1%eth0"; 3.12 does the reverse.
+        zero, zone = "is not an IP address or prefix.*leading zero", "is not an IP address or prefix.*zone ID"
+        for value, why in (("010.0.0.1", zero), ("10.0.0.001", zero), ("10.0.0.01/24", zero), ("00.0.0.0/0", zero),
+                           ("::ffff:10.0.0.07", zero), ("fe80::1%eth0", zone), ("fe80::1%eth0/64", zone)):
+            with self.subTest(value=value), self.assertRaisesRegex(S.FilterError, why):
+                S.device_filters({"src": value})
+        self.assertEqual(S.device_filters({"src": "2001:0db8::0010"}), {"source-prefix": "2001:db8::10/128"})
+        self.assertEqual(S.device_filters({"src": "10.0.0.0/08"}), {"source-prefix": "10.0.0.0/8"})
 
     def test_bad_values_are_refused(self) -> None:
         for key, value in (("src", "10.0.0.0/33"), ("src", "host.example"), ("dport", "70000"), ("dport", "-1"),
@@ -307,6 +318,34 @@ class SessionParseTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in got["rows"]], ["node0:7", "node0:5", "node1:5", "node1:7"])
         self.assertEqual((got["sessions_returned"], got["truncated"], got["returned"]), (3, True, 5))
 
+    def test_a_session_without_an_identifier_has_no_id(self) -> None:
+        """#141: the location stays metadata. It never becomes an id for a session the device did not
+        identify, on a standalone reply, under an SPU label or on a cluster; 0 is a real identifier."""
+        rows = (
+            "<flow-session><policy>p/1</policy></flow-session>"
+            "<flow-session><session-identifier> </session-identifier></flow-session>"
+            "<flow-session><session-identifier>0</session-identifier></flow-session>"
+        )
+        spu = f"<flow-fpc-pic-id>on FPC0 PIC1:</flow-fpc-pic-id>{rows}"
+        node = "<multi-routing-engine-item><re-name>{}</re-name>{}</multi-routing-engine-item>"
+        info = "<flow-session-information>{}</flow-session-information>"
+        cluster = "".join(node.format(name, info.format(body)) for name, body in (("node0", rows), ("node1", spu)))
+        cases = (
+            ("standalone", info.format(rows), [None]),
+            ("spu", info.format(spu), ["on FPC0 PIC1:"]),
+            ("cluster", f"<multi-routing-engine-results>{cluster}</multi-routing-engine-results>",
+             ["node0", "node1 on FPC0 PIC1:"]),
+        )
+        for name, reply, locations in cases:
+            with self.subTest(name=name):
+                got = S.parse_sessions(xml(reply), 10)
+                want = []
+                for loc in locations:
+                    want += [(None, None, loc), (None, None, loc), (f"{loc}:0" if loc else "0", "0", loc)]
+                self.assertEqual([(r["id"], r["session_id"], r["location"]) for r in got["rows"]], want)
+                # Each row without an identifier is a session of its own; both copies of 0 are one.
+                self.assertEqual(got["sessions_returned"], 2 * len(locations) + 1)
+
     def test_policy_without_index(self) -> None:
         self.assertEqual(S._split_policy("plain"), ("plain", None))
         self.assertEqual(S._split_policy("a/b/7"), ("a/b", "7"))
@@ -537,6 +576,25 @@ class TailTests(unittest.TestCase):
         self.assertTrue(got["reset"])
         self.assertEqual(got["lines"], rotated)
 
+    def test_rotation_to_an_empty_file_resets_once(self) -> None:
+        # The browser half of this table is in tests/js/logs.test.mjs (issue #143). An empty file has a
+        # null cursor: the next read sends none, so only the read that found the rotation is a reset.
+        got = []
+        cursor = None
+        for lines in (["old"], [], [], [], ["new"], ["new"], ["new", "next"]):
+            reply = L.tail(lines, cursor=L.parse_cursor(cursor), want=10, contains=[], exclude=[])
+            got.append((reply["lines"], reply["cursor"], reply["reset"]))
+            cursor = reply["cursor"]
+        self.assertEqual(got, [
+            (["old"], "1:cba06b5736fa", False),
+            ([], None, True),
+            ([], None, False),
+            ([], None, False),
+            (["new"], "1:11507a0e2f5e", False),
+            ([], "1:11507a0e2f5e", False),
+            (["next"], "2:c6c1c9a9c854", False),
+        ])
+
     def test_substring_filters_and_drop_count(self) -> None:
         got = L.tail(self.lines, cursor=None, want=3, contains=["line 9"], exclude=["line 99"])
         self.assertEqual(got["lines"], ["line 96", "line 97", "line 98"])
@@ -629,6 +687,38 @@ class LiveHttpBase(unittest.TestCase):
         cookie = cookie or self.cookie
         return self.request("GET", path, headers={"Cookie": cookie, "X-CSRF-Token": csrf_token(self.app, cookie)})
 
+
+
+class AddressSpellingHttpTests(LiveHttpBase):
+    """The server's half of tests/fixtures/address-spellings.json. The planner's half, on the same table,
+    is in tests/js/query.test.mjs, so the two cannot come to disagree about an address again (#151)."""
+
+    def answer(self, key: str, value: str) -> Optional[str]:
+        """The device filter the server makes of ``key=value``, or None for a 400."""
+        self.clock.now += 2  # past the 1.5 s floor between reads
+        status, _, data = self.get("/api/sessions?" + urlencode({key: value}))
+        if status == 400:
+            self.assertIn("is not an IP address or prefix", data["error"])
+            return None
+        self.assertEqual(status, 200, data)
+        filters: Dict[str, str] = data["meta"]["device_filters"]
+        self.assertEqual(list(filters), [{"src": "source-prefix", "dst": "destination-prefix"}[key]])
+        return next(iter(filters.values()))
+
+    def test_every_spelling(self) -> None:
+        rows = json.loads((FIXTURES / "address-spellings.json").read_text(encoding="utf-8"))["rows"]
+        self.assertGreater(len(rows), 50)
+        for row in rows:
+            for key in ("src", "dst"):
+                for value, accepted in ((row["sent"], True), (row["typed"], row["raw"])):
+                    if value is None:
+                        continue
+                    with self.subTest(key=key, value=value):
+                        got = self.answer(key, value)
+                        self.assertEqual(got is not None, accepted)
+                        if got is not None:
+                            # Compared as networks: Pythons differ in how they print ::ffff:10.0.0.1.
+                            self.assertEqual(ipaddress.ip_network(got), ipaddress.ip_network(row["prefix"]))
 
 
 class LiveHttpTests(LiveHttpBase):
@@ -834,6 +924,21 @@ class SessionGuardTests(LiveHttpBase):
         self.assertIsNone(row["in"])
         self.assertEqual((row["out"]["direction"], row["out"]["bytes"]), ("Out", 2100))
         self.assertEqual(row["nat"], {"source": False, "destination": False})
+
+    def test_located_session_without_an_identifier_reaches_the_api_without_an_id(self) -> None:
+        """#141, the issue's reproduction through the synthetic HTTP harness."""
+        listing = xml(
+            "<multi-routing-engine-results><multi-routing-engine-item><re-name>node0</re-name>"
+            "<flow-session-information>"
+            "<flow-session><policy>inside-out/7</policy><duration>33</duration></flow-session>"
+            "<displayed-session-count>1</displayed-session-count>"
+            "</flow-session-information></multi-routing-engine-item></multi-routing-engine-results>"
+        )
+        device = SessionsDevice(xml(SUMMARY_OK.format(n=1)), listing)
+        status, _, data = self.get("/api/sessions", self.session_for(device))
+        self.assertEqual((status, data["sessions"]["status"]), (200, "ok"))
+        row = data["sessions"]["rows"][0]
+        self.assertEqual((row["id"], row["session_id"], row["location"]), (None, None, "node0"))
 
     def test_summary_timeout_sends_no_list(self) -> None:
         from jwicket.junos.errors import RpcTimeout

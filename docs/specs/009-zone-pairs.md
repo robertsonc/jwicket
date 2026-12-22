@@ -65,12 +65,16 @@ The current routing-engine safeguard is **500 matching sessions**. Use `meta.max
 Each successful list updates the matrix or detail view once after filtering and sorting.
 Local filter edits, inventory updates, pause and read failures still refresh it independently.
 
-For a temporary inventory failure or a size refusal in the same context, keep the operator's
-navigation in memory. Hide unavailable assignments and never project prior rows through a refusal.
+For a temporary inventory failure, a failed read, a 429, or a list refused for its size or an unknown
+count in the same context, keep the operator's navigation in memory. Hide unavailable assignments and
+never project prior rows through a refusal.
 When a valid inventory and a complete list are available again, revalidate the pair, apply the
 selected host and application (including **Unidentified**) and clamp the page to the result size.
-A missing pair of endpoints in the recovered inventory, denial, change of reader, device, device
-filter or scope, or teardown clears the saved navigation. Explicit navigation supersedes it.
+A missing pair of endpoints in the recovered inventory, denial (of the list, the inventory request or
+the configuration read), change of reader, device, device filter or scope, or teardown clears the saved
+navigation. Explicit navigation supersedes it. The selection is never in the URL (section 13): a link or
+the browser's Back button keeps it while the device filters stay the same, and never brings it back
+after they changed.
 
 ### 6.3 Directional measurement
 
@@ -103,6 +107,7 @@ After a four-second read, Auto waits 15 seconds (Spec 004 section 5.5). If the n
 
 - Stop motion and remove live rates when two polling delays have elapsed since receipt.
   The delay includes the minimum set by the server. In the example, live rates expire at 30 seconds.
+  Date the live list with its device read time, because paced reads can keep it on screen for over a minute.
 - If one uninterrupted poll started before that deadline, allow the matrix and detail to project the
   table's last complete list with a **Stale snapshot** notice showing device read time in UTC.
   Keep local navigation available, hide rates and animation and disable opening a row as a live session.
@@ -114,6 +119,27 @@ After a four-second read, Auto waits 15 seconds (Spec 004 section 5.5). If the n
   cache hit cannot extend either deadline. A tab waiting for a new list receives `meta.joined: true`
   on completion and can use the fresh counters once, with the same timestamp checks as the reader.
   Failure, pause, hidden tabs and pressure backoff clear the baseline.
+- A browser's monotonic clock can stop while the computer sleeps, which
+  [MDN documents](https://developer.mozilla.org/en-US/docs/Web/API/Performance/now#ticking_during_sleep)
+  for systems other than Windows. If `meta.read_at` advanced over five seconds more than the
+  receipt clock, start a new baseline. A forward step of the server's clock has the same effect, so
+  rates are missing for one interval.
+- With Auto pacing, steady reads finish before the rates expire, so no snapshot appears. A 23-second read
+  sets a 69-second wait: rates expire at 138 seconds and the next list arrives at 92 seconds. If that read
+  never answers, the collection limit removes the rates at 99 seconds. A snapshot appears only when a read
+  takes longer than the wait before it, such as 23 seconds after a 15-second wait: from 30 to 38 seconds.
+
+One interval need not match a generator's nominal rate. Compare counted packets with the sends of the
+same period, over complete send cycles. In an interval of `T` seconds, the
+effects below are derived and checked on
+[synthetic sends](../../tests/js/zonepairs-cycles.test.mjs), not measured on a device:
+
+| Effect | Largest effect on one interval | Over a longer run |
+| --- | --- | --- |
+| Send phase: `N` steady flows that each send once per cycle | The packet count differs from `N × T / cycle` by less than `N`. For 370 flows, 20 s and 13.12 s, any total from 0 to 28.2 pps | None over complete cycles |
+| Receipt time: the delay from counter read to receipt changes by `d` seconds | A steady rate is shown multiplied by `1 - d / T` | Only the first and last delays remain |
+| Session churn | Too low by the packets before a session's first list and after its last | Remains |
+| Counter reset that recovers to or past the previous value, with the same identity and no lower age | Too low by the counter's value at the reset, and possibly 0. Never too high | The next interval is correct. The lost packets remain missing |
 
 ### 6.4 Visual encoding
 
@@ -186,7 +212,7 @@ Proposed fixture additions include two successive counter snapshots, reused IDs,
 | ID | Criterion | Evidence required | Status |
 | --- | --- | --- | --- |
 | AC-009-01 | Sum of pair counts plus Zone unknown equals eligible rows. Swapping source and destination never counts replies as new sessions. | `tests/js/zonepairs.test.mjs`, ordered pairs and attribution | Met (unit) |
-| AC-009-02 | Reproduce 300 and 2,000 pps at four seconds. Changing poll intervals preserves a constant rate. Reject gaps, duplicates, reuse, resets and missing fields. | Same module, counter transitions and timely reads crossing the display deadline | Met (unit) |
+| AC-009-02 | Reproduce 300 and 2,000 pps at four seconds. Changing poll intervals preserves a constant rate. Reject gaps, duplicates, reuse, resets and missing fields. | Same module, counter transitions and timely reads crossing the display deadline. [Counted sends](../../tests/js/zonepairs-cycles.test.mjs) over complete cycles | Met (unit) |
 | AC-009-03 | Appearing and disappearing rows cannot inflate aggregate rates. Count unresolved copies separately. Backups never contribute, including with Show backups enabled. | Same module, churn and HA | Met (unit) |
 | AC-009-04 | Equal Mbps gives equal width. Increasing pps increases density until the cap. Idle, stale and reduced-motion states have no moving pulses. | Same module, 20/60/120 Hz synthetic clocks and browser checks | Not met |
 | AC-009-05 | UI-009-01 through 06 pass with `branch`, `branch-edge`, `cluster-lsys`, `admin` and `auditor`. Check denied reads, 500/501 boundary, keyboard, screen reader, both themes, unsafe labels and clean console/CSP. | Browser against development server | Not met |
@@ -195,11 +221,30 @@ Proposed fixture additions include two successive counter snapshots, reused IDs,
 
 ## 15. Qualification needed
 
-Use `tests/js/sessions-pairs-render.test.mjs` for synthetic slow reads and navigation recovery. During the
-browser check, record time with a readable matrix, time with usable rates and age of the last unique
-observation separately. A static snapshot contributes only to readability.
+Use `tests/js/sessions-pairs-render.test.mjs` for synthetic slow reads,
+`tests/js/sessions-pairs-slow.test.mjs` for whole paced cycles, timeouts and interruptions, and
+`tests/js/sessions-pairs-navigation.test.mjs` for navigation recovery. During the browser check, record
+time with a readable matrix, time with usable rates and age of the last unique observation separately.
+A static snapshot contributes only to readability.
 
-Use Q-REL-01 to capture repeated lists for a long-running controlled flow with known packet counts in both directions. Include an idle interval, unequal packet sizes, a short-lived flow, a session restart, NAT and a role change. Compare deltas against the same session's CLI counters over aligned windows, record collection latency and counter lag, and explain discrepancies before setting tolerances. Q-AUTH-03 checks restricted reads. Q-LOAD-02 and Q-LOAD-04 compare read cost and backoff against Table. Q-SEC-01 covers the browser checks in section 13.
+**Zone pairs log.** What reset the drill-down in SRX4100 window C
+([evidence](../evidence/2026-12-15-session-polling/README.md)) is unknown. The end of the **Polling
+diagnostics** panel keeps the last 200 changes in this view, in memory, one line each: a UTC time from the
+browser's clock and the state of the panel, the inventory and the selection, in fixed words without zone,
+host, application, session or user names. It makes no read. To repeat window C:
+
+1. Select the pair, host, **Unidentified** and page 2, and leave the page visible and untouched for the
+   window. The log records while the diagnostics panel is closed.
+2. Before leaving Sessions, open **Polling diagnostics**, select the log text and copy it into the evidence.
+   Leaving the view or signing out discards it.
+3. Read it against the RPC log. `live` to `snapshot` or `reading` is the display expiry during a read, and
+   `waiting` with no read running is the end of the collection. A line whose selection falls back to
+   `matrix` ends with its cause: `operator`, `denied`, `device`, `context` (reader, scope or device filter),
+   `zones` (missing from the inventory) or `reset` (new device filter, scope change or a list status that
+   does not keep the selection). `rows` means a shorter list clamped the page. A log that starts
+   after the selection was made means that the view itself was mounted again.
+
+Use Q-REL-01 to capture repeated lists for a long-running controlled flow with known packet counts in both directions. Include an idle interval, unequal packet sizes, a short-lived flow, a session restart, NAT and a role change. Compare deltas against the same session's CLI counters over aligned windows, record collection latency and counter lag, and explain discrepancies before setting tolerances. The [load plan](../test-plans/srx4100-re-load.md) section 9.3 has the steps for the SRX4100 generator (not run). Q-AUTH-03 checks restricted reads. Q-LOAD-02 and Q-LOAD-04 compare read cost and backoff against Table. Q-SEC-01 covers the browser checks in section 13.
 
 ## 16. Dependencies
 

@@ -42,8 +42,8 @@ unfiltered cases. They cannot qualify the new build or isolate SPU, mgd or wire 
 
 ## Compare idle and active load offline
 
-Run [session_cost.py](../../tools/lab/session_cost.py) from the repository root on a single
-phase-2 JSONL recording. It reads an existing file and prints aggregates. It never contacts
+Run [session_cost.py](../../tools/lab/session_cost.py) from the repository root on a phase-2 JSONL
+recording, or on an archived busy series with the windows named. It reads an existing file and prints aggregates. It never contacts
 a device, changes polling or decides B1. Use the same generated load for all compared steps.
 
 ```sh
@@ -55,8 +55,9 @@ python3 tools/lab/session_cost.py "$raw/repeat/samples.jsonl" --flows 480
 The comparison uses the no-read tail after the final sign-out at that generator size, up to
 the next size or generator stop. It subtracts the idle **mean busy** from each sign-in
 window's mean busy separately for the five-second and one-minute RE figures. Medians are
-reported separately. The one-minute series can carry load from the preceding step. The
-existing recordings include no matched pre-step baseline at 480 flows. Inspect sample
+reported separately. The one-minute series can carry load from the preceding step. `over_idle_before`
+uses the no-read window between the confirmed session count and the first sign-in instead, which
+is one minute in the existing recordings. Inspect sample
 coverage, maximum sampling gap, recovery and background load before interpreting differences.
 
 | Verified December 7 recording | Matching range | Added points, five-second mean | Added points, one-minute mean | Distinct lists | Median completion gap (s) |
@@ -70,13 +71,14 @@ The historical reader ran off the box. The filtered workload returned a smaller 
 These differences support testing explicit filters on the actual daemon. They do not predict
 a CPU reduction on the SRX4100 at a given match count.
 
-For #169, use a single-operator recording with one query per step. The [driver] labels full
-and filtered steps `480:one` and `480:filtered` at 480 generated flows. HTTP polling follows
+For #169, use a single-operator recording with one query per step. The [driver]'s `--steps` run
+and label them: `480:one`, `480:filtered`, `480:two` (two windows of one sign-in) and
+`480:summary` (`rows=none`) at 480 generated flows. HTTP polling follows
 the server's suggestion. After #176, a session list suggests three times its read duration,
-rounded up to whole seconds, with a 15 s floor. The analyzer also accepts `480:summary`
-for `rows=none` and explicit settings of 5, 10, 15, 30 or 60 s, such as `480:filtered:30`.
-The suffix describes the planned setting and cannot change the driver's behavior. Summary
-and alternate-setting inputs have synthetic test coverage only.
+rounded up to whole seconds, with a 15 s floor. A suffix such as `480:filtered:30` is a floor the
+driver adds, as the browser's 30 s and 60 s choices do. It never shortens the server's
+suggestion, so the driver refuses 5, 10 and 15 s for lists: those waits would not happen. The
+analyzer still reads such labels. Summary, two-window and floor inputs have synthetic test coverage only.
 
 | Field | What it measures |
 | --- | --- |
@@ -91,6 +93,15 @@ When the count is zero, the three statistics are `null`. For example, two reads 
 adjustments and time rounding affect that estimate. Compare coverage against all requests
 for suggestions and requested waits, and against adjacent pairs for estimates.
 
+`over_idle_after` and `over_idle_before` give, for five-second busy:
+
+| Field | What it measures |
+| --- | --- |
+| `added_points` | Mean busy in the step minus mean busy in that idle window. |
+| `margin_points` | Two standard errors of that difference, from one-minute batch means. `null` when either window is under five minutes. It covers sampling noise only. Compare the two idle windows to see how far the background moved. |
+| `point_seconds_per_observation` | Added points times the step's length, divided by distinct lists, or by summaries that reached the device. |
+| `in_flight_share`, `points_in_flight` | Share of the step spent waiting for reads, and added points divided by it. |
+
 For each window, successful delivery times include joins and cache hits. Compare attempts,
 429s, refusals and timed successes. The median gap uses the first logged completion of each
 distinct successful list, including any intervening failures. Emulation lists are individual
@@ -98,9 +109,77 @@ reads. For HTTP, an original and its joined copy share a sample ID. An ordinary 
 no observation. Summary-only successes count as deliveries with no list. Without valid IDs
 the HTTP list count and gap are unknown. Missing CPU values yield null deltas if either side
 has no valid samples. The tool rejects aborted, overlapping and direct-pull windows. Any
-recorded zero short-window `cpu-idle` sample rejects the entire run under [the load plan][plan]
-section 5, even if the recorder missed the abort marker. Verify all other stop conditions
+recorded zero short-window `cpu-idle` sample, or 60 s at or below 10, rejects the entire run under
+[the load plan][plan] section 5, even if the recorder missed the abort marker. For an archived
+series the same check is reported as `stop_rule`. Verify all other stop conditions
 separately. Keep raw traces in the lab and review aggregates before sharing.
+
+## What one observation costs in the archived data
+
+Recomputed on 22 December 2026 from the dated records. No device was used. Points are means of
+five-second samples over idle at the same generated load, with the tool's margin. These are lab
+observations on one SRX4100 and qualify nothing.
+
+| Recording | Observation | Rows (median) | Wait after a read | Added points | Point-seconds each | Time reading |
+| --- | --- | ---: | --- | ---: | ---: | ---: |
+| [15 Dec][interval], dev9 on the box, 370 flows | Full list (U10) | 396 | 10 s | 22.7 ± 1.7 | 425 | 43% |
+| Same run, 16 minutes later | `dport:9001` (F10) | 100 | 10 s | 9.7 ± 1.4 | 121 | 19% |
+| [14–15 Dec][interval], dev9 on the box, 370 flows | Full list (C, pair detail) | about 370 | 5 s | 33.5 ± 1.3 | 449 | — |
+| Same run, next window | `dport:9001` (E) | 100 | 5 s | 18.1 ± 1.3 | 134 | — |
+| 14 Dec, 533 sessions, refused by the guard | Count only | none | about 5 s | 1.0 or 2.0 | 5 or 10 | 7% |
+| [21 Dec][endurance], dev10 on the box, 100 flows, entry | Full list, Auto | 187 | Auto | 13.8 ± 2.8 | 300 | 26% |
+| Same day, 60, 90 and 120 minutes | Full list, Auto | 187 to 189 | Auto | 12.1 to 13.5 | 281 to 318 | 24% |
+| [7 Dec][b1], NETCONF reader off the box, two runs | Full list, no generator | about 32 | 5 s | 15.6, 15.0 | 123, 118 | 38% |
+| Same runs, 480 flows | Full list | 517, 511 | 5 s | 12.5, 11.0 | 234, 202 | 74% |
+| Same runs, 480 flows | `dport:9001` | 100 | 5 s | 6.2, 5.6 | 50, 42 | 40% |
+
+What this supports:
+
+- **A filter that returned 100 of about 400 rows cost 28 to 30% of a full list,** at the same load
+  and wait, in two pairs of windows on two runs. Both used dev9.
+- **Row count alone does not explain it.** Off the box, a full list of about 32 rows cost more than
+  twice a filtered list of 100 in both runs. The unfiltered read appears to have a cost that does not
+  depend on the rows returned (**inferred**; its cause is unknown).
+- **While any list was being read on the box, busy rose by 48 to 56 points,** at 100, 187 and about
+  400 rows and on both builds. Added busy therefore follows the share of time spent reading.
+- **Auto held that share near a quarter,** and the dev10 runs added 12 to 14 points at about 187
+  rows. That is close to the 13.5 estimated in Spec 004 section 5.5. It was not measured at 400
+  or 500 rows. The long phases had no idle window at the same load: their range covers idle with the
+  generator off and the entry control. Two shorter pairs on 20 December agreed (13.0 and 13.2). The
+  first of them stopped at 91% busy.
+- **Reading on the box cost about twice as much per full list as the off-box reader** at a similar
+  size. J-Wicket's own process was 41 to 49% of the added busy on 15 December. The days and loads differ.
+
+What it cannot support:
+
+- A figure for summary-only monitoring. The one window lasted 135 s, too short for a margin, and its
+  two baselines alone disagree by a factor of two. A count is much cheaper than a list, and that is all.
+- A filter's saving when it returns most of the table. Nobody has measured one.
+- Anything that qualifies. The 15 December run continued past a zero-idle stop, and its own closing
+  idle window came after that stop.
+
+```sh
+data=docs/evidence/2026-12-15-session-polling/operator-report/data
+python3 tools/lab/session_cost.py $data/srx4100_interval_re_busy_series.json \
+  --window 2026-12-15T04:26:56/2026-12-15T04:36:56 --lists 48 --in-flight-s 113.7 \
+  --baseline 2026-12-15T03:09:00/2026-12-15T03:19:00
+python3 tools/lab/session_cost.py docs/evidence/2026-12-21-srx4100-dev10/measurements.txt \
+  --run entry:auto --baseline-run entry:control
+```
+
+### What B1's five seconds asks for
+
+[Governance][q02] still words B1 "at 5 s" and Q-LOAD-02 "at the default interval". These were one
+condition until the default became Auto. They are now two, and no setting in the product waits five
+seconds. Section 9 of the [load plan][plan] says which one the current driver can run.
+
+The issue's arithmetic, +37 to +15 being 59.5% less, is right for those medians. On means the same
+window is +33.8, so 55.7% less. Neither is the cut a read needs. The wait starts when a read ends, so
+a shorter read also comes round sooner. With busy up 53 points while reading and a five-second wait,
+15 added points allow 5 × 15 ÷ (53 − 15), about 2 s per read. The 400-row reads took a median 8.3 s,
+so each would need to be about 77% shorter (**arithmetic from the figures above, not a prediction**).
+The filtered 100-row reads took 2.2 to 2.3 s. The 7 December pass at five seconds used the off-box reader, so
+it left out J-Wicket's own process.
 
 ## Acquisition options
 
@@ -161,11 +240,14 @@ or write would need its own design and review.
 
 B1 remains a separate one-operator test at 500 matches with a five-second post-read wait,
 at most 15 additional percentage points of sustained RE busy, every list within 20 seconds,
-and no abort. A label alone cannot verify a wait. The [paced tests][plan] in section 9
+and no abort. [What that asks for](#what-b1s-five-seconds-asks-for) is above. A label alone cannot verify a wait. The [paced tests][plan] in section 9
 measure the new behavior and leave the existing five-second B1 condition open.
 
 [raw]: ../evidence/2026-12-07-srx4100-re-load-b1-500/raw/samples.jsonl
 [repeat]: ../evidence/2026-12-07-srx4100-re-load-b1-500/raw/repeat/samples.jsonl
+[interval]: ../evidence/2026-12-15-session-polling/README.md
+[endurance]: ../evidence/2026-12-21-srx4100-dev10/README.md
+[q02]: ../governance.md#q-load-02-session-list-pull-cost
 [b1]: ../evidence/2026-12-07-srx4100-re-load-b1-500/README.md
 [driver]: ../../tools/lab/re_load_phase2.py
 [planner]: ../../src/jwicket/static/js/query.js

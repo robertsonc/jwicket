@@ -319,3 +319,111 @@ test('matrix labels describe multiple sessions and hosts in the same cell', t =>
   assert.equal(cell().descendants().find(n => n.tag === 'span').textContent, '2 hosts');
   pairs.destroy();
 });
+
+test('exclusion buttons and headings count one and many with the right noun (#173)', t => {
+  const { pairs, view, click, cell } = detailFixture(t);
+  click('back');
+  const { sample } = pairs.samples;
+  const button = key => pairs.el.descendants().find(n => n.focusKey === key)?.textContent;
+  const heading = () => pairs.el.descendants().filter(n => n.tag === 'b').at(-1).textContent;
+  const keep = view.current;
+  const cases = { filtered: ['1 filtered', '2 filtered'], backups: ['1 backup', '2 backups'],
+    duplicates: ['1 duplicate', '2 duplicates'], unresolved: ['1 unresolved', '2 unresolved'], missing: ['1 missing', '2 missing'] };
+  for (const [key, labels] of Object.entries(cases)) {
+    for (const [i, label] of labels.entries()) {
+      const some = keep.slice(0, i + 1);
+      // `filtered` is what the table's own predicate left out; the others come from the sample.
+      if (key === 'filtered') view.indexById = new Map(keep.slice(i + 1).map((r, n) => [r.id, n]));
+      else sample[key] = some;
+      pairs.render();
+      assert.equal(button(key), label);
+      click(key);
+      assert.equal(heading(), label);
+      click('return');
+      if (key === 'filtered') view.indexById = new Map(keep.map((r, n) => [r.id, n]));
+      else sample[key] = [];
+    }
+  }
+  // The drill-down heading, against the matrix cell it opens from.
+  for (const [n, sessions] of [[1, '1 session'], [2, '2 sessions']]) {
+    sample.unique = keep.slice(0, n);
+    pairs.render();
+    assert.equal(cell().attrs['aria-label'], `trust to untrust, ${sessions}, 1 host`);
+    click(cell().focusKey);
+    assert.equal(heading(), sessions);
+    click('back');
+  }
+  pairs.destroy();
+});
+
+test('the Sessions byte and packet cells say one byte and one packet (#173)', t => {
+  const { view } = fixture(t);
+  const title = (id, wing) => view.cellContent({ id }, { in: wing, out: wing }).attrs.title;
+  assert.equal(title('bytes', { bytes: 1 }), '1 byte from the client, 1 from the server');
+  assert.equal(title('bytes', { bytes: 2 }), '2 bytes from the client, 2 from the server');
+  assert.equal(title('pkts', { packets: 1 }), '1 packet from the client, 1 from the server');
+  assert.equal(title('pkts', { packets: 0 }), '0 packets from the client, 0 from the server');
+  assert.equal(title('pkts', {}), '— packets from the client, — from the server');
+});
+
+test('rows without a session identifier are counted as missing, never keyed, totalled or opened (#141)', t => {
+  const { pairs, view, advance } = fixture(t);
+  view.showBackups = false;
+  view.notices = element('div');
+  view.renderNotices = SessionsView.prototype.renderNotices;
+  view.ctx.dom.vis = text => text;
+  const cards = [];
+  view.ctx.dom.stateCard = card => { cards.push(card.title); return element('div'); };
+  const noted = () => JSON.parse(view.sigs.notices).filter(text => /without a session identifier/.test(text));
+  const poll = ids => {
+    const now = advance(5000);
+    // The parser's rows: a location and no id where the device sent no session-identifier.
+    const rows = ids.map(([location, sid]) => ({ id: sid === null ? null : `${location}:${sid}`, session_id: sid, location,
+      policy: 'web', start_time: 'fixed', duration: 33,
+      in: { src: '192.0.2.1', dst: '198.51.100.1', packets: now, bytes: now },
+      out: { src: '198.51.100.1', dst: '192.0.2.1', packets: now, bytes: now } }));
+    view.apply({ meta: { read_at: new Date(now).toISOString() }, sessions: { status: 'ok', rows, truncated: false } });
+    return pairs.samples.sample;
+  };
+  const list = [['node0', null], ['node0', null], ['on FPC0 PIC1:', null], ['node0', '0']];
+  poll(list);
+  const sample = poll(list);
+  // Session 0 is measured; the three others have no baseline, no rate and no table row.
+  assert.deepEqual([sample.unique.length, sample.missing.length, sample.duplicates.length], [1, 3, 0]);
+  assert.deepEqual([...sample.rates.keys()], ['node0:0']);
+  assert.equal(sample.rates.get('node0:0').in.pps, 1000);
+  assert.deepEqual([...pairs.samples.last.keys()], ['node0:0']);
+  assert.deepEqual([...view.known.keys()], ['node0:0']);
+  assert.deepEqual(view.rows.map(r => r.id), ['node0:0']);
+  assert.match(pairs.el.textContent, /1 of 1 mapped by policy/);
+  assert.deepEqual(noted(), ['The device sent 3 rows without a session identifier. They are not in this table, '
+    + 'because J-Wicket cannot tell which session they are from one read to the next.']);
+  // The exclusion list names them with their addresses and offers nothing to open.
+  pairs.el.descendants().find(n => n.focusKey === 'missing').attrs.on.click();
+  const entries = pairs.el.descendants().filter(n => n.attrs.class === 'zp-row');
+  assert.deepEqual(entries.map(n => n.tag), ['div', 'div', 'div']);
+  assert.match(entries[0].textContent, /192\.0\.2\.1.*#—/);
+  // A list of such rows only is not an empty session table.
+  poll([['node0', null]]); // session 0 stays one poll, struck through
+  const alone = poll([['node0', null]]);
+  assert.deepEqual([alone.unique.length, alone.missing.length], [0, 1]);
+  assert.equal(cards.at(-1), 'No session with an identifier');
+  assert.match(noted()[0], /1 row without a session identifier\. It is not/);
+  pairs.destroy();
+});
+
+test('the cut-list notice counts each row without an identifier as a session of its own (#141)', () => {
+  const view = Object.assign(Object.create(SessionsView.prototype), {
+    ctx: { dom: { icon: noop, put: noop, vis: text => text } }, h: () => null, fmt, sigs: {}, notices: {}, limit: 3,
+    payload: { sessions: { status: 'ok', truncated: true, returned: 8, nodes: [{}, {}], rows: [
+      { id: null, session_id: null, location: 'node0' }, { id: null, session_id: null, location: 'node0' },
+      { id: 'node0:0', session_id: '0', location: 'node0' }, { id: 'node1:0', session_id: '0', location: 'node1' }] } },
+  });
+  globalThis.document = { activeElement: null };
+  try {
+    view.renderNotices();
+  } finally {
+    delete globalThis.document;
+  }
+  assert.match(view.sigs.notices, /both copies of the first 3 sessions/);
+});

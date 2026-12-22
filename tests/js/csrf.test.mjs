@@ -51,6 +51,14 @@ async function advance(t, ms, step = 100) {
   }
 }
 
+test('a download keeps the longest file name an export can have, markers included (#148)', async (t) => {
+  const name = `jwicket-fixture-${'h'.repeat(40)}-tenant_${'x'.repeat(63)}-20261222T015719Z-no-security-section.json`;
+  assert.equal(name.length, 169);
+  const { api } = await setup(t, () => reply(200, {}, { 'Content-Disposition': `attachment; filename="${name}"` }));
+  const res = await api.download('/api/export', { scope: 'root', format: 'json' });
+  assert.equal(res.filename, name);
+});
+
 const token = (call) => call.headers['X-CSRF-Token'];
 const REFUSED = { error: 'missing or wrong CSRF token', reason: 'csrf' };
 

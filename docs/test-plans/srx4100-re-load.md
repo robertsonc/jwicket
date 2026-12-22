@@ -1,7 +1,7 @@
 # Test plan: routing-engine load on the lab SRX4100 (Q-LOAD-02 and Q-LOAD-04)
 
-**Draft of 27 November, updated 16 December 2026.** Earlier measurements informed the cap in D25.
-The paced tests in section 9 await the dev10 lab prerelease. No step runs against the SRX4100 until its
+**Draft of 27 November, updated 22 December 2026.** Earlier measurements informed the cap in D25.
+The paced tests in section 9 can run on the dev10 lab prerelease and have not. No step runs against the SRX4100 until its
 owner gives the go for that phase, in writing, in the pull request or the lab record. Every
 budget it checks against is written into [governance](../governance.md) before the run (D9); a run
 without budgets records numbers and cannot pass ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
@@ -55,8 +55,8 @@ Each row is a reason to stop and ask before the phase that carries it.
   experiment artifact, [governance 3.4](../governance.md#run-a-labdev-experiment)). It reports
   `ctypes` import, `kern.cp_time` through `sysctlbyname`, `/sbin/sysctl -n kern.cp_time` as an
   argument list (no shell, empty environment, 2 s timeout), and `os.getloadavg()`, each sampled
-  twice. Whether the daemon itself may run `/sbin/sysctl` (Spec 004 5.8.2) is for the security
-  reviewer.
+  twice, and the cost and scope of the [thread CPU clock](session-thread-cpu.md). Whether the
+  daemon itself may run `/sbin/sysctl` (Spec 004 5.8.2) is for the security reviewer.
   Phase 4 needs [Spec 004 section 5.8](../specs/004-live-sessions-and-logs.md#58-read-pressure-backing-off-when-the-routing-engine-is-busy)
   built, with its thresholds settable, and runs on that build's own release.
 - **Accounts.** The lab accounts of 2026-11-25 (`jw-ro`, `jw-op`, `jw-su`, Q-AUTH-01) for
@@ -121,6 +121,26 @@ Wait for phase-0 levels after an abort, record what happened and ask before resu
 Before reporting a pass, replay the raw series against both rules, even if the run has no abort
 marker. A missed stop disqualifies the run. Retain subsequent observations only for diagnosis.
 
+**Who enforces what.** The phase 2 driver ([`re_load_phase2.py`](../../tools/lab/re_load_phase2.py))
+stops its own reads and sets the generator to 0 as soon as it sees a stop. The
+[collector](../../tools/lab/re_load_collector.py) stops only itself, so a browser or a generator
+beside it goes on until a person stops it. Use the driver whenever a list is being polled on the SRX4100.
+
+| Criterion | Driver |
+| --- | --- |
+| Idle 0 on a sample, or idle at or below 10 for more than 60 s | Stops |
+| `show version` or `show route summary` over 5 s, failing or unanswered | Stops |
+| `outbound-ssh` gone, a new system alarm, or either unreadable | Stops |
+| SPU CPU more than 20 points over its first reading | Stops. The first reading stands in for phase 0 |
+| No CPU sample for 30 s, a missing figure, or a failed monitor | Stops |
+| Section 9: one read over 30 s, or one read that holds two samples at or above 90 % busy | Stops, except with `--emulate` |
+| Canary loss or latency through the device | **Not seen.** The canary's own watcher creates the `--stop-file` |
+| Routing-protocol or BFD alarms, and `KERNEL`, `chassisd` or `mgd` log lines | **Not seen.** A person watches the log and creates the `--stop-file` |
+| The owner says stop | Ctrl-C, or the `--stop-file` |
+
+A read already in flight cannot be recalled, so the device may work on it for up to `rpc_timeout_s` more.
+Exit 3 is an abort. Exit 4 means the generator was not confirmed off: stop it by hand.
+
 ## 6. Metrics
 
 | Metric | Source | Phases |
@@ -177,7 +197,8 @@ this plan. This plan is not evidence and records nothing; it does not edit exist
 
 ## 9. Paced reads, and sizes above the cap (draft, 2026-12-15)
 
-**Run sections 9.1 and 9.2 only after the dev10 lab prerelease.** Both remain untested. The
+**Sections 9.1 and 9.2 remain untested.** The December [20][dec20] and [21][dec21] runs used dev10 at 100
+generated flows with another runner and its own CPU cutoffs, so they stand for neither. The
 [15 December interval test](../evidence/2026-12-15-session-polling/operator-report/README.md#13-follow-up-interval-test-on-the-srx4100-15-december),
 recorded 100 % busy at 04:43:39 UTC in U5b. The run continued past that mandatory stop.
 [The collector replay](../../tests/test_re_load_collector.py) checks both archived series.
@@ -191,29 +212,133 @@ Auto, 30 s and 60 s, then 10 min at Auto with the `dport:9001` filter (100 rows)
 two windows at Auto. It settles whether Auto keeps the added busy near the predicted 13.5 points
 (inferred from the interval test) and what two windows add under the rule.
 
+```sh
+python3 tools/lab/re_load_phase2.py --host <srx> --user <collector> --key <key> \
+  --jwicket https://<srx>:<port> --cert-sha256 <pin> --loadhost <host-a> --loadhost-key <key> \
+  --sizes 370 --steps one,one:30,one:60,filtered,two --settle 600 --step 600 --hold 4500 \
+  --stop-file <path> --out <folder>
+python3 tools/lab/session_cost.py <folder>/samples.jsonl --flows 370
+```
+
+`--settle` is the ten-minute idle baseline before the reads, and what is left of `--hold` is the one after.
+The driver is an HTTP client. `two` is two clients sharing one sign-in, the second starting 7 s
+later. A browser adds only what it draws. If one is wanted, a person has to be ready to close it on a stop.
+
 **9.2 Above the cap.** At 500, 750 and 1,000 rows, hold each size 10 min with one tab at Auto. The
 released build refuses lists above 500 matching sessions, so this needs a lab-only build with
 `MAX_UNFILTERED` raised to 1,000, never published, and a generator count above the owner's earlier
 approval of about 500 flows (about 0.9 flows per listed row at the interval test's load, **inferred**).
 It tests whether pacing reduces busy time and whether read duration still justifies the cap. D25 set
 500 because "time set the cap", from emulated off-box reads. The cap stays 500 unless the owner decides
-otherwise from these results.
+otherwise from these results. For 9.2 the command is the same with `--sizes 450,675,900 --steps one
+--hold 2000`. Raising `MAX_UNFILTERED` alone is not enough: at `elevated` or `unknown` pressure the
+cap is still P12 (200), and at `high` an unfiltered list gets a 429. A refused list measures
+nothing about size, so report how many reads in each window were listed, and their `pressure_level`.
 
 **Measure, for every window in 9.1 and 9.2:**
 
 | Metric | How |
 | --- | --- |
-| Added routing-engine busy | Mean of the 5 s samples, both endpoints, minus the same session's no-browser baseline mean; median, p95 and maximum alongside |
+| Added routing-engine busy | Mean of the 5 s samples minus the same run's idle mean, before and after (`over_idle_before`, `over_idle_after`), with the margin; median, p95 and maximum alongside |
 | Read time | Median, p95 and maximum per list, against B1's 20 s and the 30 s RPC timeout |
 | Staleness | Record `read_s`, `suggested_interval_s`, `min_interval_s` and planned `delay_s` separately from measured completion gaps and estimated waits. Record gauge reads separately during browser pressure holds |
-| Longest busy stretch | The longest run of consecutive samples at or above 90 %, and above baseline plus 50 points |
-| Per-process CPU | Cumulative CPU seconds per process, last snapshot minus first, for J-Wicket's process, mgd and sshd; J-Wicket's resident memory |
+| Longest busy stretch | The longest run of consecutive samples at or above 90 % (`longest_run_90`), and at or above the idle mean plus 50 points (`longest_run_50_over_idle`) |
+| Per-process CPU | Cumulative CPU seconds per process, last snapshot minus first, for J-Wicket's process (`cscript`), mgd and sshd; J-Wicket's resident memory. By hand from the driver's `processes` lines |
 | RPCs | Summary and list RPCs per window from the device's `interactive-commands` log (`UI_NETCONF_CMD`) |
-| Refusals | Record HTTP `reason` separately from `table_reason`, `matching` and the refusal limit `max_listed`. Keep `active`, `valid`, `invalidated` and `summary_cached` for the table-wide gauge. Cached counts may predate the refusal (operator report defect 19) |
+| Refusals | Record `pressure_level`. Record HTTP `reason` separately from `table_reason`, `matching` and the refusal limit `max_listed`. Keep `active`, `valid`, `invalidated` and `summary_cached` for the table-wide gauge. Cached counts may predate the refusal (operator report defect 19) |
 
 **Stop** for any criterion in section 5, and also stop a size, without going larger, when one list
 takes more than 30 s or a single read holds busy at or above 90 % for more than one sample in a row.
+The driver ends the whole run on any of them, so no larger size follows.
 
 **What the results decide.** B1 as written specifies a five-second delay after each list. Whether B1
 keeps that condition, or is restated for the paced rule, is the owner's decision; these runs record
 numbers against both readings and pass nothing by themselves ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
+
+**B1 as written cannot run against the current build with these tools.** The driver follows the
+server's suggestion, which is at least 15 s, and `--emulate`, which does wait five seconds, leaves out
+J-Wicket's own process. Two more conditions need a decision before any B1 run:
+
+- **"500 matching" is also the refusal limit.** The count moves with background sessions and includes
+  invalidated ones. At 370 generated flows, 5 of 48 reads were already refused on 15 December. B1 needs a band below 500.
+- **Pressure can refuse the list B1 measures.** At `elevated` only 200 matches are listed.
+
+[What five seconds asks of a read](session-acquisition.md#what-b1s-five-seconds-asks-for) gives the arithmetic.
+
+**9.3 Zone pairs rates over complete generator cycles (not run).** The 15 December readings,
+20.77 pps at 400 flows and 20.58 pps at 370, are single intervals of about 13 s against a 20 s send
+cycle. They cannot show a rate error
+([operator report, section 8](../evidence/2026-12-15-session-polling/operator-report/README.md#8-zone-pairs-accuracy-and-continuity)).
+This run compares counters with counted sends at one fixed flow count, then at the other. It needs the
+owner's go, the section 3 setup with collector and canary, and the section 5 abort criteria.
+
+1. Set the generator to 400 with `srxload set 400`. Wait at least 3 min. Go on only when
+   `show security flow session destination-prefix <sink> summary` gives the generator's count on
+   three checks 30 s apart. The rig's UDP sessions age out after
+   [60 s](../evidence/2026-12-07-srx4100-re-load-phase2-attempt1/README.md).
+   Do not change the count again until step 6.
+2. On the generator host, record the send times: `tcpdump -i <interface> -nn -tt 'udp and dst host <sink>' > sends-400.txt`.
+   Its clock and the device's need a known offset. Run `date -u +%s.%N` on the host just before and
+   just after `show system uptime` on the device, and again at the end.
+3. Sign in, open Sessions, choose Auto and no filter, and paste the recorder below in the browser
+   console with the load policy's name. It changes no request. It keeps counters in the page's memory
+   and reports no address, port or session identifier.
+4. Open the generator's zone pair. Leave the tab visible for 10 min and move the pointer every few
+   minutes, so that the idle pause does not start. Write down the displayed pps, Sample seconds,
+   contributors and awaiting counts of at least five intervals, with their times.
+5. Run `copy(JSON.stringify(zpReport()))` and save the text. Stop `tcpdump`. A reload, a pause, a
+   refused list (`reason: pressure`, or more matches than the current limit) or a second tab ends the
+   window: repeat it.
+6. Run `srxload set 370` and repeat steps 1 to 5. Then finish with phase 5 (section 4).
+
+```js
+(policy => {
+  const real = window.fetch, lists = [];
+  window.fetch = async (url, init) => {
+    const res = await real(url, init);
+    if (String(url).startsWith('/api/sessions')) {
+      res.clone().json().then(d => {
+        const at = performance.now(), t = d.sessions, m = d.meta;
+        if (t?.status !== 'ok' || t.truncated || (m.reused && !m.joined)) return;
+        const rows = new Map(t.rows.filter(r => r.policy === policy).map(r => [r.id + '|' + r.start_time,
+          [r.duration, r.in?.packets, r.in?.bytes, r.out?.packets, r.out?.bytes].map(n => n ?? NaN)]));
+        lists.push({ at, read_at: m.read_at, read_s: m.read_s, rows });
+      }).catch(() => {});
+    }
+    return res;
+  };
+  const compare = (a, b) => {
+    const both = [...b.rows].filter(([k]) => a.rows.has(k)).map(([k, v]) => v.map((n, i) => n - a.rows.get(k)[i]));
+    const add = i => both.reduce((n, d) => n + d[i], 0);
+    return { from: a.read_at, to: b.read_at, read_s: b.read_s, receipt_s: (b.at - a.at) / 1000,
+      device_s: add(0) / both.length, flows: b.rows.size, compared: both.length,
+      gone: a.rows.size - both.length, added: b.rows.size - both.length,
+      decreased: both.filter(d => d.some(n => n < 0)).length,
+      unavailable: both.filter(d => d.some(n => !Number.isFinite(n))).length,
+      in_packets: add(1), in_bytes: add(2), out_packets: add(3), out_bytes: add(4),
+      flow_in_packets: both.map(d => d[1]) };
+  };
+  window.zpReport = () => ({ window: compare(lists[0], lists.at(-1)),
+    intervals: lists.slice(1).map((b, i) => compare(lists[i], b)) });
+})('LAB-LOAD-GEN-to-SINK');
+```
+
+`device_s` is the mean growth of the sessions' own ages. Each age is in whole seconds, so with
+hundreds of sessions the mean should be finer than one second (**inferred**). A total
+with a missing counter is `null`. Use only intervals where `unavailable` and `decreased` are 0. Then
+separate the effects in this order:
+
+| Question | Compare | Expected without an error |
+| --- | --- | --- |
+| Counter error | `window.in_packets` with the lines of `sends-*.txt` from `window.from` to `window.to`, corrected for the clock offset | Equal, apart from the sends during one list read and one second at each end |
+| Session churn | `gone` and `added` in each interval | 0. Otherwise the count was not stable: repeat the window |
+| Elapsed time | `receipt_s` with `device_s` in each interval, and their sums over the window | Differences follow changes in `read_s` and cancel over the window |
+| Display | The pps written down with `in_packets / receipt_s` of the same interval | Equal within 0.1 %. The recorder and the page note the receipt a few milliseconds apart |
+| Send phase | `in_packets` in each interval with the sends in the same interval, and with the nominal 20.0 or 18.5 pps over the window | Single intervals may differ from nominal. The window differs by at most one packet per flow |
+
+Record any remaining difference with its size and the row it belongs to. Change the rate calculation
+only if a difference remains that is not send phase or churn. Publish the report and the count of sends per
+interval, not the capture.
+
+[dec20]: ../evidence/2026-12-20-srx4100-dev10/README.md
+[dec21]: ../evidence/2026-12-21-srx4100-dev10/README.md

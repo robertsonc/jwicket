@@ -47,7 +47,8 @@ export class PollingDiagnostics {
     ]),
     h('p', {}, `Read percentiles use the last ${WINDOW} fresh lists for this query. In p50 or p95 mode, n counts measured reads for that stage. Timings overlap. ` +
       'Fetch to headers includes server work. View update excludes paint. A dash means skipped or unavailable. ' +
-      'CPU shows the latest server request thread measurements when available. Read CPU includes list RPC CPU. ' +
+      'CPU covers only the latest server request thread, when available. Read CPU includes list RPC CPU. ' +
+      'Waiting, NETCONF transport threads and other processes are not in it, so 0 ms does not mean no work was done. ' +
       'RPC counts include failed attempts. Joined and cached deliveries add no calls to the original read.'));
     this.reset();
   }

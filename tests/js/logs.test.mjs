@@ -3,14 +3,17 @@
 // against the server's patterns, click-to-filter text (quoteValue, termText) read back through
 // query.parse, the queries of the links to Policies, Sessions and "Only this flow" (policyNameQuery,
 // zonePairQuery, sessionTerms, flowQuery), line fields (hostOnly, sessionIdOf, withEvent) and the live
-// de-duplication (dedupeRead, countSeen). Spec 004 UI-004-19, UI-004-35 and UI-004-39; this supports
-// AC-004-20, which stays a browser check. Lines below are synthetic. Run: node --test tests/js/*.test.mjs
+// de-duplication (dedupeRead, countSeen); and the poll loop of LogsView over a rotated file, with the
+// drawing stubbed. Spec 004 UI-004-19, UI-004-35, UI-004-38 and UI-004-39; this supports AC-004-20,
+// which stays a browser check. Lines below are synthetic. Run: node --test tests/js/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as L from '../../src/jwicket/static/js/views/logs.js';
 import * as q from '../../src/jwicket/static/js/query.js';
 import * as lp from '../../src/jwicket/static/js/logparse.js';
+import * as fmt from '../../src/jwicket/static/js/format.js';
 
 const HOUR = 3600000;
 const MINUS = '\u2212';
@@ -528,4 +531,252 @@ test('pairedClose: log evidence for a CREATE is independent of the Sessions poll
   }
   const partial = { ...start.p, flow: { ...flow, sport: null } };
   assert.equal(L.pairedClose({ ...start, p: partial }, [{ ...end, p: partial }]), null);
+});
+
+// ---- file rotation (issue #143, UI-004-38) -----------------------------------------------------------
+
+const cursorOf = (lines) => (lines.length ? `${lines.length}:${createHash('sha256').update(lines[lines.length - 1]).digest('hex').slice(0, 12)}` : null);
+
+/**
+ * The reply of tail() in junos/logs.py for a file holding `lines`: what follows the cursor, or the
+ * whole file, marked as a reset when a cursor was sent and its line is gone. `keep` is the device filter.
+ * TailTests.test_rotation_to_an_empty_file_resets_once checks the first test's table on the real tail().
+ */
+function tailOf(lines, cursor, keep = () => true) {
+  const at = cursor ? lines.findIndex((_, i) => cursorOf(lines.slice(0, i + 1)).split(':')[1] === cursor.split(':')[1]) : -1;
+  const rest = lines.slice(at + 1);
+  return { lines: rest.filter(keep), cursor: cursorOf(lines), reset: Boolean(cursor) && at < 0, dropped: 0, window: lines.length, scanned: rest.length };
+}
+
+/** A Logs view on one syslog file with the drawing stubbed: poll, readParams, ingest and append are real. */
+function fileView(answer) {
+  const asked = [];
+  const announced = [];
+  const noop = () => {};
+  const view = Object.assign(Object.create(L.LogsView.prototype), {
+    q, lp, fmt: { num: String, plural: (n, what) => `${n} ${what}${n === 1 ? '' : 's'}` },
+    ctx: {
+      api: {
+        get: async (path, params) => {
+          asked.push(params);
+          return { ok: true, status: 200, data: { log: { status: 'ok', ...answer(params) } } };
+        },
+      },
+      ui: { announce: (text) => announced.push(text) },
+    },
+    src: { id: 'file:t', kind: 'file', label: 't' }, plan: null, readGen: 0, timers: {}, firstDone: false,
+    windowMax: 5000, bySeq: new Map(), seen: new Map(), hostCounts: new Map(), unchecked: [], denyReasons: new Set(),
+    singleHost: null, seq: 0, famOff: new Set(), famCounts: lp.FAMILIES.map(() => 0), selectionKey: null,
+    famIndex: new Map(lp.FAMILIES.map((f, i) => [f.id, i])), pred: () => true, predTime: () => true,
+    list: { setItems: noop, appended: noop, scrollToEnd: noop }, readAs: '', notice: null, limited: null, meta: null,
+  });
+  for (const name of ['renderFoot', 'renderNotice', 'renderLive', 'renderAll', 'hideState', 'showState', 'schedule',
+    'clearSelection', 'restoreSelection', 'measureRow', 'hostAdd', 'facetAdd', 'checkHosts']) view[name] = noop;
+  view.facetKeys = () => ({ keys: null, pair: null });
+  view.frameOf = (p) => p.time;
+  view.resetRows();
+  return {
+    view,
+    asked,
+    sent: () => asked.map((p) => p.cursor),
+    rotations: () => announced.filter((t) => /was rotated/.test(t)).length,
+    stream: () => view.visible.map((r) => (r.marker ? `<${r.marker.kind}>` : r.line)),
+  };
+}
+
+/** Polls once per entry of `files` (the file's lines at that poll); the state after each poll. */
+async function follow(files, keep) {
+  let lines;
+  const t = fileView((params) => tailOf(lines, params.cursor, keep));
+  const after = [];
+  for (lines of files) {
+    await t.view.poll(after.length === 0);
+    after.push([t.rotations(), t.stream()]);
+  }
+  return { ...t, after };
+}
+
+test('a file rotated to an empty file is announced once; its first new line is shown once, after the boundary', async () => {
+  const t = await follow([['old'], [], [], [], ['new'], ['new'], ['new', 'next']]);
+  assert.deepEqual(t.after, [
+    [0, ['old']],
+    [1, ['old']], // the lines before the rotation stay
+    [1, ['old']],
+    [1, ['old']],
+    [1, ['old', '<reset>', 'new']],
+    [1, ['old', '<reset>', 'new']],
+    [1, ['old', '<reset>', 'new', 'next']],
+  ]);
+  const [old, first] = [cursorOf(['old']), cursorOf(['new'])];
+  assert.deepEqual(t.sent(), [undefined, old, undefined, undefined, undefined, first, first]);
+});
+
+test('each rotation is announced; one that returns lines is marked at once', async () => {
+  const t = await follow([['old'], [], ['new'], [], [], ['next'], ['other']]);
+  assert.equal(t.rotations(), 3);
+  assert.deepEqual(t.stream(), ['old', '<reset>', 'new', '<reset>', 'next', '<reset>', 'other']);
+});
+
+test('a rotation whose lines the device filter drops is marked before the first line that matches', async () => {
+  // The new file is not empty, so it has a cursor: what follows it is new, even a line equal to an old one.
+  const t = await follow([['old x'], ['boot'], ['boot'], ['boot', 'old x']], (line) => line.includes('x'));
+  assert.deepEqual(t.after.slice(1), [[1, ['old x']], [1, ['old x']], [1, ['old x', '<reset>', 'old x']]]);
+});
+
+test('a file that reads empty once and then holds the same lines again shows none of them twice', async () => {
+  const t = await follow([['a', 'b'], [], ['a', 'b'], ['a', 'b', 'c']]);
+  assert.equal(t.rotations(), 1);
+  assert.deepEqual(t.stream(), ['a', 'b', '<reset>', 'c']);
+});
+
+test('a rotation followed by more lines than one read returns shows the boundary and the gap in one marker', async () => {
+  const replies = [
+    tailOf(['old'], null), tailOf([], cursorOf(['old'])), { ...tailOf(['new'], null), dropped: 500 },
+    { ...tailOf(['next'], cursorOf(['new'])), reset: false, dropped: 7 },
+  ];
+  const t = fileView(() => replies.shift());
+  for (let i = 0; i < 4; i += 1) await t.view.poll(i === 0);
+  assert.deepEqual(t.stream(), ['old', '<reset>', 'new', '<gap>', 'next']);
+  assert.match(t.view.visible[1].marker.text, /was rotated or rewritten at .* A fresh tail starts here\. 500 lines .* skipped here\.$/);
+  assert.match(t.view.visible[3].marker.text, /^7 lines /);
+});
+
+test('only an explicit null clears the cursor: a reply without the key keeps it', async () => {
+  const replies = [{ lines: ['old'], cursor: '1:cba06b5736fa' }, { lines: [] }, { lines: [], cursor: null }, { lines: [] }];
+  const t = fileView(() => replies.shift());
+  for (let i = 0; i < 4; i += 1) await t.view.poll(i === 0);
+  assert.deepEqual(t.sent(), [undefined, '1:cba06b5736fa', '1:cba06b5736fa', undefined]);
+});
+
+test('starting over forgets a rotation that was not marked yet', async () => {
+  let lines = ['old'];
+  const t = fileView((params) => tailOf(lines, params.cursor));
+  await t.view.poll(true);
+  lines = [];
+  await t.view.poll(false);
+  t.view.resetRows(); // what restart() does before its first read
+  lines = ['x'];
+  await t.view.poll(true);
+  lines = ['x', 'y'];
+  await t.view.poll(false);
+  assert.deepEqual(t.stream(), ['x', 'y']);
+});
+
+// ---- the live-session link: which came first, the line or the Sessions read (#150) -----------------------
+
+const UTC_CLOCK = { status: 'ok', time_zone: null, deactivated: null };
+const zoneClock = (z) => ({ ...UTC_CLOCK, time_zone: z });
+const at = (iso, zoned = true) => ({ time: Date.parse(iso), zoned });
+
+test('readOrder: older, same second, newer, or not comparable and why (#150)', () => {
+  const line = at('2026-11-24T22:53:41.217Z');
+  const naive = at('2026-11-24T12:00:00Z', false);
+  const cases = [
+    // [what, line, read_at, read_s, clock, report, order, why]
+    ['ten minutes before', line, '2026-11-24T22:43:41Z', 0.2, null, false, 'older'],
+    ['one second before', line, '2026-11-24T22:53:40Z', 0.2, null, false, 'older'],
+    ['same second: read_at has no fraction, so it is not older', line, '2026-11-24T22:53:41Z', 0, null, false, 'same'],
+    ['same second, line on the whole second', at('2026-11-24T22:53:41Z'), '2026-11-24T22:53:41Z', 0, null, false, 'same'],
+    ['the line was written while the read ran', line, '2026-11-24T22:53:48Z', 8.3, null, false, 'same'],
+    ['ten seconds after', line, '2026-11-24T22:53:51Z', 8.3, null, false, 'newer'],
+    ['read_s missing', line, '2026-11-24T22:53:42Z', undefined, null, false, 'newer'],
+    ['no read time', line, undefined, 0, null, false, 'unknown', /read has no time/],
+    ['unreadable read time', line, 'soon', 0, null, false, 'unknown', /read has no time/],
+    ['no line time', { time: null, zoned: false }, '2026-11-24T22:53:51Z', 0, UTC_CLOCK, false, 'unknown', /line has no time/],
+    ['no zone configured is UTC: older', naive, '2026-11-24T11:59:59Z', 0, UTC_CLOCK, false, 'older'],
+    ['no zone configured is UTC: newer', naive, '2026-11-24T12:00:01Z', 0, UTC_CLOCK, false, 'newer'],
+    ['zone not read', naive, '2026-11-24T12:00:10Z', 0, null, false, 'unknown', /device's time zone is not known/],
+    ['zone read failed', naive, '2026-11-24T12:00:10Z', 0, { status: 'failed' }, false, 'unknown', /not known/],
+    ['zone deactivated', naive, '2026-11-24T12:00:10Z', 0, { ...UTC_CLOCK, deactivated: 'Asia/Tokyo' }, false, 'unknown', /not known/],
+    ['zone this browser cannot convert', naive, '2026-11-24T12:00:10Z', 0, zoneClock('Not/AZone'), false, 'unknown', /not known/],
+    ['zone not known, but older in every zone', naive, '2026-11-23T21:59:59Z', 0, null, false, 'older'],
+    ['zone not known, but newer in every zone', naive, '2026-11-25T00:00:01Z', 0, null, false, 'newer'],
+    ['configured zone or UTC: before both', naive, '2026-11-24T10:59:59Z', 0, zoneClock('Europe/Berlin'), false, 'older'],
+    ['configured zone or UTC: between them', naive, '2026-11-24T11:00:10Z', 0, zoneClock('Europe/Berlin'), false, 'unknown', /in Europe\/Berlin or in UTC/],
+    ['configured zone or UTC: after both', naive, '2026-11-24T12:00:01Z', 0, zoneClock('Europe/Berlin'), false, 'newer'],
+    ['west of UTC: between them', naive, '2026-11-24T17:59:59Z', 0, zoneClock('America/Chicago'), false, 'unknown', /or in UTC/],
+    ['report records use local time', naive, '2026-11-24T11:00:10Z', 0, zoneClock('Europe/Berlin'), true, 'newer'],
+    ['report records use local time: older', naive, '2026-11-24T17:59:59Z', 0, zoneClock('America/Chicago'), true, 'older'],
+    ['report time in the hour DST repeats', at('2026-10-25T02:30:00Z', false), '2026-10-25T00:45:00Z', 0, zoneClock('Europe/Berlin'), true, 'unknown', /clock change/],
+    ['report time after the repeated hour', at('2026-10-25T02:30:00Z', false), '2026-10-25T01:30:01Z', 0, zoneClock('Europe/Berlin'), true, 'newer'],
+  ];
+  for (const [what, p, readAt, readS, clock, report, order, why] of cases) {
+    const got = L.readOrder(p, { read_at: readAt, read_s: readS }, clock, report);
+    assert.equal(got.order, order, what);
+    if (why) assert.match(got.why, why, what);
+    else assert.equal(got.why, null, what);
+  }
+  assert.equal(L.readOrder(line, undefined, null).order, 'unknown');
+});
+
+const CREATE = '<14>1 2026-11-24T22:53:41.217Z fw RT_FLOW - RT_FLOW_SESSION_CREATE [junos@2636.1.1.1.2.129 source-address="192.0.2.10" source-port="50211" destination-address="198.51.100.20" destination-port="443" service-name="junos-https" protocol-id="6" policy-name="allow-out" source-zone-name="trust" destination-zone-name="untrust" session-id-32="4100"]';
+
+/** The live-session link as LogsView draws it: its text, its dot class and where its button goes. */
+function liveLink({ line = CREATE, readAt, rows, zoneName = null, clock = null, after = [] }) {
+  const h = (tag, props, ...kids) => ({ tag, props: props || {}, kids });
+  const text = (n) => (n === null || n === undefined || n === false ? '' : Array.isArray(n) ? n.map(text).join('') : typeof n === 'object' ? text(n.kids) : String(n));
+  const mk = (l, seq) => {
+    const p = lp.parse(l);
+    return { seq, p, fam: p.family, time: p.time + (zoneName && p.zoned ? L.zoneOffset(p.time, zoneName) : 0), sid: L.sessionIdOf(p) };
+  };
+  const row = mk(line, 1);
+  let drawn = [];
+  let went = null;
+  const hit = { id: 'n0-4100', session_id: 4100, in: { src: '192.0.2.10', sport: 50211, dst: '198.51.100.20', dport: 443, proto: 'tcp' }, duration: 4 };
+  const view = Object.assign(Object.create(L.LogsView.prototype), {
+    dom: { h, icon: () => null, put: (_el, ...kids) => { drawn = kids; } },
+    fmt, lp, zoneName, zoneOn: Boolean(zoneName), panelSeq: 1, src: { kind: 'file' },
+    liveLinkEl: {}, liveLinkFor: row, rows: [row, ...after.map((l, i) => mk(l, i + 2))],
+    ctx: {
+      navigate: (_view, to) => { went = to; },
+      store: { lastInventory: clock ? { clock } : null, sessionsLast: { meta: { read_at: readAt, read_s: 0.2 }, sessions: { status: 'ok', rows: rows || [hit] } } },
+    },
+  });
+  view.refreshLiveLink();
+  const btn = drawn.find((n) => n && n.tag === 'button');
+  if (btn) btn.props.on.click();
+  return { text: text(drawn[1]), dot: drawn[0].props.class, button: btn ? text(btn) : null, went };
+}
+
+test('live link: only a Sessions read that began after the CREATE confirms a match (#150)', () => {
+  const newer = liveLink({ readAt: '2026-11-24T22:53:51Z' });
+  assert.match(newer.text, /^Still open in the Sessions read at 22:53:51 UTC/);
+  assert.equal(newer.went.sel, 'n0-4100');
+  const naive = CREATE.replace('.217Z', '');
+  const cases = [
+    ['older', { readAt: '2026-11-24T22:43:41Z' }, /22:43:41 UTC\) is older than this line, so it cannot show whether/],
+    ['same second', { readAt: '2026-11-24T22:53:41Z' }, /too close to this line to tell which came first/],
+    ['no read time', { readAt: undefined }, /\(time not known\) came before or after this line: that read has no time/],
+    ['no zone', { line: naive, readAt: '2026-11-24T22:53:51Z' }, /before or after this line: this line carries no time zone/],
+  ];
+  for (const [what, opts, want] of cases) {
+    const got = liveLink(opts);
+    assert.match(got.text, want, what);
+    assert.match(got.text, /lists the same 5-tuple and id, but it may be an earlier session/, what);
+    assert.doesNotMatch(got.text, /Still open|has ended|[Cc]losed/, what);
+    if (what !== 'older') assert.doesNotMatch(got.text, /older/, what);
+    assert.match(got.dot, /is-unknown/, what);
+    assert.equal(got.button, 'Look for it in Sessions', what);
+    assert.ok(got.went.q.includes('src:192.0.2.10'), what);
+    assert.equal('sel' in got.went, false, what);
+    const absent = liveLink({ ...opts, rows: [] });
+    assert.match(absent.text, want, what);
+    assert.doesNotMatch(absent.text, /lists the same|has ended|[Cc]losed/, what);
+  }
+  // The device zone shown on screen moves the drawn time, not the instant that is compared.
+  assert.match(liveLink({ readAt: '2026-11-24T22:53:51Z', zoneName: 'Asia/Tokyo', clock: zoneClock('Asia/Tokyo') }).text, /^Still open/);
+  assert.match(liveLink({ readAt: '2026-11-24T22:43:41Z', zoneName: 'America/Chicago', clock: zoneClock('America/Chicago') }).text, /older than this line/);
+});
+
+test('live link: absence from a newer read is not called an end, and a paired CLOSE wins over any read (#150)', () => {
+  const gone = liveLink({ readAt: '2026-11-24T22:53:51Z', rows: [] });
+  assert.match(gone.text, /^Not in the last Sessions read \(22:53:51 UTC\)\. That does not prove it has ended/);
+  assert.equal('sel' in gone.went, false);
+  const close = CREATE.replace('22:53:41.217Z', '22:53:44.000Z').replace('SESSION_CREATE', 'SESSION_CLOSE').replace('[junos@2636.1.1.1.2.129 ', '[junos@2636.1.1.1.2.129 reason="TCP FIN" ');
+  for (const readAt of ['2026-11-24T22:43:41Z', '2026-11-24T22:53:41Z', '2026-11-24T22:53:51Z', undefined]) {
+    const got = liveLink({ readAt, after: [close] });
+    assert.match(got.text, /^Closed at 22:53:44/);
+    assert.match(got.dot, /is-closed/);
+    assert.equal(got.button, null);
+  }
 });

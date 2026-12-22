@@ -18,7 +18,10 @@ Stdlib only, Python 3.7 syntax, no network. What each check covers:
   banner, quotes its warnings verbatim, marks every built method's section "Unverified on a device",
   and every ``jwicket-install`` and ``make`` command in it, in docs/releases/README.md and in Spec 006
   names a subcommand, option or target that exists (the parser of tools/jwicket_install/cli.py, which
-  imports no device library, and the Makefile).
+  imports no device library, and the Makefile);
+* Spec 004 states the session-list match guard and the row limit the code applies: the flowchart, the
+  example payloads and the prose of section 5.2 follow ``MAX_UNFILTERED``, the pressure caps and the
+  ``limit`` bounds, so a change to any of them fails here until the contract is updated.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from __future__ import annotations
 import argparse
 import csv
 import importlib
+import json
 import re
 import shlex
 import sys
@@ -717,6 +721,61 @@ class InstallGuideTests(unittest.TestCase):
                 if len(words) >= 2 and words[0] == "make" and words[1] not in targets:
                     missing.append(f"{path.name}: {command}")
         self.assertEqual(missing, [], "make commands naming no Makefile target")
+
+
+class SessionContractTests(unittest.TestCase):
+    """Spec 004's current session-list contract carries the numbers of the code (issue #135). Its history
+    (section 7.4, the open questions, governance D24 and D25) keeps the old ones and is not read here."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if str(ROOT / "src") not in sys.path:
+            sys.path.insert(0, str(ROOT / "src"))
+        cls.sessions = importlib.import_module("jwicket.junos.sessions")
+        cls.pressure = importlib.import_module("jwicket.pressure")
+        cls.live = importlib.import_module("jwicket.live")
+        spec = (SPECS / "004-live-sessions-and-logs.md").read_text(encoding="utf-8")
+        cls.contract = sections(spec, 3)["5.2 Sessions"]
+        cls.prose = " ".join(cls.contract.split())
+        cls.security = " ".join(sections(spec, 2)["9. Security considerations"].split())
+        cls.guard = cls.sessions.MAX_UNFILTERED
+
+    def test_the_flowchart_uses_the_match_guard(self) -> None:
+        charts = [b for b in fenced_blocks(self.contract) if b and b[0].startswith("flowchart")]
+        self.assertEqual(len(charts), 1)
+        numbers = re.findall(r'(at most|above) ([0-9,]+)\??"', "\n".join(charts[0]))
+        # The two edges from the known count, and the active count that bounds an unknown one.
+        guard = str(self.guard)
+        self.assertEqual(numbers, [("at most", guard), ("above", guard), ("at most", guard)])
+
+    def test_the_list_example_uses_the_match_guard_and_the_default_limit(self) -> None:
+        examples = [json.loads("\n".join(b)) for b in fenced_blocks(self.contract) if b and b[0] == "{"]
+        self.assertEqual([e["meta"]["rows"] for e in examples], ["list"])
+        meta = examples[0]["meta"]
+        self.assertEqual((meta["max_listed"], meta["limit"]), (self.guard, self.sessions.DEFAULT_LIMIT))
+        self.assertLessEqual(examples[0]["matching"], self.guard)
+
+    def test_the_summary_example_uses_the_match_guard_and_the_default_limit(self) -> None:
+        shown = re.findall(r'rows: "none", device_filters: \{\}, max_listed: ([0-9]+), limit: ([0-9]+)', self.prose)
+        self.assertEqual(shown, [(str(self.guard), str(self.sessions.DEFAULT_LIMIT))])
+
+    def test_the_guard_and_the_row_limit_are_told_apart(self) -> None:
+        cap = self.live._list_cap
+        low, high = cap(self.pressure.ELEVATED), cap(self.pressure.HIGH)
+        self.assertEqual(cap(self.pressure.UNKNOWN), low)
+        self.assertEqual(cap(self.pressure.NORMAL), self.guard)
+        rows = f"Default {self.sessions.DEFAULT_LIMIT}, clamped to 1..{self.sessions.MAX_LIMIT}"
+        for text in (
+            f"| Value | `MAX_UNFILTERED` ({self.guard}) at normal pressure, {low} at elevated or unknown, "
+            f"{high} on every node at high | {rows} |",
+            f"| `limit` | (not sent) | {rows}.",
+            f"uses the normal {self.guard}-match cap. Under elevated or unknown pressure the cap is {low} ",
+            f"needs an explicit count of at most {high} matches on every node.",
+            f"when the original reply was built ({self.guard}, {low} or {high})",
+        ):
+            with self.subTest(text=text):
+                self.assertIn(text, self.prose)
+        self.assertIn(f"Refusal above {self.guard:,} matching sessions at normal pressure", self.security)
 
 
 if __name__ == "__main__":

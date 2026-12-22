@@ -290,7 +290,7 @@ export function liveSessions(ctx) {
   out.backups = copies.backups.size;
   out.why = [...new Set(copies.why.values())];
   for (const r of rows) {
-    if (copies.backups.has(r.id)) continue;
+    if (copies.backups.has(r.id ?? r)) continue;
     const name = r.policy || '';
     if (!name) continue;
     const n = (out.counts.get(name) || 0) + 1;
@@ -752,6 +752,9 @@ function bookLabel(book) {
 }
 
 const isIp = (query, s) => Boolean(s) && !/[/\-*]/.test(s) && Boolean(query && query.parseNet && query.parseNet(s));
+
+/** An address typed into the explainer, as it goes into the command and the query; null when not one address. */
+export const flowAddress = (query, s) => (isIp(query, s) ? query.wireNet(s) : null);
 
 // ---- the view ------------------------------------------------------------------------------------
 
@@ -2462,7 +2465,9 @@ class PoliciesView {
       this.ctx.ui.toast(
         res.reason === 'busy'
           ? `Another read on your session is still running. Try again in ${n} s.`
-          : `Sessions were read moments ago for your session (perhaps in another tab). Try again in ${n} s.`,
+          : res.reason === 'pressure'
+            ? `${plain(res.data.error)} Try again in ${n} s.`
+            : `Sessions were read moments ago for your session (perhaps in another tab). Try again in ${n} s.`,
         'warn',
       );
     } else if (res.status !== 401) {
@@ -3344,8 +3349,8 @@ class PoliciesView {
     const draw = () => {
       if (this.dead || !this.model) return;
       const ex = {
-        src: isIp(this.Q, st.src) ? st.src : null,
-        dst: isIp(this.Q, st.dst) ? st.dst : null,
+        src: flowAddress(this.Q, st.src),
+        dst: flowAddress(this.Q, st.dst),
         port: isPort(st.port || '') ? st.port : null,
         sport: isPort(st.sport || '') ? st.sport : null,
         proto: st.proto || null,

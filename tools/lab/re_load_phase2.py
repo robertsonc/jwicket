@@ -6,11 +6,13 @@ Runs on the desk host, never on the device, and is not part of the bundle. For e
    rig's own controller, kept on that host; its first 100 flows go to port 9001, so a ``dport``
    filter matches exactly 100) and waits until the device's own count of sessions to the sink
    reaches the size;
-2. runs three J-Wicket steps through its HTTPS API, each as signed-in operators polling Sessions
+2. runs the ``--steps`` through J-Wicket's HTTPS API, each as signed-in operators polling Sessions
    with one request in flight at the server's suggested pace. A 429 retains the last pace and
    respects Retry-After. The driver records list attempts only, without browser gauge refreshes:
-   one operator unfiltered; one operator filtered to destination port 9001 (a fixed 100
-   matches); then four operators at once, unfiltered;
+   ``one`` operator unfiltered; one operator ``filtered`` to destination port 9001 (a fixed 100
+   matches); ``two`` windows sharing one sign-in; ``four`` operators at once, unfiltered; or
+   ``summary``, the count alone. ``one:30`` adds the browser's 30 s floor (or ``:60``). A floor
+   never shortens the server's suggestion;
 3. at 10k and 20k only, and only with ``--direct-pulls``, makes up to three direct list pulls as the
    collector account, at least 60 s apart (J-Wicket itself refuses lists above 500);
 4. holds the rest of the size's ``--hold``.
@@ -18,10 +20,17 @@ Runs on the desk host, never on the device, and is not part of the bundle. For e
 Throughout, a collector thread reads ``get-route-engine-information`` and
 ``get-performance-summary-information`` every 5 s and the process list every 30 s; every 60 s the
 canary times ``show version`` and ``show route summary`` and checks the Security Director Cloud
-``outbound-ssh`` connection and the system alarm count. It stops everything at once, exit 3, on
-the abort criteria it can see (plan section 5): short-window idle 0, or at or below 10 for more
-than 60 s; a CLI command slower than 5 s or failing; SPU CPU more than 20 points over its first
-reading; ``outbound-ssh`` gone; a new system alarm. The ping canary runs beside it.
+``outbound-ssh`` connection and the system alarm count. On the abort criteria it can see (plan
+section 5) it sends no further read, sets the generator to 0 at once and exits 3: short-window
+idle 0, or at or below 10 for more than 60 s; a CLI command slower than 5 s or failing; SPU CPU
+more than 20 points over its first reading; ``outbound-ssh`` gone; a new system alarm. A criterion
+it can no longer check is an abort too: a missing figure, a failed monitor, or no routing-engine
+sample for 30 s. Against J-Wicket it adds section 9's two stops: one read over 30 s, and one read
+that holds busy at or above 90 for two samples. A request already in flight cannot be recalled.
+
+It does not see the through-device canary, routing or BFD alarms, or the device's log. Whatever
+watches those, and the owner, stop the run by creating ``--stop-file`` or with Ctrl-C. Exit 4 means
+the generator could not be confirmed off.
 
 With ``--emulate`` each operator uses NETCONF directly with a fixed five-second wait. This
 models the counted summary, optional gauge and guarded list at ``MAX_UNFILTERED`` (500)
@@ -30,6 +39,11 @@ without the daemon's pressure policy, pacing or HTTP delivery. Run it with ``PYT
 In both modes ``delay_s`` is the requested delay after a response, before the step deadline
 or an abort can shorten it. A server suggestion, a requested delay and an observed interval
 between completions are separate measurements.
+
+``thread_cpu_ms`` and ``encode_thread_cpu_ms`` are CPU of J-Wicket's request thread alone.
+``unattributed_ms`` is each stage's elapsed time beyond that: waiting, the NETCONF transport threads
+and every other process, which these records cannot tell apart. A stage without a CPU reading is in
+neither. Reconcile with process counters as docs/test-plans/session-thread-cpu.md says.
 
 Operator passwords are asked once on the terminal (``getpass``) and kept in memory only. The
 device's certificate is pinned by its SHA-256. It sends no configuration RPC.
@@ -45,6 +59,7 @@ import http.cookiejar
 import json
 import math
 import re
+import signal
 import ssl
 import subprocess
 import sys
@@ -53,8 +68,9 @@ import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 RE_FIELDS = (
     *(f"cpu-{s}{w}" for w in ("", "1") for s in ("user", "system", "interrupt", "idle")),
@@ -73,7 +89,12 @@ PULL_GAP_S = 60.0
 MAX_PULLS = 3
 DEFAULT_WAIT_S = 15.0  # Sessions Auto fallback before a list supplies its own pace
 BIG = (10000, 20000)
-PROCESSES = ("mgd", "jwicket", "python", "sshd")
+PROCESSES = ("mgd", "jwicket", "cscript", "uspinfo", "python", "sshd")  # the daemon shows as cscript
+STALE_S = 30.0  # no routing-engine sample for this long: the stops can no longer be checked
+SLOW_READ_S = 30.0
+WATCHDOG_EVERY_S = 1.0
+SECOND_WINDOW_S = 7.0
+FLOORS = {"one": (30, 60), "two": (30, 60), "four": (30, 60), "filtered": (30, 60), "summary": (5, 10, 15, 30, 60)}
 
 
 def utc() -> str:
@@ -112,6 +133,53 @@ def operator_names(spec: str) -> List[str]:
     if any(names.count(n) > 2 for n in names):
         raise ValueError("J-Wicket keeps at most two sessions per user; name each user at most twice")
     return names
+
+
+def parse_steps(text: str) -> List[Tuple[str, int]]:
+    """``one,one:30,filtered`` as (mode, floor in seconds). Lists take only the browser's own floors:
+    the server suggests at least 15 s, so a shorter label would name a wait that never happens."""
+    steps = []
+    for item in text.split(","):
+        mode, _, floor = item.strip().partition(":")
+        if mode not in FLOORS or (floor and floor not in map(str, FLOORS[mode])):
+            raise ValueError(f"unknown step {item!r}")
+        steps.append((mode, int(floor or 0)))
+    return steps
+
+
+class Reads:
+    """The Sessions reads in flight, by start time."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._open: Dict[object, float] = {}
+
+    def run(self, call: Callable[[], Dict[str, Any]]) -> Tuple[Dict[str, Any], float]:
+        token, started = object(), time.monotonic()
+        with self._lock:
+            self._open[token] = started
+        try:
+            return call(), time.monotonic() - started
+        finally:
+            with self._lock:
+                del self._open[token]
+
+    def oldest(self) -> Optional[float]:
+        with self._lock:
+            return min(self._open.values(), default=None)
+
+
+class Held:
+    """Section 9: one read that holds busy at or above 90 for more than one sample in a row."""
+
+    def __init__(self) -> None:
+        self.last: Optional[float] = None
+
+    def check(self, idle: Optional[float], now: float, reading_since: Optional[float]) -> bool:
+        previous, self.last = self.last, now if idle is not None and idle <= IDLE_FLOOR else None
+        if self.last is None or previous is None or reading_since is None:
+            return False
+        return reading_since <= previous
 
 
 class Busy:
@@ -260,6 +328,11 @@ def _stages(meta: Dict[str, Any], key: str = "timing_ms") -> Dict[str, float]:
     return stages
 
 
+def _unattributed(wall: Dict[str, float], cpu: Dict[str, float]) -> Dict[str, float]:
+    """Elapsed time not charged to the request thread, only for stages with both readings."""
+    return {stage: round(max(0.0, wall[stage] - cpu[stage]), 3) for stage in wall if stage in cpu}
+
+
 def _rpc_attempts(meta: Dict[str, Any]) -> Dict[str, int]:
     """Accept just the three original-read counts. Missing or invalid counts are unknown."""
     counts = meta.get("rpc_attempts")
@@ -300,6 +373,7 @@ def summarize(reply: Dict[str, Any]) -> Dict[str, Any]:
     table = _mapping(payload.get("sessions"))
     summary = _mapping(payload.get("summary"))
     attempts = _rpc_attempts(meta)
+    wall, thread_cpu = _stages(meta), _stages(meta, "thread_cpu_ms")
     new_calls = 0 if meta.get("reused") is True else sum(attempts.values())
     sample = meta.get("sample_id")
     rows = table.get("rows")
@@ -311,9 +385,9 @@ def summarize(reply: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "sample_id": sample if isinstance(sample, str) and re.fullmatch("[0-9a-f]{32}", sample) else None,
         "rpc_attempts": attempts, "new_rpc_attempts": new_calls if attempts else None,
-        "thread_cpu_ms": _stages(meta, "thread_cpu_ms"),
+        "thread_cpu_ms": thread_cpu, "unattributed_ms": _unattributed(wall, thread_cpu),
         "encode_thread_cpu_ms": _duration(reply.get("encode_thread_cpu_ms")),
-        "timing_ms": _stages(meta), "encode_ms": _duration(reply.get("encode_ms")),
+        "timing_ms": wall, "encode_ms": _duration(reply.get("encode_ms")),
         "joined": meta.get("joined") is True,
         "status": _count(reply["status"]), "seconds": _duration(reply["seconds"]), "bytes": _count(reply["bytes"]),
         "retry_after": _count(retry) or _count(payload.get("retry_after_s")),
@@ -329,13 +403,16 @@ def summarize(reply: Dict[str, Any]) -> Dict[str, Any]:
         "summary_cached": cached if isinstance(cached, bool) else None,
         "active": _count(summary.get("active")), "valid": _count(summary.get("valid")),
         "invalidated": _count(summary.get("invalidated")), "summary_max": _count(summary.get("max")),
+        "pressure_level": _known(_mapping(meta.get("pressure")).get("level"), "normal", "elevated", "high", "unknown"),
         "reused": meta.get("reused") is True, "read_s": _duration(meta.get("read_s")),
         "min_interval_s": _duration(meta.get("min_interval_s")),
         "suggested_interval_s": _duration(meta.get("suggested_interval_s")),
     }
 
 
-def poll(op: Operator, tag: str, query: str, until: float, log: Log, stop: threading.Event) -> None:
+def poll(op: Any, tag: str, query: str, until: float, log: Log, stop: threading.Event,
+         floor: float = 0.0, client: Optional[int] = None) -> None:
+    window = {} if client is None else {"client": client}
     pace = DEFAULT_WAIT_S
     while time.monotonic() < until and not stop.is_set():
         brief = summarize(op.sessions(query))
@@ -344,12 +421,12 @@ def poll(op: Operator, tag: str, query: str, until: float, log: Log, stop: threa
         if brief["status"] == 200 and (not failed or brief["suggested_interval_s"] or brief["min_interval_s"]):
             pace = max(brief["min_interval_s"] or 1.5, brief["suggested_interval_s"] or DEFAULT_WAIT_S)
         # A 429 has no list metadata. Keep the last list's pace and apply this retry's floor only once.
-        wait = max(pace, brief["retry_after"] or 0)
+        wait = max(pace, floor, brief["retry_after"] or 0)
         if brief["status"] != 429 and failed:
             wait = max(wait, DEFAULT_WAIT_S)
         if brief["table_reason"] == "no-count-over-limit":
             wait = max(wait, 30.0)  # The table-wide gauge that bounds this read is cached for 30 s.
-        log.write({"kind": "read", "step": tag, "user": op.user, "delay_s": wait, **brief})
+        log.write({"kind": "read", "step": tag, "user": op.user, "delay_s": wait, **window, **brief})
         stop.wait(max(0.0, min(wait, until - time.monotonic())))
 
 
@@ -424,16 +501,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--step", type=float, default=150.0)
     ap.add_argument("--settle", type=float, default=60.0)
     ap.add_argument("--direct-pulls", action="store_true", help="allow the direct list pulls at 10k and 20k")
+    ap.add_argument("--steps", default="one,filtered,four", help="comma-separated: one, filtered, two, four, "
+                    "summary, each with an optional floor such as one:30")
     ap.add_argument("--no-four", action="store_true", help="skip the four-operator step")
+    ap.add_argument("--stop-file", type=Path, help="abort when this file appears")
     ap.add_argument("--out", required=True, type=Path)
     args = ap.parse_args(argv)
     names = operator_names(args.operators)
     sizes = [int(s) for s in args.sizes.split(",")]
     if not args.emulate and not (args.jwicket and args.cert_sha256):
         ap.error("--jwicket and --cert-sha256 are needed unless --emulate")
+    try:
+        steps = [s for s in parse_steps(args.steps) if not (args.no_four and s[0] == "four")]
+    except ValueError as exc:
+        ap.error(str(exc))
+    if args.emulate and any(floor or mode in ("two", "summary") for mode, floor in steps):
+        ap.error("--emulate has the steps one, filtered and four, at its fixed five-second wait")
+    if args.hold <= args.settle + args.step * len(steps):
+        ap.error("--hold must outlast --settle and every step, to leave an idle window for the comparison")
+    if args.stop_file and args.stop_file.exists():
+        ap.error("--stop-file already exists")
 
+    signed_in = names if any(mode == "four" for mode, _ in steps) else names[:1]
     passwords = {} if args.emulate else {
-        n: getpass.getpass(f"J-Wicket password for {n}: ") for n in dict.fromkeys(names)}
+        n: getpass.getpass(f"J-Wicket password for {n}: ") for n in dict.fromkeys(signed_in)}
     from jnpr.junos import Device  # PyEZ, the installer's pinned version
 
     def device() -> Any:
@@ -451,14 +542,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     stop = threading.Event()
     abort: Dict[str, str] = {}
     lock = threading.Lock()
+    reads = Reads()
+    sampled = [time.monotonic()]
 
     def trip(reason: str) -> None:
+        """Stop the reads and the generator now. The clean-up at the end repeats and confirms it."""
         with lock:
-            if "reason" not in abort:
+            first = "reason" not in abort
+            if first:
                 abort["reason"] = reason
+                stop.set()
                 log.write({"kind": "abort", "reason": reason})
                 print(f"ABORT: {reason}", file=sys.stderr, flush=True)
-        stop.set()
+        if first:
+            generator(0)
+
+    def watched(what: str, work: Callable[[], None]) -> threading.Thread:
+        """A thread whose failure stops the run: nothing goes on unwatched."""
+        def run() -> None:
+            try:
+                work()
+            except Exception as exc:  # noqa: BLE001 - recorded as the abort reason
+                if not stop.is_set():  # a read cut off by the end of the run is not an abort
+                    trip(f"{what} failed: {type(exc).__name__}: {str(exc)[:200]}")
+        return threading.Thread(target=run, name=what, daemon=True)
 
     def timed(command: List[str]) -> Dict[str, Any]:
         started = time.monotonic()
@@ -481,58 +588,99 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return valid_sessions("".join(reply.itertext()) if reply is not None else "")
 
     def collect() -> None:
-        busy = Busy()
+        busy, held = Busy(), Held()
         spu_base: Optional[float] = None
-        alarms_base: Optional[int] = None
-        last_proc = last_canary = float("-inf")
+        last_proc = float("-inf")
         while not stop.is_set():
             now = time.monotonic()
-            try:
-                re_x = fields(sampler.rpc.get_route_engine_information(), RE_FIELDS)
-                spu = fields(sampler.rpc.get_performance_summary_information(), SPU_FIELDS)
-            except Exception as exc:  # noqa: BLE001 - any failure to read is an abort, recorded
-                trip(f"collector read failed: {exc}")
+            re_x = fields(sampler.rpc.get_route_engine_information(), RE_FIELDS)
+            idle = re_x["cpu-idle"]
+            reason = busy.check(idle, now)
+            if idle is None:
+                reason = "no short-window routing-engine idle in the reply"
+            elif held.check(idle, now, reads.oldest()):
+                reason = reason or f"one read held short-window idle at or below {IDLE_FLOOR} for two samples"
+            if reason:  # before anything else that could wait on a busy device
+                log.write({"kind": "sample", "re": re_x, "spu": {}})
+                trip(reason)
                 return
+            sampled[0] = time.monotonic()
+            spu = fields(sampler.rpc.get_performance_summary_information(), SPU_FIELDS)
             log.write({"kind": "sample", "re": re_x, "spu": spu})
-            reason = busy.check(re_x["cpu-idle"], now)
             cpu = spu["spu-cpu-utilization"]
-            if cpu is not None:
-                spu_base = cpu if spu_base is None else spu_base
-                if cpu > spu_base + SPU_MARGIN:
-                    reason = reason or f"SPU CPU {cpu} over its first reading {spu_base} by more than {SPU_MARGIN}"
+            if cpu is None:
+                trip("no SPU CPU in the reply")
+                return
+            spu_base = cpu if spu_base is None else spu_base
+            if cpu > spu_base + SPU_MARGIN:
+                trip(f"SPU CPU {cpu} over its first reading {spu_base} by more than {SPU_MARGIN}")
+                return
             if now - last_proc >= PROCESS_EVERY_S:
                 last_proc = now
                 text = "".join(sampler.rpc.cli("show system processes extensive", format="text").itertext())
                 picked = [ln.rstrip() for ln in text.splitlines() if any(f" {p}" in ln for p in PROCESSES)]
-                log.write({"kind": "processes", "picked": picked[:40]})
-            if now - last_canary >= CANARY_EVERY_S:
-                last_canary = now
-                for command in ("show version", "show route summary"):
-                    got = timed([*cli, command])
-                    log.write({"kind": "canary", "command": command, "exit": got["exit"], "seconds": got["seconds"]})
-                    if got["exit"] != 0 or got["seconds"] > CLI_ABORT_S:
-                        reason = reason or f"CLI {command!r}: exit {got['exit']}, {got['seconds']} s"
-                conns = timed([*cli, "show system connections | match 7804 | count"])
-                alarms = timed([*cli, "show system alarms"])
-                established = re.search(r"Count: (\d+)", conns["text"])
-                n_alarms = alarm_count(alarms["text"])
-                log.write({"kind": "watch", "outbound_ssh": established.group(1) if established else None,
-                           "alarms": n_alarms})
-                if established is not None and established.group(1) == "0":
-                    reason = reason or "Security Director Cloud outbound-ssh connection gone"
-                if n_alarms is not None:
-                    alarms_base = n_alarms if alarms_base is None else alarms_base
-                    if n_alarms > alarms_base:
-                        reason = reason or f"system alarms rose from {alarms_base} to {n_alarms}"
-            if reason:
-                trip(reason)
-                return
+                log.write({"kind": "processes", "picked": picked[:200]})
             stop.wait(max(0.0, SAMPLE_EVERY_S - (time.monotonic() - now)))
+
+    def canary() -> None:
+        """On its own thread, so a slow CLI never delays a routing-engine sample."""
+        alarms_base: Optional[int] = None
+        while not stop.is_set():
+            now = time.monotonic()
+            for command in ("show version", "show route summary"):
+                got = timed([*cli, command])
+                log.write({"kind": "canary", "command": command, "exit": got["exit"], "seconds": got["seconds"]})
+                if got["exit"] != 0 or got["seconds"] > CLI_ABORT_S:
+                    trip(f"CLI {command!r}: exit {got['exit']}, {got['seconds']} s")
+                    return
+            conns = timed([*cli, "show system connections | match 7804 | count"])
+            alarms = timed([*cli, "show system alarms"])
+            established = re.search(r"Count: (\d+)", conns["text"])
+            n_alarms = alarm_count(alarms["text"])
+            log.write({"kind": "watch", "outbound_ssh": established.group(1) if established else None,
+                       "alarms": n_alarms})
+            if established is None or n_alarms is None:
+                trip("could not read the outbound-ssh connection or the alarm count")
+                return
+            if established.group(1) == "0":
+                trip("Security Director Cloud outbound-ssh connection gone")
+                return
+            alarms_base = n_alarms if alarms_base is None else alarms_base
+            if n_alarms > alarms_base:
+                trip(f"system alarms rose from {alarms_base} to {n_alarms}")
+                return
+            stop.wait(max(0.0, CANARY_EVERY_S - (time.monotonic() - now)))
+
+    def watchdog() -> None:
+        while not stop.wait(WATCHDOG_EVERY_S):
+            now, oldest = time.monotonic(), reads.oldest()
+            if now - sampled[0] > STALE_S:
+                trip(f"no routing-engine sample for {STALE_S:.0f} s")
+            elif oldest is not None and now - oldest > SLOW_READ_S:
+                trip(f"one Sessions read is taking more than {SLOW_READ_S:.0f} s")
+            elif args.stop_file and args.stop_file.exists():
+                trip("the stop file appeared")
+
+    class Timed:
+        """An operator whose reads the watchdog and the collector can see."""
+
+        def __init__(self, op: Operator) -> None:
+            self.user, self._op = op.user, op
+
+        def sessions(self, query: str) -> Dict[str, Any]:
+            reply, took = reads.run(lambda: self._op.sessions(query))
+            if took > SLOW_READ_S:
+                trip(f"one Sessions read took {took:.1f} s")
+            return reply
 
     def wait(seconds: float) -> None:
         stop.wait(max(0.0, seconds))
 
-    def operators_step(tag: str, query: str, users: List[str]) -> None:
+    def operators_step(tag: str, mode: str, floor: int) -> None:
+        if stop.is_set():  # an abort in an earlier step signs nobody in again
+            return
+        query = {"filtered": "?dport=9001", "summary": "?rows=none"}.get(mode, "")
+        users = names if mode == "four" else names[:1]
         until_holder: List[float] = []
         threads: List[threading.Thread] = []
         if args.emulate:
@@ -541,8 +689,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             log.write({"kind": "sign-in", "step": tag, "emulated": True, "sessions": len(devs)})
             until_holder.append(time.monotonic() + args.step)
             ems = [Emulated(d, f"emulated-{i + 1}") for i, d in enumerate(devs)]
-            threads = [threading.Thread(target=poll_emulated, args=(e, tag, filters, until_holder[0], log, stop),
-                                        daemon=True) for e in ems]
+            threads = [watched("the Sessions reader",
+                               partial(poll_emulated, e, tag, filters, until_holder[0], log, stop)) for e in ems]
             for th in threads:
                 th.start()
             for th in threads:
@@ -553,10 +701,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return
         ops = [Operator(args.jwicket, u, passwords[u], pin) for u in users]
         for op in ops:
-            log.write({"kind": "sign-in", "step": tag, "user": op.user, **op.sign_in()})
+            got = op.sign_in()
+            log.write({"kind": "sign-in", "step": tag, "user": op.user, **got})
+            if got["login"] != 200:
+                trip(f"J-Wicket sign-in answered {got['login']}")
         until = time.monotonic() + args.step
-        threads = [threading.Thread(target=poll, args=(op, tag, query, until, log, stop), daemon=True) for op in ops]
-        for th in threads:
+        clients = [Timed(op) for op in ops] * (2 if mode == "two" else 1)
+        threads = [watched("the Sessions reader", partial(poll, c, tag, query, until, log, stop, floor,
+                                                          k if mode == "two" else None))
+                   for k, c in enumerate(clients)]
+        for k, th in enumerate(threads):
+            if k and mode == "two":
+                wait(SECOND_WINDOW_S)
             th.start()
         for th in threads:
             th.join()
@@ -564,11 +720,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             log.write({"kind": "sign-out", "step": tag, "user": op.user, "status": op.sign_out()})
 
     log.write({"kind": "start", "host": "LAB_MGMT_IP", "user": args.user, "sizes": sizes, "hold": args.hold,
-               "step": args.step, "operators": names, "direct_pulls": args.direct_pulls,
+               "step": args.step, "steps": args.steps, "operators": names, "direct_pulls": args.direct_pulls,
                "emulate": args.emulate, "no_four": args.no_four})
-    watcher = threading.Thread(target=collect, name="collector", daemon=True)
-    watcher.start()
+    watchers = [watched("the collector", collect), watched("the canary", canary), watched("the watchdog", watchdog)]
+
+    def interrupted(*_: Any) -> None:
+        raise KeyboardInterrupt
+
+    previous = {}
+    if threading.current_thread() is threading.main_thread():  # a closed terminal must not leave the load running
+        previous = {s: signal.signal(s, interrupted) for s in (signal.SIGTERM, signal.SIGHUP)}
+    generator_off = False
     try:
+        for th in watchers:
+            th.start()
         for size in sizes:
             if stop.is_set():
                 break
@@ -590,10 +755,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             wait(args.settle)
             if stop.is_set():
                 break
-            operators_step(f"{size}:one", "", names[:1])
-            operators_step(f"{size}:filtered", "?dport=9001", names[:1])
-            if not args.no_four:
-                operators_step(f"{size}:four", "", names)
+            for mode, floor in steps:
+                operators_step(f"{size}:{mode}" + (f":{floor}" if floor else ""), mode, floor)
+            if stop.is_set():
+                break
             log.write({"kind": "count", "size": size, "valid": count()})
             if args.direct_pulls and size in BIG:
                 for k in range(MAX_PULLS):
@@ -611,16 +776,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         break
                     wait(PULL_GAP_S)
             wait(args.hold - (time.monotonic() - began))
+    except KeyboardInterrupt:
+        trip("stopped by the operator")
+    except Exception as exc:
+        trip(f"the run failed: {type(exc).__name__}")
+        raise
     finally:
         stop.set()
-        generator(0)
-        watcher.join(timeout=60)
-        log.write({"kind": "end", "aborted": abort.get("reason")})
+        generator_off = any(generator(0)["exit"] == 0 for _ in range(3))
+        if not generator_off:
+            print("THE GENERATOR MAY STILL BE RUNNING: stop it on the load host now", file=sys.stderr, flush=True)
+        for th in watchers:
+            if th.ident is not None:
+                th.join(timeout=60)
+        log.write({"kind": "end", "aborted": abort.get("reason"), "generator_off": generator_off})
         log.close()
+        for number, handler in previous.items():
+            signal.signal(number, handler)
         sampler.close()
         puller.close()
     print("aborted" if abort else "done")
-    return 3 if abort else 0
+    return 4 if not generator_off else 3 if abort else 0
 
 
 if __name__ == "__main__":

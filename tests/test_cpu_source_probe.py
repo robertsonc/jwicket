@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import subprocess
+import time
 import unittest
 from pathlib import Path
 from types import ModuleType
@@ -80,6 +81,22 @@ class ProbeTests(unittest.TestCase):
         with mock.patch.object(self.p, "read_sysctl", side_effect=lambda: next(samples)):
             result = self.p.probe(0.1)
         self.assertEqual(result["sources"]["sysctl"]["busy_percent"], 10.0)
+
+    @unittest.skipUnless(hasattr(time, "thread_time_ns"), "this Python has no thread CPU clock")
+    def test_the_thread_clock_charges_neither_a_sleep_nor_another_thread(self) -> None:
+        got = self.p.read_thread_clock()
+        self.assertGreater(got["us_per_call"], 0)
+        self.assertGreater(got["own_work_ms"], 0)
+        # The same work in both, so a busy machine cannot bring a process clock under half.
+        self.assertLess(got["other_thread_ms"], got["own_work_ms"] / 2)
+        self.assertLess(got["sleep_ms"], self.p.SLEEP_S * 1000 / 2)
+
+    def test_a_missing_or_failing_thread_clock_is_reported(self) -> None:
+        for error in (AttributeError("no thread_time_ns"), OSError(22, "Invalid argument")):
+            with mock.patch.object(self.p, "read_thread_clock", side_effect=error):
+                got = self.p.probe(0.1)["thread_clock"]
+            self.assertFalse(got["ok"])
+            self.assertIn(type(error).__name__, got["error"])
 
     def test_not_in_the_bundle(self) -> None:
         bundle = (ROOT / "tools" / "bundle.py").read_text(encoding="utf-8")

@@ -44,7 +44,7 @@ from jwicket.auth.sessions import ANY_PEER, SessionStore
 from jwicket.auth.throttle import LoginThrottle
 from jwicket.devserver import FixtureBackend
 from jwicket.fixtures import FixtureSession
-from jwicket.junos.errors import LoginUnavailable, RpcUnsupported, SessionLost
+from jwicket.junos.errors import LoginUnavailable, RpcDenied, RpcFailed, RpcUnsupported, SessionLost
 from jwicket.junos.session import PyEzUserSession
 from jwicket.logs import AuditTrail, EscapeControls, escape_handlers, setup_logging
 from jwicket.settings import LogSettings
@@ -891,7 +891,7 @@ class InventoryTests(HttpCase):
         json_reply = self.read("/api/export?format=json", cookie)
         self.assertEqual(json_reply.status, 200)
         self.assertRegex(json_reply.headers["content-disposition"],
-                         r'^attachment; filename="jwicket-branch-fw-01-root-\d{8}T\d{6}Z-config-denied\.json"$')
+                         r'^attachment; filename="jwicket-fixture-branch-fw-01-root-\d{8}T\d{6}Z-config-denied\.json"$')
         self.assertEqual(json_reply.json()["config"]["status"], "denied")
 
     def test_reading_again_within_two_seconds_is_429(self) -> None:
@@ -940,7 +940,7 @@ class InventoryTests(HttpCase):
         reply = self.read("/api/export?format=json", cookie)
         self.assertEqual(reply.status, 200)
         self.assertRegex(reply.headers["content-disposition"],
-                         r'^attachment; filename="jwicket-branch-fw-01-root-\d{8}T\d{6}Z\.json"$')
+                         r'^attachment; filename="jwicket-fixture-branch-fw-01-root-\d{8}T\d{6}Z\.json"$')
         self.assertTrue(reply.headers["content-type"].startswith("application/json"))
         data = reply.json()
         self.assertEqual(data["meta"]["schema"], "jwicket.inventory/1")
@@ -952,7 +952,7 @@ class InventoryTests(HttpCase):
         self.assertEqual(reply.status, 200)
         self.assertEqual(reply.headers["content-type"], "text/csv; charset=utf-8")
         self.assertRegex(reply.headers["content-disposition"],
-                         r'^attachment; filename="jwicket-branch-fw-01-root-\d{8}T\d{6}Z\.csv"$')
+                         r'^attachment; filename="jwicket-fixture-branch-fw-01-root-\d{8}T\d{6}Z\.csv"$')
         table = list(csv.reader(io.StringIO(reply.body.decode("utf-8"))))
         self.assertEqual(len(table[0]), 1)
         self.assertTrue(table[0][0].startswith("# J-Wicket policy inventory"))
@@ -1022,6 +1022,126 @@ class CsvInjectionTests(HttpCase):
         data = self.read("/api/export?format=json", cookie).json()
         descs = {r["name"]: r["description"] for r in data["scope"]["policies"]["rows"]}
         self.assertEqual(descs["formula-desc"], "=1+2")
+
+
+class ExportStateTests(HttpCase):
+    """#148: an offline reader has only the file, so it must say what the read does and does not show."""
+
+    HOST = "fw-1"
+    MISSING = "not evidence that there are no policies"
+    EMPTY = "; the security section was read and has no policies"
+    POLICY = ("<policies><policy><from-zone-name>a</from-zone-name><to-zone-name>b</to-zone-name><policy>"
+              "<name>p1</name><match><source-address>any</source-address><destination-address>any"
+              "</destination-address><application>any</application></match><then><permit/></then></policy>"
+              "</policy></policies>")
+
+    def device(self, configuration: Any, *, host: str = HOST, fixture: bool = False) -> str:
+        """Sign in to a device double with this configuration reply (XML text or an error)."""
+        if isinstance(configuration, str):
+            configuration = xml(f"<configuration><system/>{configuration}</configuration>")
+        replies = {"get-configuration": configuration, "get-software-information": xml(
+            f"<software-information><host-name>{host}</host-name></software-information>")}
+        self.app.fixture = fixture
+        self.app.backend = StaticBackend(lambda user: FakeDevice(user, replies))
+        return self.signed_in("alice")
+
+    def csv(self, cookie: str, scope: str = "root") -> Tuple[str, List[List[str]], str]:
+        """The title, the policy rows and the file name of a CSV export; the layout is the same in every state."""
+        reply = self.read(f"/api/export?format=csv&scope={scope}", cookie)
+        self.assertEqual(reply.status, 200, reply.body)
+        table = list(csv.reader(io.StringIO(reply.body.decode("utf-8"))))
+        self.assertEqual(len(table[0]), 1)
+        self.assertEqual(table[1], [
+            "scope", "kind", "seq", "from", "to", "name", "action", "source", "destination", "application", "inactive",
+            "group", "inherited", "log_init", "log_close", "count", "scheduler", "description",
+            "application_implicit", "dynamic_application", "comment", "pair_comment"])
+        self.assertTrue(all(len(line) == 22 for line in table[2:]))
+        return table[0][0], table[2:], self.filename(reply)
+
+    def filename(self, reply: Reply) -> str:
+        found = re.match(r'attachment; filename="([A-Za-z0-9._-]{1,200})"\Z', reply.headers["content-disposition"])
+        assert found is not None, reply.headers["content-disposition"]
+        return re.sub(r"\d{8}T\d{6}Z", "TIME", found.group(1))
+
+    def test_policies_read(self) -> None:
+        title, rows, name = self.csv(self.device(f"<security>{self.POLICY}</security>"))
+        self.assertRegex(title, r"^# J-Wicket policy inventory, read \S+Z from the committed configuration of fw-1 as "
+                                r"alice; scope root\Z")
+        self.assertEqual([line[5] for line in rows], ["p1"])
+        self.assertEqual(name, "jwicket-fw-1-root-TIME.csv")
+
+    def test_readable_but_empty(self) -> None:
+        for security in ("<security/>", "<security><policies/></security>"):
+            with self.subTest(security=security):
+                title, rows, name = self.csv(self.device(security))
+                self.assertTrue(title.endswith("; scope root" + self.EMPTY), title)
+                self.assertNotIn("NOT VERIFIED", title)
+                self.assertEqual((rows, name), ([], "jwicket-fw-1-root-TIME.csv"))
+
+    def test_security_section_missing(self) -> None:
+        """200 with the gap stated in the title and the file name, for root and for a logical system."""
+        config = "<logical-systems><name>LS-1</name></logical-systems>"
+        cookie = self.device(config)
+        for scope, part in (("root", "root"), ("lsys:LS-1", "lsys_LS-1")):
+            with self.subTest(scope=scope):
+                title, rows, name = self.csv(cookie, scope)
+                self.assertTrue(title.startswith("# J-Wicket policy inventory, POLICIES NOT VERIFIED, read "), title)
+                self.assertIn(f"; scope {scope}; no security section in the configuration J-Wicket could read", title)
+                self.assertTrue(title.endswith(self.MISSING), title)
+                self.assertNotIn(self.EMPTY, title)
+                self.assertEqual((rows, name), ([], f"jwicket-fw-1-{part}-TIME-no-security-section.csv"))
+                reply = self.read(f"/api/export?format=json&scope={scope}", cookie)
+                self.assertEqual(self.filename(reply), f"jwicket-fw-1-{part}-TIME-no-security-section.json")
+                self.assertIs(reply.json()["scope"]["security_present"], False)
+
+    def test_configuration_not_read_has_no_csv(self) -> None:
+        for error in (RpcDenied("no"), RpcFailed("no"), RpcUnsupported("no")):
+            with self.subTest(status=error.kind):
+                cookie = self.device(error)
+                reply = self.read("/api/export?format=csv", cookie)
+                self.assertEqual((reply.status, reply.json()["config"]["status"]), (409, error.kind))
+                self.assertNotIn("content-disposition", reply.headers)
+                reply = self.read("/api/export?format=json", cookie)
+                self.assertEqual(self.filename(reply), f"jwicket-fw-1-root-TIME-config-{error.kind}.json")
+
+    def test_scope_absent_has_no_file(self) -> None:
+        cookie = self.device("<security/>")
+        for fmt in ("csv", "json"):
+            with self.subTest(fmt=fmt):
+                reply = self.read(f"/api/export?format={fmt}&scope=lsys:LS-1", cookie)
+                self.assertEqual((reply.status, reply.json()["error"]), (404, "unknown scope"))
+                self.assertNotIn("content-disposition", reply.headers)
+
+    def test_fixture_data_is_marked_in_every_file(self) -> None:
+        marked = "# J-Wicket policy inventory, FIXTURE DATA (synthetic, not read from a device), "
+        for config, start, end, state in (
+            (f"<security>{self.POLICY}</security>", "read ", "; scope root", ""),
+            ("<security/>", "read ", self.EMPTY, ""),
+            ("", "POLICIES NOT VERIFIED, read ", self.MISSING, "-no-security-section"),
+        ):
+            with self.subTest(config=config):
+                cookie = self.device(config, fixture=True)
+                title, _rows, name = self.csv(cookie)
+                self.assertTrue(title.startswith(marked + start), title)
+                self.assertTrue(title.endswith(end), title)
+                self.assertIn(" from the fixture configuration of fw-1 as alice; ", title)
+                self.assertNotIn("committed", title)
+                self.assertEqual(name, f"jwicket-fixture-fw-1-root-TIME{state}.csv")
+                reply = self.read("/api/export?format=json", cookie)
+                self.assertEqual(self.filename(reply), f"jwicket-fixture-fw-1-root-TIME{state}.json")
+
+    def test_hostile_names_stay_inside_the_title_cell_and_a_safe_file_name(self) -> None:
+        """Device and request values never start a cell, whatever they hold, and the longest file name is
+        still one the browser accepts (filenameOf in static/js/api.js)."""
+        scope = "-" + "x" * 62
+        config = f"<tenants><name>{scope}</name></tenants>"
+        cookie = self.device(config, host='=HYPERLINK("u","t")&#10;@SUM(A1),+1' + "h" * 40, fixture=True)
+        title, rows, name = self.csv(cookie, f"tenant:{scope}")
+        self.assertEqual((title[:1], rows), ("#", []))
+        self.assertIn('of =HYPERLINK("u","t")\n@SUM(A1),+1', title)
+        self.assertIn(f"; scope tenant:{scope}; no security section", title)
+        self.assertTrue(name.startswith("jwicket-fixture-_HYPERLINK_u_t_"), name)
+        self.assertTrue(name.endswith(f"-tenant_{scope}-TIME-no-security-section.csv"), name)
 
 
 class ClusterHttpTests(HttpCase):

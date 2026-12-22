@@ -17,12 +17,17 @@
 // * 429 honours Retry-After: the call resolves with retryAfter seconds, and later calls for the same
 //   endpoint (and log source, or rows mode of /api/sessions: bucket below) wait until then instead of
 //   hammering the device. With opts.retry429 the call waits and sends again itself, within a budget
-//   (attempts, maxWaitMs), telling opts.onWait at each wait.
+//   (attempts, maxWaitMs), telling opts.onWait at each wait. With opts.noWait a call held by a
+//   *pressure* 429 (Spec 004 5.8.3) is answered by that refusal at once, unsent, with the seconds left
+//   (and is not retried here),
+//   so a view opened during the pause can say so instead of "reading" for up to 30 s.
 // * While the tab is hidden, GETs wait for it to be visible again, so live polling stops and resumes
 //   on its own (Junos logs every read; nobody is watching a hidden tab).
 // * Idle pause: after setIdleLimit(ms) with no keyboard, pointer or touch input, GETs wait for the
 //   next input in the same way, so a console left open on a shared workstation stops polling and
 //   the server's idle timeout can end the session. onIdle(fn) tells the shell, which says so.
+// * opts.onPark(true) says that a GET has started to wait for a hidden or idle tab, onPark(false) that
+//   it goes on, so that a view does not show that wait as the time its read takes.
 // * Background marker: a GET is foreground only when the operator did something (noteActivity) since
 //   the last foreground request, or when the caller says so (opts.foreground). This is decided when the
 //   call is made, before any wait. Every other GET carries X-JWicket-Background: 1, and the server
@@ -64,6 +69,7 @@ let csrfRefresh = null;
 let unauthorizedHandler = null;
 let responseHook = null;
 const notBefore = new Map();
+const refusals = new Map(); // the last pressure 429's body per key, for opts.noWait
 const lastSent = new Map();
 // Bumped by reset() (sign-out, a new sign-in): a call still waiting in sendOnce or between 429
 // retries when it changes is not sent, so a read queued for the old session never goes out with no
@@ -252,19 +258,29 @@ export function buildUrl(path, params) {
 // * hold: the pace key, and rows=none for /api/sessions. A 429's Retry-After holds only its own key,
 //   so a pressure 429 on the list never holds back the Overview gauge, nor the reverse (Spec 004
 //   5.8.3, AC-004-39). A held read is not sent, so it sets no pacing time for the other.
+// * own: a list marked for one view (view=overview) is refused for pressure before the others are, so
+//   that refusal holds this key only and the Sessions view may still list.
 function bucket(path, params) {
   let source = '';
   let rows = '';
+  let view = '';
   if (params instanceof URLSearchParams) {
     source = params.get('source') || '';
     rows = params.get('rows') || '';
+    view = params.get('view') || '';
   } else if (params) {
     if (params.source) source = String(params.source);
     if (params.rows) rows = String(params.rows);
+    if (params.view) view = String(params.view);
   }
   const pace = source ? `${path}|${source}` : path;
   const hold = path === '/api/sessions' && rows === 'none' ? `${pace}|rows=none` : pace;
-  return { pace, hold, sessionList: path === '/api/sessions' && rows !== 'none' };
+  const sessionList = path === '/api/sessions' && rows !== 'none';
+  return { pace, hold, own: sessionList && view ? `${pace}|view=${view}` : hold, sessionList };
+}
+
+function heldUntil(keys) {
+  return Math.max(notBefore.get(keys.hold) || 0, notBefore.get(keys.own) || 0);
 }
 
 function sleep(ms, signal) {
@@ -304,10 +320,11 @@ function whenVisible(signal) {
   });
 }
 
-// Only a plain file name from Content-Disposition; anything else falls back to the caller's name.
+// Only a plain file name from Content-Disposition; anything else falls back to the caller's name. The
+// longest export name (40-character host, 63-character tenant, both markers) has 169 characters.
 function filenameOf(res) {
   const cd = res.headers.get('Content-Disposition') || '';
-  const m = /filename="([A-Za-z0-9._-]{1,120})"/.exec(cd);
+  const m = /filename="([A-Za-z0-9._-]{1,200})"/.exec(cd);
   return m ? m[1] : '';
 }
 
@@ -352,6 +369,17 @@ function listDelivery(res, sent, headers, body, parsed) {
 async function sendOnce(method, path, url, keys, body, opts, background, gen) {
   const signal = opts.signal || null;
   const gone = () => (signal && signal.aborted) || gen !== generation;
+  let parked = false;
+  const park = (on) => {
+    if (on === parked) return;
+    parked = on;
+    if (typeof opts.onPark !== 'function') return;
+    try {
+      opts.onPark(on);
+    } catch (_err) {
+      // A display hook must never break a read.
+    }
+  };
   const headers = { Accept: 'application/json' };
   if (background) headers['X-JWicket-Background'] = '1';
   if (csrf) headers['X-CSRF-Token'] = csrf;
@@ -374,12 +402,18 @@ async function sendOnce(method, path, url, keys, body, opts, background, gen) {
     // retry. Check again after each wait, before reserving a send time.
     while (!gone()) {
       if (method === 'GET' && !opts.evenIfHidden && (hidden() || idleNow)) {
+        park(true);
         if (hidden()) await whenVisible(signal);
         else await whenActive(signal);
         continue;
       }
+      park(false);
+      const paused = (notBefore.get(keys.own) || 0) - Date.now();
+      if (opts.noWait && paused > 0 && refusals.has(keys.own)) {
+        return { ok: false, status: 429, data: refusals.get(keys.own), retryAfter: Math.ceil(paused / 1000) };
+      }
       const gap = MIN_GAP_MS[path] || 0;
-      const due = Math.max(notBefore.get(keys.hold) || 0, gap ? (lastSent.get(keys.pace) || 0) + gap : 0);
+      const due = Math.max(heldUntil(keys), gap ? (lastSent.get(keys.pace) || 0) + gap : 0);
       const wait = due - Date.now();
       if (wait <= 0) break;
       await sleep(wait, signal);
@@ -451,7 +485,13 @@ async function sendOnce(method, path, url, keys, body, opts, background, gen) {
   let retryAfter = 0;
   if (res.status === 429) retryAfter = retryAfterOf(res, data) || 2;
   else if (res.status === 503) retryAfter = retryAfterOf(res, data);
-  if (res.status === 429) notBefore.set(keys.hold, Date.now() + retryAfter * 1000);
+  if (res.status === 429) {
+    const pressed = Boolean(data && data.reason === 'pressure');
+    const key = pressed ? keys.own : keys.hold;
+    notBefore.set(key, Date.now() + retryAfter * 1000);
+    if (pressed) refusals.set(key, data);
+    else refusals.delete(key);
+  }
   if (responseHook) {
     try {
       responseHook(data, path);
@@ -516,6 +556,7 @@ async function request(method, path, params, body, opts = {}) {
       if (fresh.ok) res = await sendOnce(method, path, url, keys, body, o, background, gen);
     }
     if (res.status !== 429 || !retry || res.aborted) return finish(res, waited);
+    if (o.noWait && res.data && res.data.reason === 'pressure') return finish(res, waited);
     if (attempt >= retry.attempts || waited + res.retryAfter * 1000 > retry.maxWaitMs) return finish(res, waited);
     if (typeof o.onWait === 'function') {
       try {
@@ -525,13 +566,13 @@ async function request(method, path, params, body, opts = {}) {
       }
     }
     const t0 = Date.now();
-    await sleep((notBefore.get(keys.hold) || 0) - Date.now(), o.signal || null);
+    await sleep(heldUntil(keys) - Date.now(), o.signal || null);
     waited += Date.now() - t0;
     if ((o.signal && o.signal.aborted) || gen !== generation) return finish(ABORTED(), waited);
   }
 }
 
-/** get('/api/sessions', { dport: 443 }, { signal, foreground, retry429, onWait }) */
+/** get('/api/sessions', { dport: 443 }, { signal, foreground, retry429, onWait, onPark }) */
 export function get(path, params, opts) {
   return request('GET', path, params, null, opts);
 }
@@ -553,6 +594,7 @@ export function reset() {
   csrf = '';
   csrfRefresh = null;
   notBefore.clear();
+  refusals.clear();
   lastSent.clear();
   clearTimeout(keepTimer);
   keepTimer = 0;

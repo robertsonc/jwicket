@@ -23,7 +23,7 @@ true **on synthetic fixtures only**. No recorded device reply has been parsed ye
 | Device facts (identity, HA, central management, configured time zone) | Implemented | `test_facts.py`, `test_api_units.py`: pass on fixtures |
 | Read path, explicit states, read throttle, audit | Implemented | `test_api_units.py`, `test_http_server.py`, `test_live.py` (`SnapshotVisibilityTests`): pass |
 | A second tab of the same web session gets a read made under 2 s ago instead of a 429 (5.2) | Implemented (2026-11-25) | `test_http_server.py` (`ReuseHttpTests`): pass |
-| JSON and CSV export (22 CSV columns; 409 when the configuration was not read) | Implemented | `test_http_server.py` (`InventoryTests`, `CsvInjectionTests`), `test_api_units.py` (`CsvTests`): pass |
+| JSON and CSV export (22 CSV columns; 409 when the configuration was not read) | Implemented | `test_http_server.py` (`InventoryTests`, `CsvInjectionTests`, `ExportStateTests`), `test_api_units.py` (`CsvTests`): pass |
 | Snapshot fields added 2026-11-25 for honest wording in the UI: comments around policy settings, deactivated parts and provenance of objects, the filter used, scopes J-Wicket cannot address, the configured time zone (5.3) | Implemented | `test_inventory.py` (`DeactivatedStatementTests`, `CommentTests`, `ScopeTests`, `BranchEdgeFixtureTests` on the new `branch-edge` fixture), `test_facts.py` (`TimeZoneTests`), `test_api_units.py` (`ReadSnapshotTests`): pass |
 | UI v1 (`static/app.js`, as committed at `276f9a6`) | Built: evaluation-order sections, provenance badges, detail panel, CLI templates, matrix | Superseded by v2, which replaces it in the working tree |
 | UI v2 Policies and Objects views | **Built and committed; exercised by hand on the development server** (AC-001-21 not signed off). The UI follow-up of 2026-11-25 built the rows of section 8 marked "Built (fixtures)" | The shared query engine for policies is unit-tested: `tests/js/query.test.mjs` passes |
@@ -124,7 +124,7 @@ application objects. It does not cover Hits (section 4).
 | Request | Result |
 | --- | --- |
 | `GET /api/inventory?scope=<id>` | 200 snapshot (5.3). `scope` defaults to `root`; must match `root`, `lsys:<name>` or `tenant:<name>` with name `[A-Za-z0-9._-]{1,63}` (a scope whose name has other characters is listed with `selectable: false`, 5.3) |
-| `GET /api/export?scope=<id>&format=json\|csv` | 200 attachment `jwicket-<host>-<scope>-<YYYYMMDDTHHMMSSZ>.<fmt>`; JSON is the snapshot, CSV is described in 5.8. When the configuration was not read, CSV is 409 and the JSON filename ends `-config-<status>` (5.8) |
+| `GET /api/export?scope=<id>&format=json\|csv` | 200 attachment `jwicket-<host>-<scope>-<YYYYMMDDTHHMMSSZ>.<fmt>`, with markers for fixture data and a missing security section (5.8); JSON is the snapshot, CSV is described in 5.8. When the configuration was not read, CSV is 409 and the JSON filename ends `-config-<status>` (5.8) |
 
 Errors, all `{"error": "<operator-safe message>", ...}`:
 
@@ -501,9 +501,9 @@ carries that group.
   not read, the JSON is still 200 (its body states `config.status`) and the filename gets
   `-config-<status>` before the extension.
 - CSV: first row `# J-Wicket policy inventory, read <read_at> from the committed configuration of
-  <hostname> as <user>; scope <scope>`; then a header row of 22 columns, `scope, kind, seq, from,
-  to, name, action, source, destination, application, inactive, group, inherited, log_init,
-  log_close, count, scheduler, description, application_implicit, dynamic_application, comment,
+  <hostname> as <user>; scope <scope>`, with the additions below; then a header row of 22 columns,
+  `scope, kind, seq, from, to, name, action, source, destination, application, inactive, group,
+  inherited, log_init, log_close, count, scheduler, description, application_implicit, dynamic_application, comment,
   pair_comment`; then one row per policy. The `inactive` column holds the reason; the `application`
   column shows an implicit `junos-defaults` or `any` (5.3), and `application_implicit` is `true`
   or `false`. `comment` is the rule's comment, then each comment inside it as `before <statement>:
@@ -514,6 +514,18 @@ carries that group.
   this is, and which the owner may veto in favour of writing them as `<U+XXXX>`).
 - CSV when the configuration was not read (`config.status` not `ok`): 409 `{error, config:
   {status, message}}` and no file, because an empty CSV would read as "no policies" (5.1).
+- CSV when the configuration was read but the scope has no security section
+  (`scope.security_present` is false, 5.3): still 200, with no policy rows. The first row gets
+  `, POLICIES NOT VERIFIED` after `inventory`, and ends by saying that the scope may have no
+  security configuration or the login class may hide it, so the file is not evidence that there are
+  no policies. JSON and CSV filenames get `-no-security-section` before the extension. When the
+  section was read and has no policies, the first row ends `; the security section was read and has
+  no policies` instead, and the filename has no marker.
+- Fixture data (`meta.fixture`, the development server only): the CSV's first row gets `, FIXTURE
+  DATA (synthetic, not read from a device)` after `inventory` and says `fixture configuration`
+  instead of `committed configuration`; JSON and CSV filenames start `jwicket-fixture-`.
+- The additions stay in the first row's one cell, so the header is always the second row and the 22
+  columns do not change.
 - The filename's host and scope parts keep only `[A-Za-z0-9._-]`.
 
 ### 5.9 Audit
@@ -840,7 +852,7 @@ criterion is met on a device. Test names are `Class.method` in the linked file.
 | AC-001-13 | No secret or device id in any inventory, export or response | `BranchFixtureTests.test_no_secret_or_device_id_in_serialised_inventory`, `InventoryTests.test_no_secret_in_any_response`, [`test_facts.py`](../../tests/test_facts.py): `ManagementTests.test_secret_never_returned_even_when_shaped_like_a_target` | Met (fixtures) |
 | AC-001-14 | Device identity per node; cluster status in both layouts; unrecognised reply is `unknown`; MNHA from configuration; `ha.checks` and the reason for each evidence combination | `SoftwareTests.*`, `ClusterTests.*`, `ReadSnapshotTests.test_mnha_detected_when_cluster_rpc_unsupported`, `ClusterHttpTests.test_cluster_scopes_and_ha`; [`test_ha_evidence.py`](../../tests/test_ha_evidence.py): `HaEvidenceTests.*`, `ClusterParserTests.*`; [`tests/js/ha.test.mjs`](../../tests/js/ha.test.mjs) | Met (fixtures). The standalone cluster reply is recorded on SRX4100 25.2R1-S1.4 (super-user and `read-only` classes); the cluster layout is not: Q-REL-01, Q-HA-01..03 |
 | AC-001-15 | Central management detected from active outbound-SSH clients, without the secret; a deactivated client is listed but does not count; deactivated MNHA is not reported | `ManagementTests.test_branch_outbound_ssh_client_without_secret`, `.test_unmanaged`, `.test_deactivated_client_is_listed_but_does_not_manage`, `MnhaTests.*` | Met (fixtures). Signatures: Q-MGMT-01 |
-| AC-001-16 | Exports: attachment, CSV layout, formula neutralising, filename sanitising, own throttle bucket | `InventoryTests.test_export_json_is_an_attachment`, `.test_export_csv`, `.test_export_bad_format_and_sign_in`, `.test_export_is_rate_limited`, `.test_export_right_after_loading_the_page_is_allowed`, `CsvInjectionTests.*`, `CsvTests.*` | Met (fixtures) |
+| AC-001-16 | Exports: attachment, CSV layout, formula neutralising, filename sanitising, own throttle bucket; missing security section and fixture data marked in title and filename; an empty list that was read stated in the title | `InventoryTests.test_export_json_is_an_attachment`, `.test_export_csv`, `.test_export_bad_format_and_sign_in`, `.test_export_is_rate_limited`, `.test_export_right_after_loading_the_page_is_allowed`, `CsvInjectionTests.*`, `ExportStateTests.*`, `CsvTests.*`, [`tests/js/csrf.test.mjs`](../../tests/js/csrf.test.mjs) | Met (fixtures) |
 | AC-001-17 | Read throttle per operator with `Retry-After`; a read that waits more than 5 s for the operator's device session gets 429 | `InventoryTests.test_reading_again_within_two_seconds_is_429`, `.test_rate_limit_is_per_operator`, `ReadThrottleTests.test_retry_after_rounds_up`; [`test_live.py`](../../tests/test_live.py): `SessionGuardTests.test_busy_device_session_is_429_not_a_queue` | Met (fixtures) |
 | AC-001-18 | Lost device session signs the operator out and closes the device session | `SessionLostTests.test_lost_device_session_signs_the_operator_out`, `.test_session_lost_mid_snapshot_closes_the_device_session` | Met (fixtures) |
 | AC-001-19 | Only allowlisted read-only RPCs can be sent | `AllowlistTests.test_allowlist_is_read_only`, `.test_check_rpc`, `UserSessionTests.test_disallowed_rpc_never_reaches_the_device`, `LocalSessionTests.test_disallowed_rpc_refused_before_pyez_is_touched` | Met (fixtures) |

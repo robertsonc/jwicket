@@ -165,7 +165,8 @@ make lab-install HOST=<lab device> USER=<device account> LISTEN=<listen address>
 
 CI runs the autospec, YAML, Ansible and actionlint checks as the `install-autospec`,
 `install-test`, `ansible` and `actionlint` jobs, builds the image in the `container` job, and runs
-`make reproduce`'s comparison as the `reproduce` job (name the interpreters you have in `PYTHONS`).
+`make reproduce`'s comparison as the `reproduce` job (name the interpreters you have in `PYTHONS`, as
+commands or as paths without spaces).
 `make lab-install` is the only target here that contacts a device; it is a dry run unless
 `APPLY=1`, and even then it writes nothing until you type the lab device's host name
 ([docs/install.md](docs/install.md)).
@@ -184,6 +185,9 @@ non-empty password: `admin` and `auditor` in `branch` (the auditor's class is de
 configuration read, to show how a denied read looks), `admin` and `lsys-a-admin` in
 `cluster-lsys`. It is a demonstration harness, not an authentication test. Never point it at a
 network.
+
+`--re-busy 20,20,90,20` scripts the routing-engine load that Spec 004 section 5.8 reacts to, one busy
+percentage per 5 s with the last one repeating; `--re-busy unknown` runs without a CPU source.
 
 ## Release a lab pre-release
 

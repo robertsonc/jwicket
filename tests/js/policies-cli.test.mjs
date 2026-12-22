@@ -123,3 +123,10 @@ test('only a resolved, included single host fills an IP placeholder', () => {
     assert.equal(check(source).src, null);
   }
 });
+
+test('the explainer puts one plain spelling of an address into the command, whatever was typed', () => {
+  for (const [typed, want] of [['10.10.3.4', '10.10.3.4'], ['[2001:DB8:0::1]', '2001:db8::1'], ['fe80::1%eth0', 'fe80::1'], ['::1%x; request system reboot', '::1'],
+    ['010.0.0.1', null], ['10.0.0.0/8', null], ['10.0.0.*', null], ['[2001:db8::1]:443', null], ['', null]]) {
+    assert.equal(pol.flowAddress(query, typed), want, typed);
+  }
+});

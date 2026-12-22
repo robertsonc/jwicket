@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as pol from '../../src/jwicket/static/js/views/policies.js';
+import * as query from '../../src/jwicket/static/js/query.js';
 
 const ch = (cp) => String.fromCodePoint(cp);
 const LS = ch(0x2028);
@@ -112,4 +113,11 @@ test('UI-001-03: limit extra copies without silently truncating a path or losing
   assert.deepEqual(plan.paths[1].globals, []);
   assert.deepEqual(plan.remaining, [4, 5]);
   assert.deepEqual(plan.order, [0, 1, 3, 2, 4, 5]);
+});
+
+test('liveSessions: one backup copy without an identifier does not hide the other rows without one (#141)', () => {
+  const at = (location, state) => ({ id: null, session_id: null, location, state, policy: 'web', in: { bytes: 1 }, out: null });
+  const rows = [at('node0', 'Active'), at('node0', 'Active'), at('node1', 'Backup')];
+  const live = pol.liveSessions({ query, store: { scope: 'root', sessionsLast: { sessions: { status: 'ok', rows } } } });
+  assert.deepEqual([live.counts.get('web'), live.total, live.backups], [2, 2, 1]);
 });

@@ -125,6 +125,7 @@ session` output visible with powerful inline, live filtering. Read-only.
 | Request | Purpose |
 | --- | --- |
 | `GET /api/sessions?src=&dst=&sport=&dport=&proto=&app=&iface=&limit=&scope=root` | Filtered session list, count and gauge (`rows=list`, the default) |
+| `GET /api/sessions?view=overview` | The same list, marked as the Overview's background read so that pressure can pause it first (5.8.3). The only accepted value of `view` |
 | `GET /api/sessions?scope=root&rows=none` | The table-wide summary only, no list and no filters: the Overview's gauge (5.2) |
 | `GET /api/logs/sources` | Where logs are on this device |
 | `GET /api/logs?source=file:<name>&cursor=&lines=&contains=&exclude=` | Tail a syslog file (`file=<name>` is accepted as a short form; default `messages`) |
@@ -190,7 +191,7 @@ other key is ignored):
 
 | Query key | RPC parameter | Accepted value |
 | --- | --- | --- |
-| `src` | `source-prefix` | IPv4/IPv6 address or prefix; host bits are cleared (`10.10.3.4/16` becomes `10.10.0.0/16`); a bare address becomes /32 or /128 |
+| `src` | `source-prefix` | IPv4/IPv6 address or prefix; host bits are cleared (`10.10.3.4/16` becomes `10.10.0.0/16`); a bare address becomes /32 or /128. Brackets, a zone ID (`%eth0`) or an IPv4 part with a leading zero (`010.0.0.1`) is 400 on every Python; the browser takes brackets and a zone ID off before it sends an address, and reports a leading zero inline |
 | `dst` | `destination-prefix` | Same |
 | `sport`, `dport` | `source-port`, `destination-port` | 1 to 65535 (the RPC's range, 7.1). `0` is 400 "port 0 cannot be filtered on the device" |
 | `proto` | `protocol` | `ah egp esp gre icmp icmp6 igmp ipip ospf pim rsvp sctp tcp udp` (the keywords the CLI reference lists, any case), or 0 to 255 |
@@ -238,6 +239,19 @@ The matching count is the summary's `displayed-session-count` (what a filtered s
 with no filters and no such element, it is the summary's `active-sessions`. Each is summed over the
 SPUs of one node; on a chassis cluster the largest node's value is used, because each node holds a
 copy of every session (section 7.5).
+
+**The match guard is not the row limit.** Both are 500 by default, but they act at different points:
+
+| | Match guard (`max_listed`) | Row limit (`limit`) |
+| --- | --- | --- |
+| Set by | J-Wicket; no parameter changes it | The request |
+| Value | `MAX_UNFILTERED` (500) at normal pressure, 200 at elevated or unknown, 100 on every node at high | Default 500, clamped to 1..2000 |
+| Applied | Before the list RPC, to the matching count, filtered or not | After the whole list is read and parsed, to its sessions |
+| When exceeded | No list RPC: `refused` (at high pressure, the pressure 429) | `ok` with the first `limit` sessions and `truncated: true` |
+| Protects | The routing engine | The browser |
+
+So `limit=2000` does not make a table of 600 matches listable, and `limit=50` with 300 matches still
+makes the device send all 300.
 
 **The guard fails closed** ([`live._guard`](../../src/jwicket/live.py)). A denied or unsupported
 summary gives `sessions` `{status: denied | unsupported, message, rows: []}` and no list RPC: the
@@ -352,7 +366,7 @@ checked against the complete list, even when the caller requests fewer rows.
 
 | Key | Meaning |
 | --- | --- |
-| `id` | `<location>:<session-id>` when a location is known, else the session id; unique within a reply even when both cluster nodes report the same session |
+| `id` | `<location>:<session-id>` when a location is known, else the session id; unique within a reply even when both cluster nodes report the same session. `null` when the row has no `session-identifier`, whatever its `location` (#141): the Sessions table cannot key such a row, so it leaves it out and a notice says how many, and Zone pairs counts it as missing (Spec 009 section 6.2) |
 | `session_id`, `location` | Device session id; `node0`, `node1`, an SPU label such as `on FPC0 PIC1:`, or both |
 | `status`, `state`, `validity` | Three fields, one element each ([`sessions._session`](../../src/jwicket/junos/sessions.py)); by the owner's decision of 2026-11-26 ("Yes, separate column"), State stays the HA state only and the session's validity is its own field and its own column. `status` from `status`. `state` is the HA state, from `session-state` only, else `null`: the 24.4R2 YANG describes that element as the HA state (Spec 005 DF-05), and Juniper's extensive CLI sample shows `State: Backup` beside `Session State: Valid` for one session (Spec 005, concept `session-state-status`); that `state` holds an HA role is **inferred** from those two sources. `validity` from `sess-state` only, else `null`; that it is the CLI's "Session State" is **inferred** from its name and value. Both recorded lists are brief-style and carry `status` (`Normal`) and `sess-state` (`Valid`) in every row, and no `session-state` (**verified**, [SRX4100](../../tests/fixtures/recorded-srx4100-25.2R1-S1.4/get-flow-session-information.xml), [vSRX](../../tests/fixtures/recorded-vsrx-24.4R2-S3.5/get-flow-session-information-filtered.xml)), so on them `state` is `null` and `validity` is `Valid` ([`test_recorded.py`](../../tests/test_recorded.py), [`test_recorded_vsrx.py`](../../tests/test_recorded_vsrx.py)). Which output styles, platforms or cluster replies carry `session-state`, and what `sess-state` values other than `Valid` mean: **unknown** (Q-REL-01). In the browser ([`views/sessions.js`](../../src/jwicket/static/js/views/sessions.js)) the status dot and the Validity column treat `Valid` (or no validity) as normal and any other value as amber; State (the HA state) never colours the dot, is named in the dot's label and shown in the detail panel beside Validity, and its HA-role check (`sessionRole` in [`query.js`](../../src/jwicket/static/js/query.js)) matches only `Active` or `Backup` in `state` and `status` and never reads `validity`. The query language has `validity` (alias `sess-state`) beside `state` (alias `status`) |
 | `policy`, `policy_index` | `name/index` split on the last `/`; index `null` when absent. The documented `name/n` form (for example `pre-id-default-policy/n`) gives policy `name` and index `null`, since what `n` means is not documented; `N/A` stays whole |
@@ -470,6 +484,9 @@ stateDiagram-v2
 - The cursor is the line count and a SHA-256 prefix of the last line. When the window slides, the
   search finds the most recent identical line, so repeated identical lines can be skipped. Lines
   that rotated out between two polls are not recovered; `reset` says so.
+- An empty file has no last line, so its `cursor` is null. The browser then drops the cursor it
+  holds, and its next read sends none and starts at the file's first line. It announces a rotation
+  once, and marks it in the stream before the first line shown after it.
 
 **On-box report** (`source=report`): `type` is one of `session-all` (default), `session-close`,
 `session-create`, `session-deny`, `screen`, `idp-all`, `utm-all`, `ipsec-vpn`, `threat`, `all`, and
@@ -573,7 +590,8 @@ to audit a reply no device read produced).
   It distinguishes a newly completed list from a later cache hit for Zone pairs. A second waiter, a
   timeout or a read that ends without a payload gets the busy 429. Ending the web session wakes
   the waiter without handing it the result. For later requests the window still starts when the
-  original read began. See [`SlowListTests`](../../tests/test_live.py) for the slow-list cases.
+  original read began. See [`SlowListTests`](../../tests/test_live.py) for the slow-list cases and
+  [`test_session_tabs.py`](../../tests/test_session_tabs.py) for a reading tab that closes, fails or signs out.
 - If the waiter times out while its identical Sessions list is still pending, the busy 429 also
   carries `join_age_ms`, elapsed monotonic milliseconds since that list's admission. Other busy
   responses omit it. It carries no query, identifier or result. The five-second wait bound and
@@ -584,22 +602,25 @@ to audit a reply no device read produced).
   Retry-After if that is longer. Before session lists were paced, the browser polled every 5 s and
   aimed its first retry after a busy reply at the end of the list still running, estimated from the
   previous read of the same query, so that the retry joined the list instead of starting another.
-  At the paced rhythm a [replay model](../../tests/js/sessions-join.test.mjs) of two tabs of one web
-  session for an hour, on measured browser read times, found no aim that helps on both platforms:
-  - On 21 vSRX reads of 20 to 24 s
-    ([B series](../evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt);
-    210 scenarios), the paced retry started 12,679 lists. A retry aimed 4 s before the estimated
-    end started 15,392 (21 % more), and one aimed 2.5 s before it started 12,774 (0.7 % more).
-  - On the 146 complete unfiltered SRX4100 reads of 5 to 13 s from the
-    [15 December interval test](../evidence/2026-12-15-session-polling/operator-report/data/srx4100_interval_browser_reads.txt)
-    (1,460 scenarios), the paced retry started 231,658 lists. The 4 s aim started 221,743 (4.3 %
-    fewer), and the 2.5 s aim started 240,987 (4.0 % more).
+  The paced rhythm retired that estimate. A [replay model](../../tests/js/sessions-join.test.mjs) of two
+  tabs of one web session for an hour, on measured browser read times, shows that what it would save
+  depends on the aim (percentages compare it with the paced retry):
 
-  So the estimate was retired, and a busy reply costs that tab one paced wait of staleness and no
-  device read. Two tabs of one web session that do not overlap each read the table: on the SRX4100
-  durations, two tabs started about 1.5 times the lists of one (about 159 an hour against 106; model,
-  not measured). Browser read times stand in for acquisition times here; Q-LOAD-02 still needs live
-  traces.
+  | Read times | Scenarios | One tab | Two tabs, paced retry | Retry 4 s before the estimated end | Retry 2.5 s before it |
+  | --- | --- | --- | --- | --- | --- |
+  | 21 vSRX reads of 20 to 24 s ([B series](../evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt)) | 210 | 8,240 lists | 12,359 | 11,073 (10.4 % fewer) | 12,720 (2.9 % more) |
+  | 146 complete unfiltered SRX4100 reads of 5 to 13 s ([15 December interval test](../evidence/2026-12-15-session-polling/operator-report/data/srx4100_interval_browser_reads.txt)) | 1,460 | 154,290 lists | 221,092 | 220,914 (0.1 % fewer) | 234,854 (6.2 % more) |
+
+  These figures replace the ones the estimate was retired on (12,679, 15,392 and 12,774 lists; 231,658,
+  221,743 and 240,987). That model gave a tab's second busy reply in a row a 15 s wait, where the view
+  keeps the last list's pace. The 4 s aim is therefore no longer worse on the vSRX times.
+- A busy reply costs that tab one paced wait of staleness and no device read. Two tabs of one web
+  session that do not overlap each read the table: two tabs start about 1.4 times the lists of one on
+  the SRX4100 times (about 151 an hour against 106) and 1.5 times on the vSRX times (59 against 39).
+  This is a model, not a measurement. Browser read times stand in for acquisition times, and Q-LOAD-02
+  still needs live traces. [`TwoTabCountTests`](../../tests/test_session_tabs.py) runs the real handlers
+  in virtual time at 9.23 s and 23 s and starts the same lists as the model. Nothing in this section
+  brings the two tabs together; open question 23 proposes what could.
 - A different request within the floor still gets the rate 429.
 - At most one stored read per endpoint (and log source) per web session, never shared between web
   sessions (login classes differ). It is not used after its window, and it is dropped when a request
@@ -675,7 +696,7 @@ instead of sending `get-route-engine-information` (5.8.2), and a gated read at `
 hysteresis and degrade table are otherwise those of 2026-11-27. Section 5.8.6 adds the Junos
 features that bound management-plane load without J-Wicket, and says what they do not cover.
 
-**Implemented for Sessions in [#168](https://github.com/robertsonc/jwicket/issues/168).**
+**Implemented for Sessions, Logs and the Overview in [#168](https://github.com/robertsonc/jwicket/issues/168).**
 [The daemon](../../src/jwicket/app.py) starts one local sampler after binding and signals it to stop at
 shutdown. Fixture servers use normal admission unless a test supplies a level. Without a working local
 source the daemon uses `unknown`. It also ages the last sample on admission in case the sampler stalls.
@@ -690,12 +711,21 @@ the cost-based suggestion of at least 15 s. Gauge-only requests retain a separat
 remains anchored to read start and excludes reads admitted under another level. A raised floor can
 therefore return a rate 429 after ordinary reuse expires.
 
-The API currently shares only the coarse level on Sessions reads and pressure refusals. The richer
-metadata in 5.8.4 awaits review under open question 15. The log and Overview-specific policies, RPC
-sampling fallback and rendered browser checks remain open. The Overview uses the common Sessions
-guard. During a pressure hold the Sessions view shows the prior list as stale, keeps the gauge
+The Overview marks its background list `view=overview`, which is refused at every level but `normal`
+(the marker only ever refuses more). A whole log file is refused at `high` before the configuration
+read that would check its name, and again if the level rose while it waited. Report and buffer reads
+are never refused: at `high`, with no log-sources answer cached, they go out without one. An older
+answer is served with its own `sources.read_at`.
+
+The API shares only the coarse level, in the `meta` of every Spec 004 response and in pressure
+refusals. The richer metadata in 5.8.4 awaits review under open question 15, and so does the RPC
+sampling fallback, whose level would come from one operator's own read. P1 to P14 are constants in
+the code, not settings. During a pressure hold the Sessions view shows the prior list as stale, keeps the gauge
 on its own summary request and breaks the row comparison across the gap. An idle view waits for
-activity to resume before starting another read. [Fixture tests](../../tests/test_pressure_admission.py) cover the first slice. Q-LOAD-04
+activity to resume before starting another read. The read-progress clock leaves out the time a read
+waits for a hidden or idle tab. Fixture tests cover
+[session lists](../../tests/test_pressure_admission.py), [the other reads](../../tests/test_pressure_reads.py) and
+[the Logs and Overview views](../../tests/js/pressure-views.test.mjs). Q-LOAD-04
 still has to establish B3, B6 and real-device backoff. No device qualification changes here.
 
 **Two layers.** Both run on the SRX; the browser only obeys what it is told.
@@ -803,7 +833,10 @@ not in the table: they are browser-side downloads of what the tab already holds
 
 - The browser honours the list's `Retry-After` independently of gauge requests. The
   [hold-off key](../../src/jwicket/static/js/api.js) separates `rows=none` from lists on the same
-  path ([tests](../../tests/js/api-holdoff.test.mjs)). The Overview still spaces its reads 1.6 s apart.
+  path, and a pressure refusal of `view=overview` from the Sessions view's own list
+  ([tests](../../tests/js/api-holdoff.test.mjs)). The Overview still spaces its reads 1.6 s apart. Logs
+  and the Overview get a held read's refusal at once, unsent, so they say "paused" rather than
+  "reading".
 - After a pressure 429, [Sessions](../../src/jwicket/static/js/views/sessions.js) sets a monotonic
   list deadline using the longer of the paced wait and `Retry-After`. Increasing the selected floor
   can extend that deadline. A single timer waits the shorter of 15 s and the remaining hold.
@@ -851,14 +884,16 @@ A gated read refused for pressure answers HTTP 429 with header `Retry-After: 30`
 In the browser, on Sessions, Logs and the Overview's health tile, per
 [ADR 0004](../adr/0004-no-sample-data.md) and [ADR 0010](../adr/0010-usable-without-knowing-junos.md):
 
-- `elevated` and `unknown` show an amber notice that explains the 200-match cap and whether
-  the routing engine is busy or its load is unavailable. The paced interval still applies.
+- On Sessions, `elevated` and `unknown` show an amber notice that explains the 200-match cap and
+  whether the routing engine is busy or its load is unavailable. The paced interval still applies. On
+  Logs and the health tile `elevated` is amber too and names what is slowed or paused there.
 - `high`: a red line, "The routing engine is very busy, so J-Wicket has paused the full session
   list. The count and the gauge still update. Narrow the filter to 100 sessions or fewer to list
   them here." With the CLI command alongside (ADR 0010): `show security flow session summary`,
   then a narrow `show security flow session` filter. The
   last rows stay on screen, dimmed, with their age ("as of 05:40:58"), held in the tab's memory only.
-- `unknown`: a grey line, "J-Wicket cannot read the routing engine's load on this device, so it is
+  Logs says instead that log files are paused, what is still read, and `show log <file> | last 100`.
+- `unknown`, on Logs and the health tile: a grey line, "J-Wicket cannot read the routing engine's load on this device, so it is
   reading less often, as if the routing engine were busy."
 - The line never says J-Wicket caused the load, and the state is announced once to assistive
   technology, not on every poll.
@@ -871,6 +906,7 @@ In the browser, on Sessions, Logs and the Overview's health tile, per
 | `ctypes` is missing and veriexec or the login class stops `/sbin/sysctl` | No `cp_time` | `loadavg`, then `rpc` (5.8.2); the source in use is logged and in `meta` |
 | Load average lags a burst (it is a one-minute smoothed run-queue count) | `loadavg` reacts late | No short window on that source; the latency signal; Q-LOAD-04 phase 1 measures the lag |
 | The sampler thread stops or hangs | The level goes stale | A sample older than P11 makes the level `unknown`, reads slow as at `elevated`, and the daemon logs it |
+| A list RPC times out (`rpc_timeout_s`) | J-Wicket stops waiting and frees the list slot. The operator's NETCONF session stays open, so the device may still be building that reply when another operator's list starts | The slot counts the daemon's own calls, not work left on the device. The operator who timed out is paced by the length of that read (5.5). Whether Junos goes on after a client timeout is **unknown** (not measured in [phase 2](../evidence/2026-12-07-srx4100-re-load-phase2/README.md#not-covered)); holding the slot longer after a timeout is an owner decision |
 | J-Wicket's own list pull trips the short window | The level flips every poll | P8 consecutive samples; the sustained window; P7 margin; P9 dwell; one step at a time. AC-004-37 counts level changes at a steady load |
 | One saturated CPU under a low all-CPU average (mgd, **inferred**) | CPU says `normal` while mgd is slow | The latency signal |
 | A sample times out | No figure | Counts as `high` (5.8.2) |
@@ -907,6 +943,8 @@ device read. It is a J-Wicket operator aid within the existing Sessions view. It
 parity row. Opening the panel does not initiate a read. The table, Zone pairs and detail share
 the same poll. The polling schedule, query, guard, concurrency limits and audit policy stay as in
 5.2 and 5.5. No additional RPC, route, setting, persistence or reporting destination is involved.
+The panel ends with the Zone pairs log, described in
+[Spec 009 section 15](009-zone-pairs.md#15-qualification-needed).
 
 Every HTTP 200 session **list** payload has an opaque `meta.sample_id` for the original attempt and
 a `meta.timing_ms` object. A joined response and a cache hit keep the original values. The random
@@ -930,7 +968,9 @@ failed attempts or zero elapsed time, and 0 when skipped. Each stage calls the a
 once. The filtered count and the row list have the same Junos RPC name. A cached gauge skips
 the extra unfiltered count. Compare these attempts with the independent RPC log in Q-LOAD-02
 to establish actual on-device execution. HTTP errors and summary-only reads omit this field.
-An absent count is unknown, even when the response is an error.
+An absent count is unknown, even when the response is an error. A list request answered 429 for a
+busy list slot or for pressure, or 401 for a lost device session, can already have sent its summary,
+gauge or list. Set those calls and the summary-only reads apart when reconciling with a device log.
 
 The original counts travel with the sample ID. Keep one copy per ID when totaling observations.
 The panel shows the latest counts even in percentile mode. **New RPC attempts** is zero for
@@ -956,7 +996,10 @@ handler thread. Omit unavailable stages. An empty object means no CPU readings w
 Each delivery may also carry `encode-thread-cpu` in `Server-Timing`. The panel shows the latest
 read, list RPC and encoding CPU durations even in percentile mode. The lab driver retains each
 available stage and the per-delivery encoding cost. See the [CPU test plan](../test-plans/session-thread-cpu.md)
-for the limits of attribution. Other threads and processes require independent measurements.
+for the limits of attribution. The NETCONF library receives a reply on threads of its own, so their
+CPU is in no stage, `list_rpc` included. That work, waiting and other processes are **unattributed**,
+never reported as zero: the panel says so, and the lab driver records each stage's elapsed time
+beyond the handler's CPU as `unattributed_ms`. Other threads and processes require independent measurements.
 
 The browser measures the final fetch attempt through response headers, then body consumption
 including UTF-8 decoding, JSON parsing, and synchronous view work. Headers include time waiting
@@ -1307,7 +1350,7 @@ requirement has been signed off against AC-004-20 yet.
 | ID | Requirement | Status |
 | --- | --- | --- |
 | UI-004-01 | One query language for Sessions, Logs and Policies: `OR`/`or`/`\|\|`, `AND`/`and`/`&&` or juxtaposition, `NOT`/`not`/`-`/`!`, parentheses, `key op value` with `= != >= <= > < ~` (`~` regex, browser only), `key:value`, bare text, quoted strings, `/regex/flags` (run in J-Wicket's linear-time matcher; lookaround and back-references refused, section 9), `v1\|v2` alternatives, CIDR-aware addresses, sizes with k/M/G, durations with s/m/h, `*` wildcards. Parse errors inline with position, never thrown | Engine |
-| UI-004-02 | Pushdown planner: only positive, top-level AND-ed `=`/`:` terms on device-capable keys go to the device (Sessions: `src dst sport dport proto app iface`; log files: up to 4 plain words to `contains`, negated words to `exclude`; reports: an `expression`). Everything else filters in the browser. Each term is a chip, "device" in the colour scheme's accent (green in the default HPE scheme) or sky "browser", and one sentence explains the split | Engine; chips built (fixtures), not signed off. 2026-11-29 check: Partial |
+| UI-004-02 | Pushdown planner: only positive, top-level AND-ed `=`/`:` terms on device-capable keys go to the device (Sessions: `src dst sport dport proto app iface`; log files: up to 4 plain words to `contains`, negated words to `exclude`; reports: an `expression`). An address goes out in one plain spelling (no brackets or zone ID, IPv6 compressed and lower-case) while the query stays as typed. Everything else filters in the browser. Each term is a chip, "device" in the colour scheme's accent (green in the default HPE scheme) or sky "browser", and one sentence explains the split | Engine; chips built (fixtures), not signed off. 2026-11-29 check: Partial |
 | UI-004-03 | Autocomplete for keys, operators and known values (zones, policies, applications, interfaces from the inventory and current data), keyboard navigable | Engine (`suggest`); widget built (fixtures), not signed off. 2026-11-29 check: Partial |
 | UI-004-04 | Sessions polls on Auto (three times `read_s` rounded up, at least 15 s), with optional 30 s and 60 s floors. Logs default to 5 s with 2, 5, 10 and 30 s choices. Both honour `meta.min_interval_s`; pause and resume; polling stops while the tab is hidden; 429 `Retry-After` is honoured; a LIVE/PAUSED pill and the last read time are always visible | Shell API module; built (fixtures) in the views, not signed off. 2026-11-29 check: **Fail** (the read time and the LIVE/PAUSED pill are not always visible) |
 | UI-004-05 | View, filters and selection live in the URL hash, never in storage. Saved queries (query text only) may be kept in `localStorage` after an explicit "Save query"; never device data. Query text can name addresses, policies and users, so this is open question 14 for the security reviewer | Shell (hash routing); saved queries built (fixtures), not signed off. 2026-11-29 check: Partial (a saved query outlived sign-out; open question 14) |
@@ -1326,7 +1369,7 @@ requirement has been signed off against AC-004-20 yet.
 | UI-004-16 | Chassis clusters: "hide backup copies" on by default, using `location` and any state in `extra`; the count of hidden copies shown | Built (fixtures, `cluster-lsys`); not signed off. A copy is a backup when the device marks it Backup, or (**inferred**) when its byte and packet counters in both directions are all present and zero while another copy of the same session id on another node has traffic; a copy with a missing or invalid counter stays visible as a possible primary ([`query.sessionCopies`](../../src/jwicket/static/js/query.js)) |
 | UI-004-17 | Facets: top 8 by source, destination, destination port, application, policy, interface over the current result; click to filter, Alt-click to exclude | Built (fixtures); not signed off. 2026-11-29 check: Pass |
 | UI-004-18 | Detail panel: flow diagram client, ingress interface and zone, SRX with policy and NAT translation in both directions, egress interface and zone, server; both wings' counters; timeouts; state (HA) and validity, side by side; location; `extra` fields; live bytes sparkline; "Open policy"; "Show logs for this session" (Logs with `session:<id>` or the 5-tuple); "Copy as CLI" `show security flow session session-identifier <id>` built from a validated numeric id | Built (fixtures); not signed off. "Copy as CLI" is offered only for an id of 1 to 20 digits on node 0, node 1 or no node; the match-policies command only when both addresses are single hosts, the ports are 1 to 65535, the zone names are plain and no value holds a hidden or control character or a line break |
-| UI-004-19 | Export the current filtered view as CSV or JSON in the browser, stamped with device, user, read time and the query | Built (fixtures); not signed off. 2026-11-29 check: Pass |
+| UI-004-19 | Export the current filtered view as CSV or JSON in the browser, stamped with device, user, read time and the applied query. A query with an error is a draft: the bar keeps it with its error, and the rows, the exports and the URL hash stay on the last query that parsed, which the view names | Built (fixtures); not signed off. 2026-11-29 check: Pass (before the draft rule). Draft rule: [`draft-query.test.mjs`](../../tests/js/draft-query.test.mjs) |
 
 **Logs view** (`/api/logs/sources`, `/api/logs`)
 
@@ -1334,11 +1377,11 @@ requirement has been signed off against AC-004-20 yet.
 | --- | --- | --- |
 | UI-004-30 | Source picker from `sources.files` (name, contents, match, structured-data, assumed, inactive) and `sources.databases` (with `note`, `supported` and `disabled`) | Built (fixtures, `branch`, `log-states`, `cluster-lsys`); not signed off. A deactivated file, the assumed `messages`, a report `note`, a report that needs Junos 23.1R1, `logging disabled` and the buffer's mode each have their own label |
 | UI-004-31 | A "Where are my traffic logs?" card from `sources.traffic`: mode, whether configured or the documented default and its basis, a deactivated mode or report, `disabled`, streams with hosts, RADIUS servers and local stream files, on-box reporting, and the `where` sentence. Off-box streaming is said plainly with the stream host | Built (fixtures, `log-states`); not signed off. It also shows the configured `security log format` verbatim, or "not set" |
-| UI-004-32 | Toolbar: query bar; event family toggles with counts (Flow create, Flow close, Flow deny, Screen, IDP, VPN (KMD), Commit/CLI (UI_*), Auth (sshd/login), SNMP, Chassis, Other); Follow; wrap; pause; lines in window | Engine (`FAMILIES`); built (fixtures) in the view, not signed off. 2026-11-29 check: Pass |
+| UI-004-32 | Toolbar: query bar; event family toggles with counts (Flow create, Flow close, Flow deny, Screen, IDP, VPN (KMD), Commit/CLI (UI_*), Auth (sshd/login), SNMP, Chassis, Other); Follow; wrap; pause; lines in window. An `age` term is measured from the last live read, whether or not it returned lines: lines leave or enter the view, counts, histogram and exports as they pass the age. Pause stops that and resume catches up. A `time` term, and the start or `since` sent to the device, do not move | Engine (`FAMILIES`); built (fixtures) in the view, not signed off. 2026-11-29 check: Pass; ages added later, with [Node tests](../../tests/js/logs-age.test.mjs) |
 | UI-004-33 | Histogram above the stream, events per time bucket stacked by family, in SVG; brushing adds a `time` filter, double-click clears | Built (fixtures); not signed off. 2026-11-29 check: Pass |
 | UI-004-34 | Virtualised monospace stream; every visible line tokenised by `logparse.tokenize` and highlighted by token type (`ts host daemon pid tag sdid key val ip port arrow proto zone policy iface nat num str bad good user text pri`); tokens concatenate back to the exact line | Engine; built (fixtures) in the view, not signed off. 2026-11-29 check: Pass |
 | UI-004-35 | Click any token to filter by it, Alt to exclude; search matches marked | Built (fixtures); not signed off. 2026-11-29 check: Pass |
-| UI-004-36 | Decoded panel: for RT_FLOW lines (structured data and BSD text) a one-sentence decode, the field table, and a session timeline (CREATE, CLOSE, DENY with the same session id) with a link to the live session if it is in the last Sessions poll; generic lines as a key/value table; "Copy line" | Engine (`decode`); built (fixtures) in the view, not signed off. 2026-11-29 check: Partial |
+| UI-004-36 | Decoded panel: for RT_FLOW lines (structured data and BSD text) a one-sentence decode, the field table, and a session timeline (CREATE, CLOSE, DENY with the same session id) with a link to the live session if it is in the last Sessions poll and that read began after the line; a read that is older, too close to call or not comparable (the line's time zone is not known) says so and offers a lookup with nothing selected; generic lines as a key/value table; "Copy line" | Engine (`decode`); built (fixtures) in the view, not signed off. 2026-11-29 check: Partial |
 | UI-004-37 | Close-reason badges from the verified list in 7.11; unknown reasons shown verbatim; deny events styled as denies, not as a close reason | Built (fixtures); not signed off. Badges coloured by J-Wicket's grouping (7.11), with the same badge on the session timeline and a group dot in the Reasons facet (open question 8) |
 | UI-004-38 | File tail: when not following, a "N new lines" pill; `reset: true` shows a visible rotation notice; `dropped > 0` says how many matching lines were not returned | Built (fixtures); not signed off. 2026-11-29 check: Partial (`reset: true` not exercised: no fixture rotated a file then; `branch` now does, see [tests/fixtures/README.md](../../tests/fixtures/README.md#cases-for-the-ac-004-20-browser-check)) |
 | UI-004-39 | Report and buffer: live by moving `start` (or `since`) to the newest line's time and removing duplicates | Built (fixtures); not signed off. 2026-11-29 check: Pass |
@@ -1374,7 +1417,8 @@ per poll under about 8 ms for 2,000 rows on a laptop.
   addresses and commands other administrators typed (`UI_CMDLINE_READ_LINE`). With the
   `lab-token` backend reads run as the daemon's account (in the spike, a super-user class), which
   is why that backend is loopback-only and labelled.
-- **Protecting the routing engine.** Refusal above 500 matching sessions; row cap 2,000; log
+- **Protecting the routing engine.** Refusal above 500 matching sessions at normal pressure, and
+  above a lower cap otherwise (sections 5.2 and 5.8.3); row cap 2,000; log
   window 5,000 lines; returned lines capped at 2,000; 1.5 s minimum per endpoint and source per
   operator, also while the log sources cannot be read; a failed sources read cached; every
   parameter checked before any device read; one RPC at a time per operator, waiting at most 5 s;
@@ -1461,7 +1505,7 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-13 | Report read; type, expression length and characters, times and count validated; a first read sends `descending` and returns the lines oldest first; on a release before 23.1R1 the answer is `unsupported` without an RPC | `ReportHttpTests.test_report_read_and_validation`, `.test_first_report_read_asks_for_the_newest_records`, `ReportReleaseTests.test_old_release_report_read_is_unsupported_without_an_rpc`, `ModeAndExpressionTests.test_expression_validation` | Met (fixtures; the populated text layout also on replies recorded on SRX4100 25.2R1-S1.4, `RecordedTextLayoutTests` in `test_logs_report.py`). Other releases' layout: Q-REL-01. Default order: Q-LOG-01 |
 | AC-004-14 | Buffer events and rendered lines; `since` format enforced; `self_noise` present | `ModeAndExpressionTests.test_buffer_events_shape`, `LiveHttpTests.test_event_mode_buffer_source` | Met (fixtures) |
 | AC-004-15 | Query language, typed comparisons, CIDR matching, sessions/logs/policies fields; user regular expressions run in the linear-time matcher with the browser's answers (section 9) | [`regexvm.test.mjs`](../../tests/js/regexvm.test.mjs) (differential against the engine, the 97 hunt patterns, linear time at 512 to 2,048 characters, refusals); [`query.test.mjs`](../../tests/js/query.test.mjs): the "regular expressions: ..." tests, "terms: key:value, key=value, comparisons, bare values", "CIDR-aware address matching (IPv4 and IPv6)", "sizes, durations and integer comparisons", "logs fields over parsed lines: severity order, NAT, time and age", "FIELDS cover each view with typed keys and getters", and the rest of the file | Met (unit) |
-| AC-004-16 | Pushdown planner for sessions, log files and reports, with the 256-byte AND-prefix fallback | `query.test.mjs`: "sessions pushdown: positive top-level AND-ed ":"/"=" terms on device keys", "sessions pushdown keeps negations, ORs, alternatives, wildcards, ranges and bad values in the browser", "logs file pushdown: contains / exclude, at most 4 terms of 120 characters", "logs report pushdown: the J-Web expression syntax", "logs report pushdown falls back to the largest AND-prefix within 256 bytes", "time terms set report start/stop and the buffer "since", and stay in the browser" | Met (unit) |
+| AC-004-16 | Pushdown planner for sessions, log files and reports, with the 256-byte AND-prefix fallback | `query.test.mjs`: "sessions pushdown: positive top-level AND-ed ":"/"=" terms on device keys", "sessions pushdown keeps negations, ORs, alternatives, wildcards, ranges and bad values in the browser", "logs file pushdown: contains / exclude, at most 4 terms of 120 characters", "logs report pushdown: the J-Web expression syntax", "logs report pushdown falls back to the largest AND-prefix within 256 bytes", "time terms set report start/stop and the buffer "since", and stay in the browser", "address spellings: ..." (two tests); the server's half of the same table: `test_live.py` `AddressSpellingHttpTests` | Met (unit) |
 | AC-004-17 | Every corpus line tokenises back to exactly itself | [`logparse.test.mjs`](../../tests/js/logparse.test.mjs): "every corpus line tokenises back to exactly itself", "tokenisation stays lossless on every prefix of every corpus line, and with hints" | Met (unit) on 46 documentation lines and the development-server corpus |
 | AC-004-18 | RT_FLOW decoding (structured data, BSD text across releases, buffer), other families, formats | `logparse.test.mjs`: "every documented RT_FLOW line decodes with the right session id, 5-tuple, policy, zones and NAT", "every dev-server RT_FLOW line decodes correctly (structured data, BSD text and buffer)", "RT_FLOW BSD positional bodies across releases (24.4 template, NAT rule types, LSYS)", "RFC 5424: PRI severity and facility, SD-ID, no SD-ID, bracketless, no PRI", "BSD: default, explicit-priority, year and millisecond time formats, year inference", "decode: screen, IDP, commit, configuration mode, login, VPN, link" | Met (unit) |
 | AC-004-19 | Own-read detection: `UI_NETCONF_CMD` lines of the signed-in user only | `logparse.test.mjs`: "isSelfRead: UI_NETCONF_CMD lines of the signed-in user only" | Met (unit); hiding in the view open |
@@ -1475,21 +1519,21 @@ in [`test_live.py`](../../tests/test_live.py) unless another file is named.
 | AC-004-27 | `/api/health` needs sign-in, allows one read per 5 s per operator with `Retry-After`, and reports each part's state on its own: one part denied leaves the other, a fixture without the replies gives `unsupported` for both, and the device's error text does not reach the browser | `HealthHttpTests.*`, `UnsupportedFixtureTests.*` in [`test_health.py`](../../tests/test_health.py) | Met (fixtures). Denied wording on a device: Q-AUTH-03 |
 | AC-004-28 | The System health tile shows the figures and the two charts with a legend, a crosshair readout on hover and from the keyboard, and a table view, in every colour scheme, night and day | Browser check against the development server | Exercised by hand (HPE day, Obsidian and Nordic night); not signed off. Part of AC-004-20 |
 | AC-004-29 | Pressure levels (5.8.1): each entry condition enters its level; a short-window entry needs P8 consecutive samples; leaving needs the margin P7 on P8 consecutive samples and the dwell P9; down is one step at a time; the latency signal is off until 20 baseline turns exist; on the `loadavg` source P2 and P5 never apply | `LevelTests` and `SourceTests.test_loadavg_has_no_short_window` in [`tests/test_pressure.py`](../../tests/test_pressure.py), on a fake clock and scripted samples | **Not met** (not signed off). Built and unit-tested in [`pressure.py`](../../src/jwicket/pressure.py); Sessions consults the level. P1 to P11 stay provisional until Q-LOAD-04 |
-| AC-004-30 | Sampling (5.8.2): one sampler thread every P10; the first source that passes its start-up check is used and named in the log and `meta.pressure.source`; `cp_time` and `loadavg` send no RPC; `sysctl` runs as an argument list with a fixed path, no shell and a P6 timeout, and output other than five non-negative integers is a failed sample; the `rpc` fallback sends at most one `get-route-engine-information` per P10 daemon-wide, on the requesting operator's session | `PressureLifecycleTests` and `SourceTests` | **Not met**. Local sources only |
-| AC-004-31 | At `high` an unfiltered session list or a whole-file log request gets HTTP 429 with `reason: "pressure"`, a `Retry-After` of P13 and `pressure` in the body, and no RPC is sent; `rows=none`, the gauge, bounded log reads and `/api/health` are still answered | `PressureGuardTests.test_high_refuses_with_429` | **Not met**. The whole-file log guard is pending |
-| AC-004-32 | At every level at most one session-list RPC is in flight for the whole daemon, and a second list request waits at most 5 s, then gets the busy 429; at `elevated` and `unknown` the list cap is P12 and the floors and suggested intervals are those of 5.8.3 | `ListSlotTests.*` in [`test_live.py`](../../tests/test_live.py) (the slot: two operators, the 5 s wait and busy 429, release after a timed-out, lost or raising list, `rows=none` and `/api/health` not held by it); `PressureGuardTests` (the P12 cap and the floors) | **Not met**. Fixture coverage only. Device validation is pending |
-| AC-004-33 | A sample that times out or takes longer than P6, on a source that passed its start-up check, makes the level `high`; a sample older than P11 makes it `unknown`; on the `rpc` source a denied sample with no fresh sample elsewhere makes it `unknown`; at `unknown` reads follow the `elevated` column, and no device or `sysctl` error text reaches the browser | `LevelTests` and `PressureGuardTests` | **Not met**. RPC fallback pending |
-| AC-004-34 | Every web session gets `meta.pressure.level`, `since`, `reasons` and `source`; `sampled_at` and the `re_busy` figures only reach a web session whose own `/api/health` read returned routing-engine CPU within P11; a pressure 429 body never carries them; the same holds on the `rpc` source, where the sample was another operator's read | Planned: `PressureSharingTests` with two classes, one denied the health RPC, on a local source and on the `rpc` source | **Not met** (not built) |
+| AC-004-30 | Sampling (5.8.2): one sampler thread every P10; the first source that passes its start-up check is used and named in the log and `meta.pressure.source`; `cp_time` and `loadavg` send no RPC; `sysctl` runs as an argument list with a fixed path, no shell and a P6 timeout, and output other than five non-negative integers is a failed sample; the `rpc` fallback sends at most one `get-route-engine-information` per P10 daemon-wide, on the requesting operator's session | `PressureLifecycleTests`; `SourceTests` and `SamplerTests` (start-up check, a source that raises, the log line) | **Not met**. Local sources only, with fixture coverage. `source` is logged, not shared (open question 15). `sysctl` is left out (no subprocess) and the `rpc` fallback is not built (open question 15) |
+| AC-004-31 | At `high` an unfiltered session list or a whole-file log request gets HTTP 429 with `reason: "pressure"`, a `Retry-After` of P13 and `pressure` in the body, and no RPC is sent; `rows=none`, the gauge, bounded log reads and `/api/health` are still answered | `PressureGuardTests.test_high_refuses_with_429`; `LogPressureTests` in [`tests/test_pressure_reads.py`](../../tests/test_pressure_reads.py) (whole files, the log sources, a level that rises while the read waits); `NeverRefusedTests` | **Not met** (not signed off). Built, with fixture coverage. Device validation is pending (Q-LOAD-04 phase 4) |
+| AC-004-32 | At every level at most one session-list RPC is in flight for the whole daemon, and a second list request waits at most 5 s, then gets the busy 429; at `elevated` and `unknown` the list cap is P12 and the floors and suggested intervals are those of 5.8.3 | `ListSlotTests.*` in [`test_live.py`](../../tests/test_live.py) (the slot: two operators, the 5 s wait and busy 429, release after a timed-out, lost or raising list, `rows=none` and `/api/health` not held by it); [`test_list_slot.py`](../../tests/test_list_slot.py) (the same with an operator already waiting, sign-out in mid-list and during the wait, a busy device session, every read route, and the caps, floors and suggested intervals at each level while the slot is held); `PressureGuardTests` (the P12 cap and the floors); `LogPressureTests` and `OverviewListTests` in [`test_pressure_reads.py`](../../tests/test_pressure_reads.py) (log floors, sources cache, the Overview's list) | **Not met**. Every clause has fixture coverage. In flight means J-Wicket is waiting for the reply: a list that timed out may still be running on the device (5.8.5). Device validation is pending: Q-LOAD-04 phase 4 |
+| AC-004-33 | A sample that times out or takes longer than P6, on a source that passed its start-up check, makes the level `high`; a sample older than P11 makes it `unknown`; on the `rpc` source a denied sample with no fresh sample elsewhere makes it `unknown`; at `unknown` reads follow the `elevated` column, and no device or `sysctl` error text reaches the browser | `LevelTests`, `SamplerTests` (a figure that is not a number, an unrecordable level change), `PressureGuardTests` and `LogPressureTests` | **Not met**. Fixture coverage for the local sources. The RPC fallback is not built (open question 15) |
+| AC-004-34 | Every web session gets `meta.pressure.level`, `since`, `reasons` and `source`; `sampled_at` and the `re_busy` figures only reach a web session whose own `/api/health` read returned routing-engine CPU within P11; a pressure 429 body never carries them; the same holds on the `rpc` source, where the sample was another operator's read | `PressureSharingTests` in [`tests/test_pressure_reads.py`](../../tests/test_pressure_reads.py): two classes, one denied the health RPC, get the level and nothing else from every endpoint at every level. The rest is planned | **Not met**. Only `level` is shared; `since`, `reasons`, `source` and the figures are not built until the security reviewer answers open question 15 |
 | AC-004-35 | One `read_pressure` audit record per level change (from, to, reasons), not per sample | `PressureLifecycleTests` | **Not met**. Fixture coverage only |
-| AC-004-36 | The `elevated`, `high` and `unknown` lines of 5.8.4 show on Sessions, Logs and the health tile; at `high` the last rows stay dimmed with their age; the state is announced once | Browser check against the development server with a fixture that scripts the level; part of AC-004-20 | **Not met**. Sessions has fixture coverage. Logs, health and rendered checks remain open. |
+| AC-004-36 | The `elevated`, `high` and `unknown` lines of 5.8.4 show on Sessions, Logs and the health tile; at `high` the last rows stay dimmed with their age; the state is announced once | Browser check against the development server with a fixture that scripts the level; part of AC-004-20 | **Not met** (not signed off). Built on all three, with fixture coverage in [`pressure-views.test.mjs`](../../tests/js/pressure-views.test.mjs) and [`sessions-retention.test.mjs`](../../tests/js/sessions-retention.test.mjs). `python -m jwicket.devserver --re-busy 20,20,90,20` scripts the level for the browser check |
 | AC-004-37 | On a qualified platform under generated routing-engine load (Q-LOAD-04): the local source's busy figure agrees with `show chassis routing-engine` within B6; J-Wicket reaches each level within two sampling intervals of the device crossing its threshold; its read RPCs per minute fall as 5.8.3 says; at a steady load it changes level at most twice in 10 minutes; and the sampling's own cost is within B3 (D9) | Q-LOAD-04 | **Not met** |
 | AC-004-38 | Every P*n* in 5.8 (P1 to P14) is replaced by a value measured in Q-LOAD-04 (or confirmed by it) and recorded here, with the platform class and CPU source it holds for | Q-LOAD-04, Q-LOAD-02 | **Not met**: all provisional |
 | AC-004-39 | After a pressure 429 on `/api/sessions?rows=list`, the browser polls unfiltered `rows=none` every 15 s while the list is held, including with 30 s, 60 s and longer Auto waits (the 429 hold-off is keyed by path, log source and `rows`), shows the `high` line, keeps the last rows dimmed with their age, and waits for both the paced deadline and `Retry-After` before listing again | The hold-off key: the `api.js` `bucket` tests in [`api-holdoff.test.mjs`](../../tests/js/api-holdoff.test.mjs) (built). The [Sessions fixture](../../tests/js/sessions-retention.test.mjs) checks the retained list, gauge, hold and recovery. | **Not met**. The rendered AC-004-36 browser check remains open. |
-| AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | Planned: `PressureGuardTests` | **Not met** (not built) |
+| AC-004-40 | `/api/health`, `rows=none` and bounded log reads are never answered 429 `pressure`, at any level | `NeverRefusedTests` in [`tests/test_pressure_reads.py`](../../tests/test_pressure_reads.py): each read at each level, with nothing cached | **Not met** (not signed off). Fixture coverage only |
 | AC-004-41 | At `high` a session list with a device-side filter runs the filtered counted summary first and lists only when `matching` is at most P14; above P14 it gets the pressure 429 and no list RPC is sent | `PressureGuardTests.test_high_allows_a_narrow_list` and `.test_high_rejects_large_or_unknown_counts_before_gauge` | **Not met**. Fixture coverage only |
 | AC-004-42 | A session list reply carries `read_s` and suggests three times it, rounded up, and at least 15 s, refused and shared replies included; the Sessions view waits the larger of that suggestion, the operator's 30 s or 60 s choice and `min_interval_s`, and offers no shorter choice | `ReadPaceTests.*`, `SlowListTests` (a joined reply keeps the original's figures); [`sessions.test.mjs`](../../tests/js/sessions.test.mjs) and [`sessions-retention.test.mjs`](../../tests/js/sessions-retention.test.mjs): the wait rule | Met (fixtures). The added busy it predicts (about 13.5 points) is not measured on a device |
-| AC-004-43 | Each 200 list identifies one original attempt with RPC counts by purpose and monotonic stage times, omits skipped work, preserves the observation on cache/join and times encoding per delivery. RPC counts, guards and summary-only responses are unchanged. | HTTP fixture tests, including concurrent reads, plus Q-LOAD-02 | Fixture checks only, device check pending |
-| AC-004-44 | Sessions shows original and delivery timings, original and new RPC counts, sample count, receipt age, gap and rolling percentiles. No extra polling or stale sample promotion. Reset on device query change and break gaps on interruptions. | Node fetch and view tests, browser check and Q-LOAD-01 | Fixture checks only, browser and hardware qualification pending |
+| AC-004-43 | Each 200 list identifies one original attempt with RPC counts by purpose and monotonic stage times, omits skipped work, preserves the observation on cache/join and times encoding per delivery. RPC counts, guards and summary-only responses are unchanged. | HTTP fixture tests, including concurrent reads; [`test_session_rpc_counts.py`](../../tests/test_session_rpc_counts.py) compares the lab driver's counts with the fake device's own call log for full, filtered, refused, shared and failed reads; plus Q-LOAD-02 | Fixture checks only, device check pending |
+| AC-004-44 | Sessions shows original and delivery timings, original and new RPC counts, sample count, receipt age, gap and rolling percentiles. No extra polling or stale sample promotion. Reset on device query change and break gaps on interruptions. | Node fetch and view tests, browser check and Q-LOAD-01 | Fixture checks only, including a [fixture browser check](../evidence/2026-12-22-session-diagnostics-browser.md) in Chromium. Hardware qualification pending |
 
 ## 11. Qualification needed
 
@@ -1535,3 +1579,4 @@ Definitions, methods and pass criteria are in [governance.md](../governance.md).
 | 20 | **Decided** (owner, 2026-11-29: "Yes", to one common default set). The values P1 to P14 are one default set for all platforms. The percentages and timings (P1 to P11, P13) do not depend on routing-engine size; the absolute caps (P12, P14 and `MAX_UNFILTERED`) do, so their common default is the value measured on the weakest qualified platform. A platform class may loosen a value only with its own Q-LOAD-04 evidence, never past J-Wicket's share in B1, B2 and B4. The values themselves stay provisional until Q-LOAD-04 measures them | Owner records the measured values (D9, D22) | Q-LOAD-04, Q-HW-01 |
 | 21 | What `cpu-idle` and `cpu-idle1` to `cpu-idle3` measure in `get-route-engine-information`, on which releases. Needed only for the `rpc` fallback and to pair figures in Q-LOAD-04 | Contributors | Q-LOAD-04 phase 1, Q-REL-01 |
 | 22 | Does Junos offer load-aware RPC admission in mgd, or CPU and memory limits for an on-box JET application, on the qualified releases? None was found (5.8.6). If either exists, does it replace part of layer 2, and does an lo0 filter see the daemon's NETCONF to a loopback address? | Contributors, then owner | Q-REL-01 |
+| 23 | **Proposed, not built** (#170): how should a second tab of one web session stop costing its own lists (section 5.5)? The [model](../../tests/js/sessions-join.test.mjs) gives lists an hour and each tab's mean age of the rows on screen, for SRX4100 and then vSRX read times. Two tabs as built: 151 and 59 lists, 22 s / 27 s and 62 s / 68 s (one tab alone: 106 and 39 lists, 18 s and 46 s). **A, recommended:** let the one waiting request wait for an identical running list for up to 25 s instead of 5 s: 106 and 45 lists, no busy reply, and both tabs as fresh as one alone. Every reply is still the list that just ended, so read times, `meta.joined`, Zone pairs rates, the refresh button and OD-07 stay as they are. The cost is one connection slot, and the second of the account's two read places, held for up to 25 s; the browser gives up at 30 s. **B:** keep the last list for its paced wait and answer an identical automatic poll from it: 106 and 39 lists, but the second tab's rows average 31 s and 53 s old, and it still gets busy replies. B holds device data for 15 to 73 s where OD-07 allows 2 s, needs a mark that makes a pressed refresh read the device, and gives Zone pairs no rates from a kept list (Spec 009, section 6.3) | Owner | #170; two windows on a device ([test plan, 9.1](../test-plans/srx4100-re-load.md#9-paced-reads-and-sizes-above-the-cap-draft-2026-12-15)) |

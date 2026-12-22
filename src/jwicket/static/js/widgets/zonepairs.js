@@ -1,8 +1,13 @@
+import { PairsLog } from './pairslog.js';
 import { SessionSamples, application, classify, pairKey, project, totals, laneStatus, zoneIssue, visual, PulseLane } from '../zonepairs.js';
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const display = n => n == null ? '—' : n > 0 && n < .001 ? '<0.001' : number.format(n);
 const host = r => r.in?.src ?? null;
+
+// The exclusion lists' labels: "1 backup", "2 backups", but "1 filtered", "2 filtered".
+const NOUNS = { backups: 'backup', duplicates: 'duplicate' };
+const tally = (fmt, n, kind) => NOUNS[kind] ? fmt.plural(n, NOUNS[kind]) : fmt.num(n) + ' ' + kind;
 
 // A poll can remove the focused session or disable a paging button.
 export function focusTarget(controls, key) {
@@ -36,6 +41,8 @@ export class ZonePairs {
     }, name));
     view.tools.prepend(h('div', { class: 'seg zp-switch', role: 'group', 'aria-label': 'Session view' }, this.buttons));
     view.el.append(this.el);
+    this.log = new PairsLog(h);
+    view.diagnostics?.el.append(this.log.el);
     this.reset();
   }
 
@@ -53,7 +60,9 @@ export class ZonePairs {
     this.el.replaceChildren();
   }
 
-  clearNavigation() {
+  // `cause` goes to the log, when there was a selection to lose.
+  clearNavigation(cause = 'reset') {
+    if (this.from || this.to || this.other) this.cause = cause;
     this.from = this.to = '';
     this.origin = this.restore = this.navigationScope = this.navigationHost = null;
     this.clearSelection();
@@ -66,16 +75,16 @@ export class ZonePairs {
     const reader = payload?.meta?.read_as;
     const scope = JSON.stringify([store.scope, deviceKey, reader?.user, reader?.backend]);
     const host = store.lastInventory?.device?.hostname;
-    const denied = store.lastInventory?.scope?.policies?.status === 'denied' ||
+    // A configuration read Junos refused arrives with no scope at all: zoneState() reads both.
+    const denied = this.view.zoneState().why === 'denied' ||
       (store.inventoryError?.scope === store.scope && store.inventoryError.status === 403);
     if (host && this.navigationHost && host !== this.navigationHost) {
       // Inventory can change independently of a poll. Never map the previous device's rows.
       this.samples.reset();
-      this.clearNavigation();
+      this.clearNavigation('device');
     }
-    if ((denied && (this.from || this.to)) || (this.navigationScope && this.navigationScope !== scope)) {
-      this.clearNavigation();
-    }
+    if (denied && (this.from || this.to)) this.clearNavigation('denied');
+    if (this.navigationScope && this.navigationScope !== scope) this.clearNavigation('context');
     this.navigationScope = scope;
     if (host) this.navigationHost = host;
   }
@@ -125,6 +134,7 @@ export class ZonePairs {
 
   button(key, label, action, cls = 'btn sm') {
     const b = this.view.h('button', { type: 'button', class: cls, on: { click: () => {
+      this.cause = 'operator';
       action();
       this.render();
     } } }, label);
@@ -160,6 +170,7 @@ export class ZonePairs {
     if (!show) {
       this.stop();
       this.el.replaceChildren();
+      this.note();
       return;
     }
     this.samples.expire(performance.now());
@@ -179,6 +190,7 @@ export class ZonePairs {
         : v.failure ? 'Read failed. Waiting for recovery.' : v.limited ? 'Waiting for the device read limit.'
         : this.samples.collectUntil ? 'Rates paused. The next session list is still being read.'
         : 'Waiting for a fresh, complete session list.';
+      this.note();
       return;
     }
     const focus = this.el.contains(document.activeElement) ? document.activeElement.focusKey : null;
@@ -195,13 +207,14 @@ export class ZonePairs {
     // Revalidate against a usable inventory. While it is unavailable,
     // neither project the saved pair nor assign its host to another pair.
     if (valid && ((this.from && !names.has(this.from)) || (this.to && !names.has(this.to)))) {
-      this.clearNavigation();
+      this.clearNavigation('zones');
     }
     const detail = valid && this.from && this.to;
     const select = (side, title) => {
       const s = h('select', { class: 'input', 'aria-label': title, disabled: !zones.length,
         value: valid ? this[side] : '', on: { change: e => {
           this.origin = null;
+          this.cause = 'operator';
           this[side] = e.target.value;
           if (zones.length === 2 && this[side] && !(this.from && this.to)) {
             this[side === 'from' ? 'to' : 'from'] = zones.find(z => z !== this[side]);
@@ -242,9 +255,12 @@ export class ZonePairs {
     }
     const excluded = { filtered: model.filtered, backups: sample.backups, duplicates: sample.duplicates,
       unresolved: sample.unresolved, missing: sample.missing };
-    const info = h('div', { class: 'zp-note' }, 'Listed sessions only');
+    // Paced reads can keep rates on screen for over a minute, and a phone scrolls the view's own read
+    // time out of sight: date the live list here too.
+    const info = h('div', { class: 'zp-note' }, 'Listed sessions only' +
+      (snapshot ? '' : ' · Device read ' + v.fmt.time(this.samples.stamp) + ' UTC'));
     for (const [key, list] of Object.entries(excluded)) {
-      if (list.length) info.append(this.button(key, list.length + ' ' + key, () => {
+      if (list.length) info.append(this.button(key, tally(v.fmt, list.length, key), () => {
         this.clearSelection();
         this.other = key;
         this.restore = 'return';
@@ -304,6 +320,27 @@ export class ZonePairs {
     const target = this.restore ?? focus;
     this.restore = null;
     if (target) this.focusControl(target);
+    this.note(snapshot ? 'snapshot' : 'live');
+  }
+
+  // Tell the log what is on screen and what is remembered. `drawn` names the drawn lists; without it
+  // the panel shows a reason, or the table does. A status is one of the server's own closed set.
+  note(drawn) {
+    const v = this.view;
+    const { store } = v.ctx;
+    const table = v.payload?.sessions;
+    const panel = drawn ?? (!this.active ? 'table' : store.scope !== 'root' ? 'scope'
+      : v.serverError ? 'filter-refused' : v.failure ? 'read-failed' : v.limited ? `limited-${v.limited.reason || 'rate'}`
+      : table?.status !== 'ok' ? table?.status ?? 'unread' : v.paused ? 'paused' : v.idle ? 'idle'
+      : document.hidden ? 'tab-hidden' : table.truncated ? 'truncated' : this.samples.collectUntil ? 'reading' : 'waiting');
+    const zones = v.zoneState();
+    const error = store.inventoryError?.scope === store.scope ? store.inventoryError.status : null;
+    const page = ` page ${this.page + 1}`;
+    const selection = this.other ? `list ${this.other}${page}`
+      : !(this.from && this.to) ? this.from || this.to ? 'one zone' : 'matrix'
+      : `pair${this.src === undefined ? '' : ' host'}${this.app === undefined ? '' : this.app === null ? ' unidentified' : ' application'}${page}`;
+    this.log?.note({ panel, inventory: error ?? (zones.ok ? 'ok' : zones.why), selection, cause: this.cause });
+    this.cause = null;
   }
 
   detail(all, sample) {
@@ -398,13 +435,18 @@ export class ZonePairs {
   list(items, kind, inventoryOK) {
     const { h, V } = this.view;
     const n = 25;
-    this.page = Math.min(this.page, Math.max(0, Math.ceil(items.length / n) - 1));
+    const last = Math.max(0, Math.ceil(items.length / n) - 1);
+    if (this.page > last) {
+      this.page = last;
+      this.cause = this.cause ?? 'rows';
+    }
     const start = n * this.page;
     const prev = this.button('prev', 'Previous', () => this.page--);
     const next = this.button('next', 'Next', () => this.page++);
     prev.disabled = !start;
     next.disabled = start + n >= items.length;
-    const count = kind ? items.length + ' ' + kind : this.view.fmt.plural(items.length, 'session');
+    const { fmt } = this.view;
+    const count = kind ? tally(fmt, items.length, kind) : fmt.plural(items.length, 'session');
     return h('div', {}, h('div', { class: 'zp-tools' }, h('b', {}, count),
       items.length > n ? [prev, next, 'Page ' + (this.page + 1)] : null),
       items.slice(start, start + n).map(r => {

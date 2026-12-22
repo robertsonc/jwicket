@@ -33,6 +33,7 @@
 import { csvCell, safeName } from '../format.js';
 import { Gauge } from '../widgets/gauge.js';
 import { ZonePairs } from '../widgets/zonepairs.js';
+import { MAX_RECEIPT_LAG_MS } from '../zonepairs.js';
 import { PollingDiagnostics } from '../widgets/polling.js';
 import { Sparkline } from '../widgets/sparkline.js';
 import { FlowDiagram, flowModel } from '../widgets/flowdiagram.js';
@@ -116,7 +117,8 @@ export function sessionWaitS(meta, every) {
 
 /**
  * The read-progress line for a read in flight: { text, elapsed, announce }, or null for nothing.
- * Client wait, including request pacing: the session endpoint does not stream progress.
+ * Client wait, including request pacing but not a wait for a hidden or idle tab (parkRead): the
+ * session endpoint does not stream progress.
  *   hasResults       the answer held lists sessions (status ok)
  *   previousFilters  the answer held is for other device filters than this read
  *   hasPayload       an answer is held as the payload, a list or not: ok, refused over the listing
@@ -260,11 +262,23 @@ function nodeOf(location) {
   return m ? m[1] : null;
 }
 
-/** Distinct session ids among rows (a cluster lists each session once per node). */
+/**
+ * Distinct session ids among rows (a cluster lists each session once per node). A row without an id
+ * counts as a session of its own, as the server counts it (sessions.parse_sessions).
+ */
 function distinctSessions(rows) {
   const ids = new Set();
-  for (const r of rows || []) if (r) ids.add(String(r.session_id ?? r.id));
+  for (const r of rows || []) {
+    if (!r) continue;
+    const id = r.session_id ?? r.id ?? null;
+    ids.add(id === null ? r : String(id));
+  }
   return ids.size;
+}
+
+/** Rows the device listed without a session identifier: apply() cannot key them, so no table row (#141). */
+function rowsWithoutId(table) {
+  return ((table && table.rows) || []).filter((r) => r && (r.id === null || r.id === undefined)).length;
 }
 
 const REDUCED = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -869,6 +883,13 @@ export class SessionsView {
     if (first || q !== this.goodText) {
       if (this.bar) this.bar.setValue(q);
       this.applyQuery(q, { fromRoute: true });
+      if (this.queryError) {
+        // A link whose query has an error: the bar keeps it, the hash names the query in force.
+        const clean = new URLSearchParams(p);
+        if (this.goodText) clean.set('q', this.goodText);
+        else clean.delete('q');
+        this.ctx.setParams(clean, { replace: true });
+      }
     } else if (changed) {
       this.recompute();
     }
@@ -1307,7 +1328,9 @@ export class SessionsView {
    */
   planFor(ast) {
     const base = this.q.plan(ast, 'sessions');
-    const hold = Object.keys(base.device || {}).filter((k) => this.rejected.has(k) && this.rejected.get(k) === base.device[k]);
+    // The server names a rejected address as a prefix ("10.0.0.1/32" for src:10.0.0.1).
+    const same = (a, b) => a === b || this.q.sameNet(a, b);
+    const hold = Object.keys(base.device || {}).filter((k) => this.rejected.has(k) && same(this.rejected.get(k), base.device[k]));
     return hold.length ? this.q.plan(ast, 'sessions', { browserOnly: hold }) : base;
   }
 
@@ -1534,7 +1557,7 @@ export class SessionsView {
     this.renderReadProgress();
     let res, receivedAt;
     try {
-      res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal });
+      res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal, onPark: (on) => this.parkRead(ctl, on) });
       receivedAt = performance.now();
     } finally {
       // A superseded read must not remove the new read's status or timer.
@@ -1615,8 +1638,8 @@ export class SessionsView {
     } else if (res.status === 429) {
       // Another read of this session (another tab, or the inventory) holds the device turn, or this
       // session read too recently: not a failure. Wait as the server asked, and at least the paced
-      // wait; say so quietly. A busy reply is not retried early to join the running list: at the paced
-      // rhythm that estimate saved lists on some read-time spreads and cost more on others (Spec 004 5.5).
+      // wait; say so quietly. A busy reply is not retried early to join the running list: whether that
+      // saves lists or costs more depends on how the retry is aimed (Spec 004 5.5).
       wait = Math.max(wait, (res.retryAfter || 2) * 1000);
       const now = Date.now();
       this.limited = { reason: res.reason || null, since: this.limited ? this.limited.since : now, n: (this.limited ? this.limited.n : 0) + 1 };
@@ -1653,6 +1676,18 @@ export class SessionsView {
     }
     this.diagnostics?.record(res, receivedAt, accepted, !this.paused && !this.idle && !document.hidden);
     this.schedule(wait);
+  }
+
+  /**
+   * api.js holds this read while the tab is hidden or idle (on), or lets it go on (off). Nothing is on
+   * its way meanwhile, so the progress line stays blank and its clock starts when the read goes on.
+   */
+  parkRead(ctl, on) {
+    ctl.parked = on;
+    ctl.startedAt = performance.now();
+    if (this.dead || this.inflight !== ctl) return;
+    this.strip.classList.toggle('reading', !on);
+    this.renderReadProgress();
   }
 
   setIdle(idle) {
@@ -1750,9 +1785,18 @@ export class SessionsView {
     // A read time earlier than the last one (the device's clock was stepped back, or another routing
     // engine answered): no rate is measured across it, and every session starts a new baseline, as
     // Zone pairs resets on a stamp that went back (zonepairs.js). Treating it as a repeat instead
-    // would freeze the last live rates until the clock passed the old stamp.
-    const rebase = freshRead && Number.isFinite(readMs) && Number.isFinite(this.sampleStamp) && readMs < this.sampleStamp;
-    if (freshRead) this.sampleStamp = Number.isFinite(readMs) ? readMs : null;
+    // would freeze the last live rates until the clock passed the old stamp. The same holds when the
+    // receipt clock stood still while the computer slept (#175).
+    const at = performance.now(); // rates need elapsed time: a step of the wall clock would distort them
+    if (freshRead) {
+      const passed = readMs - this.sampleStamp;
+      if (Number.isFinite(readMs) && Number.isFinite(this.sampleStamp)
+        && (passed < 0 || passed - (at - this.sampleAt) > MAX_RECEIPT_LAG_MS)) {
+        for (const k of this.known.values()) k.base = null;
+      }
+      this.sampleStamp = Number.isFinite(readMs) ? readMs : null;
+      this.sampleAt = at;
+    }
     this.failedPace = null;
     this.payload = data;
     this.payloadDeviceKey = this.deviceKey;
@@ -1776,7 +1820,8 @@ export class SessionsView {
     const idx = this.ctx.store.policyIndex();
 
     if (table.status !== 'ok') {
-      this.pairs?.reset({ keepNavigation: table.status === 'refused' });
+      // A guard's refusal (too many matches, or no count to tell) can pass: the pair waits for it.
+      this.pairs?.reset({ keepNavigation: table.status === 'refused' || table.status === 'count-unknown' });
       this.current = [];
       this.ended.clear();
       this.prevIds = null;
@@ -1824,13 +1869,13 @@ export class SessionsView {
         let rate;
         let kind;
         if (freshRead) {
-          ({ rate, kind } = sessionRate(rebase ? null : k.base, cur, (now - k.baseAt) / 1000, raw.duration));
+          ({ rate, kind } = sessionRate(k.base, cur, (at - k.baseAt) / 1000, raw.duration));
           if (kind === 'live') {
             k.hist.push(rate);
             if (k.hist.length > RATE_HISTORY) k.hist.shift();
           }
           k.base = cur;
-          k.baseAt = now;
+          k.baseAt = at;
           k.rate = rate;
           k.kind = kind;
           k.polls += 1;
@@ -2353,7 +2398,7 @@ export class SessionsView {
   }
 
   renderReadProgress() {
-    const pending = this.idle || this.paused || this.inflight?.summaryOnly ? null : this.inflight;
+    const pending = this.idle || this.paused || this.inflight?.summaryOnly || this.inflight?.parked ? null : this.inflight;
     const table = this.payload && this.payload.sessions;
     const hasResults = Boolean(table) && table.status === 'ok';
     // As renderGridState sees it: a payload still loading shows the skeleton, as before any read.
@@ -2466,6 +2511,10 @@ export class SessionsView {
         out.push(note('warn', 'filter', `The device returned ${fmt.num(total)} sessions; J-Wicket kept the first ${fmt.num((table.rows || []).length)} (limit ${fmt.num(this.limit)}).${tail}`, more));
       }
     }
+    const noId = table && table.status === 'ok' ? rowsWithoutId(table) : 0;
+    if (noId) {
+      out.push(note('warn', 'alert', `The device sent ${fmt.plural(noId, 'row')} without a session identifier. ${noId === 1 ? 'It is' : 'They are'} not in this table, because J-Wicket cannot tell which session ${noId === 1 ? 'it is' : 'they are'} from one read to the next.`));
+    }
     if (this.backupCount && !this.showBackups) {
       out.push(note('info', 'cluster', `Chassis cluster: ${fmt.plural(this.backupCount, 'backup copy', 'backup copies')} hidden (every session is listed by both nodes).`, btn('Show backup copies', () => this.setBackups(true), 'backups')));
     } else if (this.backupCount && this.showBackups) {
@@ -2575,6 +2624,9 @@ export class SessionsView {
       } else if (this.backupCount && !this.showBackups && this.current.length) {
         sig = 'empty-backups';
         card = () => stateCard({ status: 'empty', title: 'Only backup copies', message: 'Every listed row is a backup copy on the other cluster node.', actions: [btn('Show backup copies', () => this.setBackups(true))] });
+      } else if (rowsWithoutId(table)) {
+        sig = 'empty-no-id';
+        card = () => stateCard({ status: 'empty', title: 'No session with an identifier', message: 'Every row the device listed came without a session identifier, so none can be shown here.' });
       } else {
         sig = `empty|${this.deviceSentence()}`;
         card = () => stateCard({
@@ -2698,7 +2750,9 @@ export class SessionsView {
   filterInBrowser(filters) {
     for (const [k, v] of Object.entries(filters || {})) this.rejected.set(k, String(v));
     // The same query, planned again: those values now stay in the browser, and the read changes.
+    const draft = this.queryError ? this.text : null;
     this.applyQuery(this.goodText, { push: false });
+    if (draft !== null) this.applyQuery(draft); // a draft with an error stays in the bar, marked as such
     this.ctx.ui.announce(`Filtering ${Object.keys(filters || {}).join(', ')} in the browser; the device reads without ${Object.keys(filters || {}).length === 1 ? 'it' : 'them'}.`);
   }
 
@@ -3000,12 +3054,12 @@ export class SessionsView {
       case 'bytes':
         return h(
           'span',
-          { class: 'sx-bytes num', title: `${fmt.num(a.bytes)} bytes from the client, ${fmt.num(b.bytes)} from the server` },
+          { class: 'sx-bytes num', title: `${fmt.plural(a.bytes, 'byte')} from the client, ${fmt.num(b.bytes)} from the server` },
           h('span', { class: 'up' }, '↑', fmt.compact(a.bytes)),
           h('span', { class: 'down' }, '↓', fmt.compact(b.bytes)),
         );
       case 'pkts':
-        return h('span', { class: 'num', title: `${fmt.num(a.packets)} packets from the client, ${fmt.num(b.packets)} from the server` }, fmt.compact(r._pkts));
+        return h('span', { class: 'num', title: `${fmt.plural(a.packets, 'packet')} from the client, ${fmt.num(b.packets)} from the server` }, fmt.compact(r._pkts));
       case 'rate': {
         const w = this.maxRate > 0 && Number.isFinite(r.rate) ? Math.sqrt(r.rate / this.maxRate) : 0;
         const bar = h('i', null);
@@ -3692,7 +3746,7 @@ export class SessionsView {
       read_as: (meta.read_as && meta.read_as.user) || (this.ctx.store.session && this.ctx.store.session.user) || null,
       read_at: meta.read_at || null,
       exported_at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
-      query: this.text,
+      query: this.goodText, // the query the rows follow, not a draft with an error in the bar
       device_filters: meta.device_filters || {},
       browser_filter: this.plan && this.plan.browser ? this.q.toQueryString(this.plan.browser) : '',
       sort: this.sort,

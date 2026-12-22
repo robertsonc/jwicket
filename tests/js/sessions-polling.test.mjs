@@ -1,6 +1,7 @@
 // Sessions diagnostics use the same browser poll as Table and Zone pairs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as q from '../../src/jwicket/static/js/query.js';
 import { SessionsView } from '../../src/jwicket/static/js/views/sessions.js';
 import { PollingDiagnostics } from '../../src/jwicket/static/js/widgets/polling.js';
 
@@ -244,7 +245,7 @@ test('latest RPC counts include failed attempts and exclude new work on shared d
 });
 
 test('optional handler CPU stays separate from wall time and follows each delivery', t => {
-  const { read, value, toggle } = fixture(t);
+  const { diag, read, value, toggle } = fixture(t);
   toggle();
   const res = response('a', { thread_cpu_ms: { read_total: 14, list_rpc: 0 } });
   res.timingMs.encodeCPU = 1.2;
@@ -258,6 +259,20 @@ test('optional handler CPU stays separate from wall time and follows each delive
   assert.equal(value('readCPU'), '14 ms');
   assert.equal(value('encodeCPU'), '2 ms');
   assert.equal(value('count'), '1');
+  // The adapter's own threads and other processes did work this clock cannot see.
+  const note = diag.el.children.find(child => child?.tag === 'p').textContent;
+  assert.match(note, /only the latest server request thread/);
+  assert.match(note, /NETCONF transport threads and other processes are not in it, so 0 ms does not mean no work/);
   read(response('b'), 7000);
   for (const key of ['readCPU', 'listCPU', 'encodeCPU']) assert.equal(value(key), '—');
+});
+
+test('"Filter in the browser instead" holds an address the server named as a prefix', () => {
+  // After a filter the device did not accept, the reply's filters say 10.0.0.1/32 for src:10.0.0.1.
+  for (const [text, named] of [['src:10.0.0.1', '10.0.0.1/32'], ['src:10.10.3.4/16', '10.10.0.0/16'], ['src:[2001:db8::1]', '2001:db8::1/128']]) {
+    const view = Object.assign(Object.create(SessionsView.prototype), { q, rejected: new Map([['src', named]]) });
+    assert.deepEqual(view.planFor(q.parse(text, { view: 'sessions' }).ast).device, {}, text);
+    view.rejected.set('src', '192.0.2.0/24');
+    assert.notDeepEqual(view.planFor(q.parse(text, { view: 'sessions' }).ast).device, {}, `${text}: another value is sent`);
+  }
 });

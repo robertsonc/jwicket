@@ -20,8 +20,10 @@
 //
 // Helpers that touch no DOM are exported for tests/js/logs.test.mjs: policySel, zoneOffset,
 // utcOffsetLabel, reportStart, bufferSince, hostOnly, quoteValue, termText, the link queries
-// (policyNameQuery, zonePairQuery, flowQuery, sessionTerms), sessionIdOf, withEvent, dedupeRead and
-// countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared with Sessions.
+// (policyNameQuery, zonePairQuery, flowQuery, sessionTerms), sessionIdOf, readOrder, withEvent,
+// dedupeRead and countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared
+// with Sessions. LogsView is exported for the same tests, which run its poll loop with the drawing
+// stubbed.
 
 import { csvCell, safeName } from '../format.js';
 import { Histogram, clock } from '../widgets/histogram.js';
@@ -53,6 +55,8 @@ const PREF = {
 // Fields, Table 2); the grouping is J-Wicket's own (inferred), see logparse.CLOSE_REASONS.
 const CR_PILL = { normal: 'teal', reset: 'amber', timeout: 'muted', error: 'deny', admin: 'sky', other: 'muted' };
 const IDLE_LABEL = 'Live reads paused: no activity. Move the pointer or press a key to resume.';
+const HELD_LABEL = 'Log files are not read while the routing engine is very busy. J-Wicket tries again by itself. Pause (space).';
+const SOURCES_AGE_MS = 60 * 1000; // the server's normal sources cache; older only under pressure
 const CLICKABLE = new Set(['ip', 'port', 'proto', 'zone', 'policy', 'iface', 'nat', 'num', 'str', 'bad', 'good', 'user', 'val', 'tag', 'daemon', 'host', 'pid']);
 const FLOW_FAMS = new Set(['create', 'close', 'deny']);
 const SEP = ' \u00b7 ';
@@ -72,6 +76,7 @@ const FS_COUNT = 2;
 const FS_HIST = 4;
 const FS_VIS = 8;
 const FS_MATCH = 16;
+const FS_PASS = 32; // the row passed the query (all but its time range) when it was last checked
 // Top values over the filtered window: [id, label, query key]
 const FACETS = [
   ['src', 'Sources', 'src'],
@@ -91,6 +96,22 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export function pollInterval(preferred, meta) {
   const minimum = Number(meta && meta.min_interval_s) || 0;
   return { minimum, seconds: Math.max(preferred, minimum) };
+}
+
+/**
+ * AC-004-36: the line that says how routing-engine load changes the reading of logs, or null at normal.
+ * It names the load, never its cause. `src` is the source on screen, null before one is chosen.
+ */
+export function pressureLine(level, src) {
+  if (level === 'high') {
+    const paused = 'The routing engine is very busy, so J-Wicket has paused reading log files.';
+    if (src && src.kind !== 'file') return { kind: 'bad', text: `${paused} This source is still read, less often.` };
+    const rest = src ? ' Reports and the security log buffer are still read, less often.' : '';
+    return { kind: 'bad', text: `${paused}${rest} CLI: show log ${src ? src.name : '<file>'} | last 100` };
+  }
+  if (level === 'elevated') return { kind: 'warn', text: 'The routing engine is busy, so J-Wicket reads logs less often.' };
+  if (level === 'unknown') return { kind: 'muted', text: "J-Wicket cannot read the routing engine's load on this device, so it is reading less often, as if the routing engine were busy." };
+  return null;
 }
 
 // UI-004-04: label the completion time of the last attempt, never the timestamp of a log line.
@@ -342,6 +363,56 @@ export function pairedClose(row, rows) {
   return null;
 }
 
+/**
+ * The earliest and latest instants (UTC ms) a line's own time can mean, or `why` they are not known. A
+ * line with a zone means one instant. One without may be stamped in the configured zone or in UTC
+ * (`security log utc-timestamp`, which J-Wicket does not read), so both count, except in on-box report
+ * records, which use local time (`report`; Spec 004 7.9). With no zone configured, Junos uses UTC.
+ */
+function lineInstants(p, tz, report) {
+  const t = p ? p.time : null;
+  if (!Number.isFinite(t)) return { why: 'this line has no time J-Wicket can read' };
+  if (p.zoned) return { lo: t, hi: t };
+  const ok = Boolean(tz && tz.status === 'ok' && !tz.deactivated);
+  if (ok && !tz.time_zone) return { lo: t, hi: t };
+  const zone = ok && zoneFormat(tz.time_zone) ? tz.time_zone : null;
+  if (!zone) {
+    // UTC+14 to UTC-12: every offset in civil use.
+    return { lo: t - 14 * 3600000, hi: t + 12 * 3600000, why: "this line carries no time zone, and the device's time zone is not known" };
+  }
+  // The offsets a day either side bracket a DST change; an hour the change repeats keeps both.
+  const near = [-86400000, 86400000].map((d) => t - zoneOffset(t + d, zone));
+  const real = near.filter((u) => u + zoneOffset(u, zone) === t);
+  const all = real.length ? real : near;
+  if (!report) all.push(t);
+  return {
+    lo: Math.min(...all),
+    hi: Math.max(...all),
+    why: report ? `a clock change in ${zone} makes this line's time ambiguous` : `this line carries no time zone, so its time may be in ${zone} or in UTC`,
+  };
+}
+
+/**
+ * Whether a Sessions read came before or after a log line (#150): { order, why }.
+ * - 'older': the read ended before the line, so it says nothing about the line's session now.
+ * - 'newer': the read began after the line.
+ * - 'same': neither is shown. `meta.read_at` is the end of the read in whole seconds, so a line from
+ *   that second, or from while the read ran (`meta.read_s`), may be on either side of it.
+ * - 'unknown': the two clocks cannot be compared; `why` says what is not known.
+ * `tz` is the inventory's `clock` (the configured zone); `report` marks a line of an on-box report.
+ */
+export function readOrder(p, meta, tz, report = false) {
+  const end = Date.parse((meta && meta.read_at) || '');
+  if (!Number.isFinite(end)) return { order: 'unknown', why: 'that read has no time' };
+  const { lo, hi, why } = lineInstants(p, tz, report);
+  if (lo === undefined) return { order: 'unknown', why };
+  const sec = (ms) => Math.floor(ms / 1000);
+  const took = Number(meta.read_s) > 0 ? Number(meta.read_s) * 1000 : 0;
+  if (sec(end) < sec(lo)) return { order: 'older', why: null };
+  if (sec(end - took) > sec(hi)) return { order: 'newer', why: null };
+  return lo === hi ? { order: 'same', why: null } : { order: 'unknown', why };
+}
+
 /** Buffer events carry fields the rendered line does not: fold them into a parse result copy. */
 export function withEvent(p, ev, severities) {
   if (!ev) return p;
@@ -418,7 +489,7 @@ export async function findSelection(key, src, visible, seen, current) {
 
 // ---- the stream: a variable-height virtual list ----------------------------------------------------
 
-class LineList {
+export class LineList {
   constructor(scroller, { render, onScroll, h }) {
     this.sc = scroller;
     this.renderRow = render;
@@ -566,6 +637,34 @@ class LineList {
     for (const node of this.nodes.values()) node.remove();
     this.nodes.clear();
     this._schedule();
+  }
+
+  /**
+   * Rows left or came back anywhere in the list, most stayed. The drawn rows that stay keep their
+   * nodes and, unless the end is followed, the first of them at or below the top of the viewport stays
+   * where it is.
+   */
+  updateItems(items, follow) {
+    const top = this.sc.scrollTop + (this.pendingDy || 0);
+    let keep = null;
+    if (!follow) {
+      const stay = new Set(items.map((r) => r.seq));
+      for (let i = this.indexAt(top); i < this.items.length && !keep; i += 1) {
+        const row = this.items[i];
+        if (!row.marker && stay.has(row.seq)) keep = { seq: row.seq, offset: this.tops[i] - top };
+      }
+    }
+    this.items = items;
+    this.recompute(0);
+    if (follow) {
+      this.scrollToEnd();
+      return;
+    }
+    this.pendingDy = 0;
+    const y = keep ? this.tops[items.findIndex((r) => r.seq === keep.seq)] - keep.offset : top;
+    // Only rows below changed: the scroll position is not written, so a scroll under way goes on.
+    if (keep && y === this.sc.scrollTop) this.reconcile(false);
+    else this.setScroll(y);
   }
 
   /** Rows were pushed to the end of `items` starting at index `from`. */
@@ -721,7 +820,7 @@ class LineList {
 
 // ---- the view ---------------------------------------------------------------------------------------
 
-class LogsView {
+export class LogsView {
   constructor(el, ctx) {
     this.el = el;
     this.ctx = ctx;
@@ -743,6 +842,7 @@ class LogsView {
     this.seq = 0;
     this.readGen = 0;
     this.cursor = null;
+    this.resetMarker = null; // a rotation of the file not yet marked in the stream: no line has followed it
     this.newest = null; // ms of the newest line read (report, buffer)
     this.meta = null;
     this.lastRead = null; // {at, ok, message}
@@ -764,11 +864,16 @@ class LogsView {
     this.famCounts = null;
     this.denyReasons = new Set(); // reason values seen on DENY lines: never shown as close reasons
     this.hist = { times: [], series: [] };
+    // `queryText` is the applied query (the last one that parsed): the lines, the exports and the hash
+    // follow it. The bar may hold a draft with an error (`queryError`), which is never applied.
     this.queryText = '';
+    this.queryError = null;
     this.plan = null;
     this.deviceKey = '';
     this.pred = () => true;
     this.predTime = () => true;
+    this.asOf = Date.now(); // the time ages are measured from; moves with live reads (advanceClock)
+    this.ages = null; // the ages the query compares with (query.js relativeAges); null: none
     this.timeRange = null;
     this.markRe = null;
     this.matchCount = 0;
@@ -802,6 +907,9 @@ class LogsView {
     this.whereOpen = false;
     this.whereAuto = true;
     this.firstDone = false; // a read of this source has been ingested (LOG-09)
+    this.level = 'normal'; // the daemon's routing-engine pressure level, from the last reply (Spec 004 5.8)
+    this.sourcesFrom = null; // when the sources were read, if that was long ago
+    this.hold = null; // the source a pressure 429 paused, and until when: { src, until }
     this.limited = null; // 429s in a row on this source: { src, n, reason, since, interval, retryAfter } (LOG-07)
     this.unchecked = []; // rows (oldest first) the last refilter's time budget did not reach (LOG-02)
     this.filterCut = null; // that refilter: { ms, checked, total, time }
@@ -898,7 +1006,8 @@ class LogsView {
       h('span', { class: 'lg-qh-wide' }, k('f'), ' follow'),
       h('span', { class: 'lg-qh-wide' }, 'drag the chart to pick a time range'),
     );
-    this.queryEl = h('div', { class: 'lg-query' }, this.bar ? this.bar.el : null, this.queryHint);
+    this.stillEl = h('p', { class: 'lg-still', role: 'status', hidden: true });
+    this.queryEl = h('div', { class: 'lg-query' }, this.bar ? this.bar.el : null, this.stillEl, this.queryHint);
 
     // timeline: family toggles (also the histogram legend), time presets and the histogram
     this.famEl = h('div', { class: 'lg-fams', role: 'group', 'aria-label': 'Event families: click to show only one (again: all), Alt-click to hide one, Shift-click to add or remove one' });
@@ -1016,7 +1125,9 @@ class LogsView {
     this.blockEl = h('section', { class: 'lg-block', 'aria-label': 'Why there are no lines', hidden: true });
 
     this.sourceInfo = h('div', { class: 'lg-source-info', role: 'status', hidden: true });
-    this.el.append(this.head, this.srcRow, this.sourceInfo, this.blockEl, this.whereEl, this.queryEl, this.timeline, this.mainEl);
+    // Announced when its text changes, so once per level and source, not on every poll (AC-004-36).
+    this.pressureEl = h('div', { class: 'lg-notice lg-pressure', role: 'status', hidden: true });
+    this.el.append(this.head, this.pressureEl, this.srcRow, this.sourceInfo, this.blockEl, this.whereEl, this.queryEl, this.timeline, this.mainEl);
 
     this.list = new LineList(this.scroller, { h, render: (row) => this.renderRow(row), onScroll: (programmatic) => this.onScroll(programmatic) });
     this.updatePaintKey();
@@ -1063,6 +1174,7 @@ class LogsView {
       this.updateHints();
       if (this.activeZone() !== this.zoneName || this.instantZone() !== this.appliedInstantZone) this.applyZone();
       else this.list.reconcile(true);
+      this.refreshLiveLink(); // the device zone decides whether a line without one can be compared
       this.renderSub();
     }));
     this.offs.push(this.ctx.store.on('sessions', () => this.refreshLiveLink()));
@@ -1113,10 +1225,13 @@ class LogsView {
     this.reportType = type && /^[a-z-]{2,32}$/.test(type) ? type : 'session-all';
     this.wantSource = p.get('source') || null;
     const q = p.get('q') || '';
+    const clean = new URLSearchParams(p);
     if (initial || q !== this.queryText) {
-      this.queryText = q;
       if (this.bar) this.bar.setValue(q);
       this.applyQuery(q, this.bar ? this.bar.parsed : this.q.parse(q, { view: 'logs' }), { fromRoute: true });
+      // A link whose query has an error: the bar keeps it, the hash names the query in force.
+      if (this.queryError && this.queryText) clean.set('q', this.queryText);
+      else if (this.queryError) clean.delete('q');
     }
     if (!initial && (famChanged || selfChanged)) {
       this.renderFams();
@@ -1124,11 +1239,8 @@ class LogsView {
     }
     const keys = p.getAll('sel');
     this.selectionKey = this.wantSource && keys.length === 1 && /^[a-f0-9]{64}$/.test(keys[0]) ? keys[0] : null;
-    if (keys.length && !this.selectionKey) {
-      const clean = new URLSearchParams(p);
-      clean.delete('sel');
-      this.ctx.setParams(clean, { replace: true });
-    }
+    if (keys.length && !this.selectionKey) clean.delete('sel');
+    if (clean.toString() !== p.toString()) this.ctx.setParams(clean, { replace: true });
   }
 
   update(route) {
@@ -1164,6 +1276,7 @@ class LogsView {
     // failing, and say so on the loading card.
     const res = await this.ctx.api.get('/api/logs/sources', null, {
       retry429: { attempts: 5 },
+      noWait: true,
       onWait: () => {
         if (this.dead || this.sources) return;
         this.showState({ status: 'loading', title: 'Reading the log configuration', message: 'Waiting for another read on your session to finish\u2026', skeleton: true });
@@ -1173,12 +1286,14 @@ class LogsView {
     if (res.status === 401) return;
     if (!res.ok) {
       if (res.status === 429) {
+        const pressed = res.reason === 'pressure';
+        if (pressed) this.setLevel(res.data);
         // Still busy after the retries: a state of this session, never a device failure. Try again in 30 s.
-        this.failSources({ status: 'busy', message: null, retryLabel: 'Retry' });
+        this.failSources({ status: pressed ? 'pressure' : 'busy', message: pressed ? res.data.error : null, retryLabel: 'Retry' });
         this.timers.sources = setTimeout(() => {
           this.timers.sources = 0;
           if (!this.dead && !this.sources) this.loadSources();
-        }, SOURCES_RETRY_S * 1000);
+        }, (pressed ? res.retryAfter || SOURCES_RETRY_S : SOURCES_RETRY_S) * 1000);
         return;
       }
       this.failSources({ status: res.status === 0 ? 'offline' : res.internal ? 'internal' : 'failed', message: res.data.error || `The log sources could not be read (HTTP ${res.status}).` });
@@ -1197,6 +1312,9 @@ class LogsView {
       return;
     }
     this.sources = src;
+    // Under pressure the server answers from an older read; decided once, so the line does not change by itself.
+    this.sourcesFrom = Date.now() - Date.parse(src.read_at) >= SOURCES_AGE_MS ? this.fmt.time(src.read_at) : null;
+    this.setLevel(res.data.meta);
     this.el.classList.remove('is-blocked');
     this.selfNote = src.self_noise || '';
     this.sourceList = this.buildSourceList(src);
@@ -1217,7 +1335,7 @@ class LogsView {
     this.renderSources();
     this.renderWhere();
     const denied = state.status === 'denied';
-    this.subEl.textContent = state.status === 'busy' ? 'The log configuration was not read yet.' : 'The log configuration could not be read.';
+    this.subEl.textContent = state.status === 'busy' || state.status === 'pressure' ? 'The log configuration was not read yet.' : 'The log configuration could not be read.';
     this.showState({
       status: state.status,
       title: denied ? 'Your Junos login class cannot read the log configuration' : undefined,
@@ -1444,7 +1562,7 @@ class LogsView {
     }
     this.renderSources();
     this.renderWhere();
-    this.applyQuery(this.queryText, this.bar ? this.bar.parsed : this.q.parse(this.queryText, { view: 'logs' }), { silent: true });
+    this.reapplyQuery();
     if (!keepRoute || this.wantSource !== s.id) this.writeRoute();
     this.wantSource = s.id;
     this.restart();
@@ -1467,6 +1585,7 @@ class LogsView {
     this.seen.clear();
     this.visible = [];
     this.cursor = null;
+    this.resetMarker = null;
     this.newest = null;
     this.deviceInfo = null;
     this.unseen = 0;
@@ -1506,6 +1625,7 @@ class LogsView {
     this.clockChecked = false;
     this.firstDone = false;
     this.limited = null;
+    this.renderPressure();
     // A new source or query must not inherit another read's time or stopped state.
     this.lastRead = null;
     this.bufferDisabled = false;
@@ -1522,6 +1642,11 @@ class LogsView {
   }
 
   refresh(fromButton) {
+    if (this.sources && this.held(this.src)) {
+      // Starting over would drop the lines on screen for a read the server refuses until then.
+      this.ctx.ui.toast('Log files are not read while the routing engine is very busy. The lines on screen stay.', 'info');
+      return;
+    }
     if (fromButton) this.ctx.ui.toast(`Reading ${this.src ? this.src.label : 'the logs'} again from the device\u2026`, 'info');
     if (!this.sources) {
       this.loadSources();
@@ -1596,17 +1721,21 @@ class LogsView {
     this.nextAt = null;
     this.renderFoot();
     this.abort = new AbortController();
-    const res = await this.ctx.api.get('/api/logs', params, { signal: this.abort.signal });
+    // noWait: a new query, a resume or a return to this source during a pressure pause is answered at once.
+    const res = await this.ctx.api.get('/api/logs', params, { signal: this.abort.signal, noWait: true });
     if (this.dead || gen !== this.readGen) return;
     this.inflight = false;
     this.abort = null;
     if (res.aborted) return;
+    // Before the reply is used, and whatever it holds: ages move on with every live read.
+    if (initial || !this.paused) this.advanceClock();
     if (res.status === 401) {
       this.failed = { status: 'session-lost', message: res.data.error };
       this.renderLive();
       return;
     }
     if (res.status === 429) {
+      if (res.reason === 'pressure') this.hold = { src: src.id, until: Date.now() + (res.retryAfter || 30) * 1000 };
       this.noteLimited(res, src, initial);
       this.schedule(res.retryAfter || 2);
       return;
@@ -1617,6 +1746,7 @@ class LogsView {
       this.meta = res.data.meta;
       this.ctx.ui.noteFixture(res.data.meta);
       if (res.data.meta.read_as && res.data.meta.read_as.user) this.readAs = res.data.meta.read_as.user;
+      this.setLevel(res.data.meta);
     }
     if (res.status === 400) {
       const message = res.data.error || 'The device read was refused.';
@@ -1698,7 +1828,15 @@ class LogsView {
       retryAfter: Math.max(1, Math.ceil(res.retryAfter || 2)),
     };
     const L = this.limited;
-    if (L.n >= 2 || initial) {
+    this.setLevel(data);
+    if (L.reason === 'pressure') {
+      // Not a failure and not another read: the line under the header says it. The lines stay, dimmed.
+      if (this.notice && this.notice.tag === 'limited') {
+        this.notice = null;
+        this.renderNotice();
+      }
+      if (!this.rows.length) this.showState({ status: 'pressure', title: 'Log files are not read for now', message: data.error });
+    } else if (L.n >= 2 || initial) {
       let text;
       if (L.reason === 'busy') text = `Another read on your session is still running (a slow device or another tab). J-Wicket waits ${L.retryAfter} s, as the server asked.`;
       else if (L.reason === 'rate' && L.interval !== null) text = `J-Wicket reads ${this.lp.escapeControls(src.label)} at most once every ${String(L.interval)} s for your session, and another J-Wicket tab or window of this session seems to be reading it too. This tab waits its turn (next read in ${L.retryAfter} s).`;
@@ -1709,10 +1847,42 @@ class LogsView {
     this.renderFoot();
   }
 
+  /** A pressure 429 still pauses reads of this source. */
+  held(src) {
+    return Boolean(src && this.hold && this.hold.src === src.id && this.hold.until > Date.now());
+  }
+
+  /** The pressure level a reply carries: `pressure` in meta or a pressure 429, `pressure_level` in a rate 429. */
+  setLevel(from) {
+    const level = (from && from.pressure && from.pressure.level) || (from && from.pressure_level);
+    if (level) this.level = level;
+    this.renderPressure();
+  }
+
+  renderPressure() {
+    if (!this.pressureEl) return;
+    const { h, put, icon } = this.dom;
+    this.stream.classList.toggle('is-held', Boolean(this.limited && this.limited.reason === 'pressure'));
+    const line = pressureLine(this.level, this.src);
+    if (line && this.sourcesFrom) line.text += ` The list of log sources is from ${this.sourcesFrom} UTC.`;
+    const text = line ? line.text : '';
+    if (this.pressureEl.dataset.text === text) return;
+    this.pressureEl.dataset.text = text;
+    this.pressureEl.hidden = !line;
+    if (!line) {
+      this.pressureEl.replaceChildren();
+      return;
+    }
+    this.pressureEl.className = `lg-notice lg-pressure is-${line.kind}`;
+    put(this.pressureEl, icon(line.kind === 'bad' ? 'alert' : 'clock'), h('span', null, this.vis(text)));
+  }
+
   /** Any answer other than a 429 ends a run of them. */
   clearLimited() {
+    this.hold = null;
     if (!this.limited) return;
     this.limited = null;
+    this.renderPressure();
     if (this.notice && this.notice.tag === 'limited') {
       this.notice = null;
       this.renderNotice();
@@ -1796,9 +1966,9 @@ class LogsView {
     this.reportType = 'session-all';
     this.src.reportType = 'session-all';
     if (q && !this.queryText.includes(q)) {
-      this.queryText = this.queryText ? `${this.queryText} ${q}` : q;
-      if (this.bar) this.bar.setValue(this.queryText);
-      this.applyQuery(this.queryText, this.bar ? this.bar.parsed : this.q.parse(this.queryText, { view: 'logs' }), { silent: true });
+      const next = this.queryText ? `${this.queryText} ${q}` : q;
+      if (this.bar) this.bar.setValue(next);
+      this.applyQuery(next, this.bar ? this.bar.parsed : this.q.parse(next, { view: 'logs' }), { silent: true });
     }
     this.renderSources();
     this.writeRoute();
@@ -1828,7 +1998,8 @@ class LogsView {
     }
     if (src.kind !== 'file') items = this.timeOrder(items);
     if (src.kind === 'file') {
-      this.cursor = log.cursor || this.cursor;
+      // null: the file is empty, so the old cursor is void and the next read starts at its first line.
+      if (log.cursor !== undefined) this.cursor = log.cursor;
       this.deviceInfo = {
         window: log.window,
         dropped: initial ? log.dropped || 0 : (this.deviceInfo && this.deviceInfo.dropped) || 0,
@@ -1845,20 +2016,22 @@ class LogsView {
     if (!initial && log.reset) {
       this.clearSelection();
       const at = clock(Date.now());
-      markers.push({ kind: 'reset', text: `${src.label} was rotated or rewritten at ${at} (browser clock). A fresh tail starts here.` });
-      this.notice = { kind: 'info', text: `${src.label} was rotated or rewritten at ${at}: J-Wicket started a fresh tail. The point is marked in the stream; lines before it are kept.` };
+      this.resetMarker = { kind: 'reset', text: `${src.label} was rotated or rewritten at ${at} (browser clock). A fresh tail starts here.` };
+      this.notice = { kind: 'info', text: `${src.label} was rotated or rewritten at ${at}: J-Wicket started a fresh tail. The point is marked in the stream before the first new line; lines before it are kept.` };
       this.renderNotice();
       this.ctx.ui.announce(`${src.label} was rotated; a fresh tail started.`);
     }
-    if (!initial && log.dropped > 0) {
-      markers.push({ kind: 'gap', text: `${this.fmt.num(log.dropped)} lines arrived faster than one read returns and were skipped here.` });
-    }
+    const gap = !initial && log.dropped > 0 ? `${this.fmt.num(log.dropped)} lines arrived faster than one read returns and were skipped here.` : null;
+    // The stream shows one marker between two lines: a gap right after a rotation goes in the rotation's.
+    if (this.resetMarker) markers.push(gap ? { ...this.resetMarker, text: `${this.resetMarker.text} ${gap}` } : this.resetMarker);
+    else if (gap) markers.push({ kind: 'gap', text: gap });
     if (!initial && src.kind === 'report' && lines.length >= REPORT_COUNT) {
       // Live report reads send a start time and no 'descending'; which end of a capped reply the device
       // keeps is not confirmed (Q-LOG-01).
       markers.push({ kind: 'gap', text: `The device returned its limit of ${this.fmt.num(REPORT_COUNT)} lines; J-Wicket reads on from the newest one. If this device returns newest first without 'descending' (not yet confirmed, Q-LOG-01), lines before this point may be missing.` });
     }
-    const dedupe = src.kind !== 'file' || Boolean(log.reset);
+    // Only a file read that continued from its cursor is known to hold new lines alone.
+    const dedupe = src.kind !== 'file' || Boolean(log.reset) || !params.cursor;
     const before = this.seq;
     this.append(items, markers, dedupe, initial);
     this.checkClocks(initial, src, before, Boolean(params.cursor));
@@ -1981,13 +2154,15 @@ class LogsView {
       if (row.time !== null && (this.newestFrame === null || row.time > this.newestFrame)) this.newestFrame = row.time;
       if (row.fam === 'deny' && row.fk && row.fk[4] !== null) this.denyReasons.add(row.fk[4]);
     }
-    // A marker with nothing after it says nothing: drop markers when no lines followed.
+    // A marker with nothing after it says nothing: drop markers when no lines followed (a rotation
+    // stays in resetMarker until one does).
     const lines = added.filter((r) => !r.marker);
     if (!lines.length) {
       if (initial) this.afterIngest(0, initial);
       else this.renderFoot();
       return;
     }
+    this.resetMarker = null;
     // A few new lines get a brief wash; a burst only flashes the gutter so the stream stays readable.
     if (!initial) {
       const flash = lines.length <= NEW_WASH_MAX ? 'wash' : 'gut';
@@ -2129,7 +2304,6 @@ class LogsView {
   // ---- filtering ----------------------------------------------------------------------------------
 
   onQuery(text, parsed) {
-    this.queryText = text;
     this.applyQuery(text, parsed, {});
     this.writeRoute();
   }
@@ -2159,12 +2333,21 @@ class LogsView {
     return { rest: join(rest), time: join(timeItems), lo, hi, items: timeItems };
   }
 
-  applyQuery(text, parsed, { silent = false, fromRoute = false } = {}) {
+  /** The applied query planned again (source or zone changed); a draft with an error stays a draft. */
+  reapplyQuery() {
+    this.applyQuery(this.queryText, null, { silent: true, draftError: this.queryError });
+  }
+
+  applyQuery(text, parsed, { silent = false, fromRoute = false, draftError = null } = {}) {
     if (!parsed) parsed = this.q.parse(text, { view: 'logs' });
     if (parsed.error) {
       // Keep the last good filter while the text does not parse; the bar shows the error.
+      this.queryError = parsed.error;
+      this.renderPlan();
       return;
     }
+    this.queryText = text;
+    this.queryError = draftError;
     const kind = (this.src && this.src.kind) || 'file';
     // In Logs `app` also matches the Junos application (service-name), as it does in Sessions. The
     // report database's `application` key is the layer-7 name, so a Junos application name is not
@@ -2185,9 +2368,12 @@ class LogsView {
       for (const e of plan.explain) if (e.where === 'device') e.refine = true;
     }
     this.plan = plan;
-    if (this.bar) this.bar.setPlan(plan);
+    this.renderPlan();
     const split = this.splitTime(plan.browser);
     const ctx = { now: Date.now() };
+    // Applied again by itself (a zone or source change) while paused: the view stays at its time.
+    if (!silent || !this.paused) this.asOf = ctx.now;
+    this.ages = this.q.relativeAges(split.rest, this.fields);
     this.pred = this.q.compile(split.rest, this.fields, ctx);
     this.predTime = this.q.compile(split.time, this.fields, ctx);
     this.timeRange = split.lo !== null || split.hi !== null ? { lo: split.lo === null ? -Infinity : split.lo, hi: split.hi === null ? Infinity : split.hi } : null;
@@ -2208,6 +2394,20 @@ class LogsView {
       return;
     }
     if (!fromRoute || this.rows.length) this.refilter();
+  }
+
+  /** The applied plan's chips; while the bar holds a draft with an error, marked as still applied. */
+  renderPlan() {
+    const stale = Boolean(this.queryError);
+    this.queryEl.classList.toggle('lg-qb-stale', stale);
+    // Positions point into the applied text, not the draft in the bar: no remove buttons then.
+    if (this.bar) this.bar.setPlan(stale && this.plan ? { ...this.plan, explain: this.plan.explain.map((e) => ({ ...e, pos: undefined, end: undefined })) } : this.plan);
+    const still = this.queryText ? `Still showing and exporting: ${this.queryText}` : 'Still showing and exporting without a query.';
+    const text = stale ? `The query in the bar has an error, so it is not applied. ${still}` : '';
+    if (this.stillEl.dataset.text === text) return;
+    this.stillEl.dataset.text = text;
+    this.dom.put(this.stillEl, this.vis(text));
+    this.stillEl.hidden = !text;
   }
 
   /** Top-level positive app terms whose value is a Junos application (junos-*, or one in the inventory). */
@@ -2263,16 +2463,11 @@ class LogsView {
    * checked newest first within FILTER_BUDGET_MS: a slow query (a large /regex/ over a big window of
    * long lines) stops early instead of freezing the tab, and the lines it did not reach are neither
    * shown nor counted; the notice, a marker, the count, the empty state and the export menu say so.
+   * `clock`: only the time moved (advanceClock), so the reader's place and selection stay.
    */
-  refilter() {
+  refilter({ clock: moved = false } = {}) {
     this.filterGen += 1;
-    const counts = new Array(this.families.length).fill(0);
-    const vis = [];
-    const times = [];
-    const series = [];
     let selfHidden = 0;
-    let matches = 0;
-    this.facets = FACETS.map(() => new Map());
     const cand = [];
     for (let i = this.rows.length - 1; i >= 0; i -= 1) {
       const row = this.rows[i];
@@ -2286,18 +2481,77 @@ class LogsView {
       cand.push(row);
     }
     const res = this.q.filterTimed(cand, (row) => this.pred(row.p), FILTER_BUDGET_MS);
-    const pass = new Set(res.rows);
+    for (const row of res.rows) row.fs = FS_PASS;
     // Lines past `checked` (older) were not reached: kept apart, oldest first.
     this.unchecked = res.complete ? [] : cand.slice(res.checked).reverse();
-    const oldest = !res.complete && res.checked ? cand[res.checked - 1] : null;
-    const cutSeq = res.complete ? -Infinity : oldest ? oldest.seq : Infinity;
     this.appendCut = [];
+    this.selfHidden = selfHidden;
+    if (!res.complete) {
+      const oldest = res.checked ? cand[res.checked - 1] : null;
+      let at = null;
+      for (let i = res.checked - 1; i >= 0 && at === null; i -= 1) if (cand[i].time !== null) at = cand[i].time;
+      // `seq`: the oldest checked line, or past the newest one when none was checked.
+      const seq = oldest ? oldest.seq : (this.rows.length ? this.rows[this.rows.length - 1].seq + 0.5 : 0);
+      this.filterCut = { ms: Math.round(res.ms), checked: res.checked, total: cand.length, time: at, seq };
+    } else {
+      this.filterCut = null;
+    }
+    this.rebuild(moved);
+  }
+
+  /**
+   * Moves the time that ages (age<15m) are measured from to now, and checks again only the lines whose
+   * age crossed one of the query's ages since the last move: any other line's answer is the same. When
+   * those take longer than APPEND_BUDGET_MS, or the query reads the age as text, the whole window is
+   * filtered (time-boxed). Nothing is checked when the query has no age. `time:` terms and the bound
+   * sent to the device stay as they were when the query was applied.
+   */
+  advanceClock() {
+    const was = this.asOf;
+    this.asOf = Date.now();
+    if (!this.ages || !this.rows.length) return;
+    if (!this.ages.any) {
+      const lo = Math.min(was, this.asOf); // the browser clock can be set back
+      const hi = Math.max(was, this.asOf);
+      const skip = new Set([...this.unchecked, ...this.appendCut]);
+      const due = this.rows.filter((row) => {
+        if (row.marker || row.fs & FS_SELF || skip.has(row)) return false;
+        const t = this.instantOf(row.p);
+        return t !== null && this.ages.ms.some((ms) => t + ms >= lo && t + ms <= hi);
+      });
+      const res = this.q.filterTimed(due, (row) => this.pred(row.p), APPEND_BUDGET_MS);
+      if (res.complete) {
+        const pass = new Set(res.rows);
+        const turned = due.filter((row) => pass.has(row) !== Boolean(row.fs & FS_PASS));
+        for (const row of turned) row.fs ^= FS_PASS;
+        if (turned.length) this.rebuild(true);
+        return;
+      }
+    }
+    this.refilter({ clock: true });
+  }
+
+  /**
+   * The visible list and every total of it (family counts, histogram, top values, marks) from the rows
+   * that passed the query (FS_PASS). `moved`: only the time moved, so the reader's place, the
+   * selection (also of a line that just left the view: its panel may be open) and the count of unseen
+   * lines are kept.
+   */
+  rebuild(moved) {
+    const counts = new Array(this.families.length).fill(0);
+    const vis = [];
+    const times = [];
+    const series = [];
+    let matches = 0;
+    this.facets = FACETS.map(() => new Map());
+    const cut = this.filterCut;
     for (const row of this.rows) {
       if (row.marker) {
-        if (row.seq > cutSeq) vis.push(row);
+        if (!cut || row.seq > cut.seq) vis.push(row);
         continue;
       }
-      if (!pass.has(row)) continue;
+      row.fs &= FS_PASS | FS_SELF;
+      if (!(row.fs & FS_PASS)) continue;
       const famOn = !this.famOff.has(row.fam);
       if (famOn && row.time !== null) {
         times.push(row.time);
@@ -2321,22 +2575,25 @@ class LogsView {
     }
     // Markers between nothing are noise: drop leading/consecutive markers in the visible list.
     const tidy = this.tidyMarkers(vis);
-    if (!res.complete) {
-      let at = null;
-      for (let i = res.checked - 1; i >= 0 && at === null; i -= 1) if (cand[i].time !== null) at = cand[i].time;
-      this.filterCut = { ms: Math.round(res.ms), checked: res.checked, total: cand.length, time: at };
-      // Above the oldest checked line (or alone, when none was checked): the lines above were not checked.
-      tidy.unshift(this.cutMarker(oldest ? oldest.seq : (this.rows.length ? this.rows[this.rows.length - 1].seq + 0.5 : 0)));
-    } else {
-      this.filterCut = null;
-    }
+    // Above the oldest checked line (or alone, when none was checked): the lines above were not checked.
+    if (cut) tidy.unshift(this.cutMarker(cut.seq));
+    // The newest line the reader has seen: what is shown below it stays counted as new.
+    const old = this.visible.filter((r) => !r.marker);
+    const seen = old[old.length - 1 - this.unseen];
     this.visible = this.withDividers(tidy);
-    if (this.selSeq !== null && this.indexOfSeq(this.selSeq) < 0) this.clearSelection();
     this.famCounts = counts;
-    this.selfHidden = selfHidden;
     this.matchCount = matches;
     this.hist = { times, series };
     this.facetsDirty = true;
+    if (moved) {
+      if (this.curSeq !== null && this.indexOfSeq(this.curSeq) < 0) this.curSeq = null;
+      this.hideHover();
+      this.list.updateItems(this.visible, this.follow);
+      this.unseen = this.follow ? 0 : this.visible.filter((r) => !r.marker && (!seen || r.seq > seen.seq)).length;
+      this.renderAll();
+      return;
+    }
+    if (this.selSeq !== null && this.indexOfSeq(this.selSeq) < 0) this.clearSelection();
     const anchor = this.follow ? null : this.list.anchor();
     this.list.setItems(this.visible);
     if (this.follow) this.list.scrollToEnd();
@@ -2417,6 +2674,7 @@ class LogsView {
       }
       if (late && late.has(row)) continue;
       if (!pass.has(row)) continue;
+      row.fs |= FS_PASS;
       const famOn = !this.famOff.has(row.fam);
       if (famOn && row.time !== null) {
         this.hist.times.push(row.time);
@@ -2517,7 +2775,6 @@ class LogsView {
   }
 
   setQuery(text) {
-    this.queryText = text;
     if (this.bar) this.bar.setValue(text);
     this.applyQuery(text, this.bar ? this.bar.parsed : this.q.parse(text, { view: 'logs' }), {});
     this.writeRoute();
@@ -3562,14 +3819,14 @@ class LogsView {
     const out = Object.assign({}, base);
     for (const sym of Object.getOwnPropertySymbols(base)) Object.defineProperty(out, sym, { value: base[sym], enumerable: false });
     // time: and age: follow the clock the times are shown in (LG-02); without the device zone they are
-    // exactly the parser's time, as before.
+    // exactly the parser's time, as before. An age is as of the last live read (advanceClock).
     if (base.time) out.time = { ...base.time, get: (r) => this.frameOf(r) };
     if (base.age) {
       out.age = {
         ...base.age,
-        get: (r, c) => {
+        get: (r) => {
           const t = this.instantOf(r);
-          return Number.isFinite(t) ? ((c && c.now) || Date.now()) / 1000 - t / 1000 : null;
+          return Number.isFinite(t) ? (this.asOf - t) / 1000 : null;
         },
       };
     }
@@ -3595,6 +3852,7 @@ class LogsView {
       this.renderLive();
       this.renderFoot();
     } else {
+      this.advanceClock();
       // Lines a read's filter did not reach are checked again (newest first, time-boxed) first.
       if (this.appendCut.length) this.refilter();
       this.renderLive();
@@ -3646,15 +3904,22 @@ class LogsView {
     return this.src && this.src.kind === 'report' ? this.deviceZone() : null;
   }
 
-  /** The real instant of a line, for ages: a zone-less time is read in instantZone() when there is one. */
+  /**
+   * The real instant of a line, for ages: a zone-less time is read in instantZone() when there is one.
+   * That conversion costs about 20 us and every live read asks for each line's, so it is kept.
+   */
   instantOf(p) {
     if (!p || !Number.isFinite(p.time)) return null;
     const zone = p.zoned ? null : this.instantZone();
-    if (zone) {
+    if (!zone) return p.time;
+    if (!this.instants || this.instants.zone !== zone) this.instants = { zone, of: new WeakMap() };
+    let t = this.instants.of.get(p);
+    if (t === undefined) {
       const u = this.fmt.naiveToUtc(p.time, zone);
-      return Number.isFinite(u) ? u : p.time;
+      t = Number.isFinite(u) ? u : p.time;
+      this.instants.of.set(p, t);
     }
-    return p.time;
+    return t;
   }
 
   toggleZone() {
@@ -3674,7 +3939,7 @@ class LogsView {
       row.time = this.frameOf(row.p);
       if (row.time !== null && (this.newestFrame === null || row.time > this.newestFrame)) this.newestFrame = row.time;
     }
-    this.applyQuery(this.queryText, this.bar ? this.bar.parsed : this.q.parse(this.queryText, { view: 'logs' }), { silent: true });
+    this.reapplyQuery();
     this.repaint();
     this.renderSub();
     if (this.panelSeq !== null) {
@@ -3799,7 +4064,7 @@ class LogsView {
       device: host,
       source: this.src ? this.src.id : null,
       report_type: this.src && this.src.kind === 'report' ? this.reportType : undefined,
-      query: this.queryText || '',
+      query: this.queryText,
       device_filter: (this.plan && this.plan.device) || {},
       hidden_families: [...this.famOff],
       own_reads_hidden: !this.showSelf,
@@ -4076,7 +4341,7 @@ class LogsView {
   /**
    * What is known about the session now. A CLOSE line is the end of it, a DENY line means none was
    * created; for CREATE the last Sessions read is checked on the 5-tuple, not the id alone (Junos
-   * reuses session ids).
+   * reuses session ids), and a match counts only when that read came after the line (readOrder).
    */
   refreshLiveLink() {
     const el = this.liveLinkEl;
@@ -4123,7 +4388,7 @@ class LogsView {
       return;
     }
     const readMs = last.meta && last.meta.read_at ? Date.parse(last.meta.read_at) : NaN;
-    const readAt = Number.isFinite(readMs) ? `${this.fmt.time(last.meta.read_at)} UTC` : 'an earlier read';
+    const readAt = Number.isFinite(readMs) ? `${this.fmt.time(last.meta.read_at)} UTC` : 'time not known';
     if (sessions.status !== 'ok') {
       put(el, h('span', { class: 'lg-live-dot is-unknown', 'aria-hidden': 'true' }), h('span', null, `The last Sessions read (${readAt}) was ${sessions.status}, so J-Wicket cannot say whether this session is open.`), btn('Look for it in Sessions'));
       return;
@@ -4139,6 +4404,19 @@ class LogsView {
       return !row.sid || String(r.session_id ?? r.id) === String(row.sid);
     };
     const hit = (sessions.rows || []).find(same);
+    const inv = this.ctx.store.lastInventory;
+    const { order, why } = readOrder(row.p, last.meta, inv ? inv.clock : null, Boolean(this.src && this.src.kind === 'report'));
+    if (order !== 'newer') {
+      const text = {
+        older: `The last Sessions read (${readAt}) is older than this line, so it cannot show whether this session is still open.`,
+        same: `The last Sessions read (${readAt}) ended too close to this line to tell which came first, so it cannot show whether this session is still open.`,
+        unknown: `J-Wicket cannot tell whether the last Sessions read (${readAt}) came before or after this line: ${why}.`,
+      }[order];
+      const listed = hit ? ` That read lists the same 5-tuple${row.sid ? ' and id' : ''}, but it may be an earlier session.` : '';
+      // No row is preselected: the one listed may be another session.
+      put(el, h('span', { class: 'lg-live-dot is-unknown', 'aria-hidden': 'true' }), h('span', null, text + listed), btn('Look for it in Sessions'));
+      return;
+    }
     if (hit) {
       const bytes = ((hit.in && hit.in.bytes) || 0) + ((hit.out && hit.out.bytes) || 0);
       put(
@@ -4149,11 +4427,10 @@ class LogsView {
       );
       return;
     }
-    const older = Number.isFinite(readMs) && row.time !== null && readMs < row.time;
     put(
       el,
       h('span', { class: 'lg-live-dot', 'aria-hidden': 'true' }),
-      h('span', null, older ? `The last Sessions read (${readAt}) is older than this line, so it cannot show this session.` : `Not in the last Sessions read (${readAt}): it has ended, or that read was filtered or capped.`),
+      h('span', null, `Not in the last Sessions read (${readAt}). That does not prove it has ended: the read may have been filtered or capped.`),
       btn('Look for it in Sessions'),
     );
   }
@@ -4279,7 +4556,7 @@ class LogsView {
 
   showState(opts) {
     const { put, stateCard, skeleton, h } = this.dom;
-    const bad = ['denied', 'unsupported', 'failed', 'offline', 'session-lost', 'busy', 'internal'].includes(opts.status);
+    const bad = ['denied', 'unsupported', 'failed', 'offline', 'session-lost', 'busy', 'pressure', 'internal'].includes(opts.status);
     // Nothing was read: the explanation sits right under the header, not centred in an empty frame,
     // and the timeline and stream step aside.
     const block = bad && !this.rows.length;
@@ -4591,17 +4868,19 @@ class LogsView {
     const live = can && !this.paused;
     // The shell's idle pause: the tail is on, but reads wait for operator activity (SL-08).
     const idle = live && this.idle;
-    this.livePill.className = `live-pill${live && !idle ? '' : ' paused'}${idle ? ' lg-idle' : ''}`;
+    // A pressure pause: the tail is on, but no log file is read until the server's Retry-After.
+    const held = live && !idle && this.held(this.src);
+    this.livePill.className = `live-pill${live && !idle && !held ? '' : ' paused'}${idle ? ' lg-idle' : ''}`;
     this.livePill.disabled = !can;
     put(
       this.livePill,
       h('span', { class: 'dot', 'aria-hidden': 'true' }),
-      idle ? 'PAUSED' : live ? 'LIVE' : can ? 'PAUSED' : 'STOPPED',
-      h('span', { class: 'sub' }, idle ? 'idle' : live ? `${seconds} s` : can ? 'space' : ''),
+      idle || held ? 'PAUSED' : live ? 'LIVE' : can ? 'PAUSED' : 'STOPPED',
+      h('span', { class: 'sub' }, idle ? 'idle' : held ? 'load' : live ? `${seconds} s` : can ? 'space' : ''),
     );
     this.livePill.setAttribute('aria-pressed', live ? 'false' : 'true');
-    this.livePill.setAttribute('aria-label', idle ? IDLE_LABEL : live ? `Live: reading new lines every ${seconds} s. Pause (space).` : can ? 'Paused. Resume the live tail (space).' : 'The live tail is stopped.');
-    this.livePill.title = idle ? IDLE_LABEL : live ? 'Pause the live tail (space)' : can ? 'Resume the live tail (space)' : 'Nothing to tail';
+    this.livePill.setAttribute('aria-label', idle ? IDLE_LABEL : held ? HELD_LABEL : live ? `Live: reading new lines every ${seconds} s. Pause (space).` : can ? 'Paused. Resume the live tail (space).' : 'The live tail is stopped.');
+    this.livePill.title = idle ? IDLE_LABEL : held ? HELD_LABEL : live ? 'Pause the live tail (space)' : can ? 'Resume the live tail (space)' : 'Nothing to tail';
     for (const b of this.ivSeg.querySelectorAll('button')) {
       const s = Number(b.dataset.s);
       b.disabled = s < minimum;
@@ -4664,7 +4943,12 @@ class LogsView {
     } else if (L && this.src && L.src === this.src.id) {
       // In place of the stale "read … ago": the reads were refused by J-Wicket's own floor or a busy read.
       const next = this.nextAt ? Math.max(0, Math.ceil((this.nextAt - Date.now()) / 1000)) : L.retryAfter;
-      parts.push(h('span', { class: 'act-reject', title: L.reason === 'busy' ? 'Another read on your session was still running.' : 'J-Wicket reads each source at most once every few seconds per signed-in session; another tab or window of this session is reading too.' }, `rate-limited \u00d7${L.n}`));
+      if (L.reason === 'pressure') {
+        if (lr && lr.ok) parts.push(h('span', null, `lines as of ${clock(lr.at)} UTC (${this.fmt.ago(lr.at)})`));
+        parts.push(h('span', { class: 'act-reject' }, 'not read: routing engine load'));
+      } else {
+        parts.push(h('span', { class: 'act-reject', title: L.reason === 'busy' ? 'Another read on your session was still running.' : 'J-Wicket reads each source at most once every few seconds per signed-in session; another tab or window of this session is reading too.' }, `rate-limited \u00d7${L.n}`));
+      }
       if (!this.paused) parts.push(h('span', null, `next in ${next} s`));
     } else if (lr) {
       parts.push(h('span', { class: lr.ok ? null : 'act-deny' }, `${lr.ok ? 'read' : 'read failed'} ${clock(lr.at)} (${this.fmt.ago(lr.at)})`));
