@@ -576,6 +576,25 @@ class TailTests(unittest.TestCase):
         self.assertTrue(got["reset"])
         self.assertEqual(got["lines"], rotated)
 
+    def test_rotation_to_an_empty_file_resets_once(self) -> None:
+        # The browser half of this table is in tests/js/logs.test.mjs (issue #143). An empty file has a
+        # null cursor: the next read sends none, so only the read that found the rotation is a reset.
+        got = []
+        cursor = None
+        for lines in (["old"], [], [], [], ["new"], ["new"], ["new", "next"]):
+            reply = L.tail(lines, cursor=L.parse_cursor(cursor), want=10, contains=[], exclude=[])
+            got.append((reply["lines"], reply["cursor"], reply["reset"]))
+            cursor = reply["cursor"]
+        self.assertEqual(got, [
+            (["old"], "1:cba06b5736fa", False),
+            ([], None, True),
+            ([], None, False),
+            ([], None, False),
+            (["new"], "1:11507a0e2f5e", False),
+            ([], "1:11507a0e2f5e", False),
+            (["next"], "2:c6c1c9a9c854", False),
+        ])
+
     def test_substring_filters_and_drop_count(self) -> None:
         got = L.tail(self.lines, cursor=None, want=3, contains=["line 9"], exclude=["line 99"])
         self.assertEqual(got["lines"], ["line 96", "line 97", "line 98"])

@@ -3,10 +3,12 @@
 // against the server's patterns, click-to-filter text (quoteValue, termText) read back through
 // query.parse, the queries of the links to Policies, Sessions and "Only this flow" (policyNameQuery,
 // zonePairQuery, sessionTerms, flowQuery), line fields (hostOnly, sessionIdOf, withEvent) and the live
-// de-duplication (dedupeRead, countSeen). Spec 004 UI-004-19, UI-004-35 and UI-004-39; this supports
-// AC-004-20, which stays a browser check. Lines below are synthetic. Run: node --test tests/js/*.test.mjs
+// de-duplication (dedupeRead, countSeen); and the poll loop of LogsView over a rotated file, with the
+// drawing stubbed. Spec 004 UI-004-19, UI-004-35, UI-004-38 and UI-004-39; this supports AC-004-20,
+// which stays a browser check. Lines below are synthetic. Run: node --test tests/js/*.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import * as L from '../../src/jwicket/static/js/views/logs.js';
 import * as q from '../../src/jwicket/static/js/query.js';
@@ -528,4 +530,133 @@ test('pairedClose: log evidence for a CREATE is independent of the Sessions poll
   }
   const partial = { ...start.p, flow: { ...flow, sport: null } };
   assert.equal(L.pairedClose({ ...start, p: partial }, [{ ...end, p: partial }]), null);
+});
+
+// ---- file rotation (issue #143, UI-004-38) -----------------------------------------------------------
+
+const cursorOf = (lines) => (lines.length ? `${lines.length}:${createHash('sha256').update(lines[lines.length - 1]).digest('hex').slice(0, 12)}` : null);
+
+/**
+ * The reply of tail() in junos/logs.py for a file holding `lines`: what follows the cursor, or the
+ * whole file, marked as a reset when a cursor was sent and its line is gone. `keep` is the device filter.
+ * TailTests.test_rotation_to_an_empty_file_resets_once checks the first test's table on the real tail().
+ */
+function tailOf(lines, cursor, keep = () => true) {
+  const at = cursor ? lines.findIndex((_, i) => cursorOf(lines.slice(0, i + 1)).split(':')[1] === cursor.split(':')[1]) : -1;
+  const rest = lines.slice(at + 1);
+  return { lines: rest.filter(keep), cursor: cursorOf(lines), reset: Boolean(cursor) && at < 0, dropped: 0, window: lines.length, scanned: rest.length };
+}
+
+/** A Logs view on one syslog file with the drawing stubbed: poll, readParams, ingest and append are real. */
+function fileView(answer) {
+  const asked = [];
+  const announced = [];
+  const noop = () => {};
+  const view = Object.assign(Object.create(L.LogsView.prototype), {
+    q, lp, fmt: { num: String, plural: (n, what) => `${n} ${what}${n === 1 ? '' : 's'}` },
+    ctx: {
+      api: {
+        get: async (path, params) => {
+          asked.push(params);
+          return { ok: true, status: 200, data: { log: { status: 'ok', ...answer(params) } } };
+        },
+      },
+      ui: { announce: (text) => announced.push(text) },
+    },
+    src: { id: 'file:t', kind: 'file', label: 't' }, plan: null, readGen: 0, timers: {}, firstDone: false,
+    windowMax: 5000, bySeq: new Map(), seen: new Map(), hostCounts: new Map(), unchecked: [], denyReasons: new Set(),
+    singleHost: null, seq: 0, famOff: new Set(), famCounts: lp.FAMILIES.map(() => 0), selectionKey: null,
+    famIndex: new Map(lp.FAMILIES.map((f, i) => [f.id, i])), pred: () => true, predTime: () => true,
+    list: { setItems: noop, appended: noop, scrollToEnd: noop }, readAs: '', notice: null, limited: null, meta: null,
+  });
+  for (const name of ['renderFoot', 'renderNotice', 'renderLive', 'renderAll', 'hideState', 'showState', 'schedule',
+    'clearSelection', 'restoreSelection', 'measureRow', 'hostAdd', 'facetAdd', 'checkHosts']) view[name] = noop;
+  view.facetKeys = () => ({ keys: null, pair: null });
+  view.frameOf = (p) => p.time;
+  view.resetRows();
+  return {
+    view,
+    asked,
+    sent: () => asked.map((p) => p.cursor),
+    rotations: () => announced.filter((t) => /was rotated/.test(t)).length,
+    stream: () => view.visible.map((r) => (r.marker ? `<${r.marker.kind}>` : r.line)),
+  };
+}
+
+/** Polls once per entry of `files` (the file's lines at that poll); the state after each poll. */
+async function follow(files, keep) {
+  let lines;
+  const t = fileView((params) => tailOf(lines, params.cursor, keep));
+  const after = [];
+  for (lines of files) {
+    await t.view.poll(after.length === 0);
+    after.push([t.rotations(), t.stream()]);
+  }
+  return { ...t, after };
+}
+
+test('a file rotated to an empty file is announced once; its first new line is shown once, after the boundary', async () => {
+  const t = await follow([['old'], [], [], [], ['new'], ['new'], ['new', 'next']]);
+  assert.deepEqual(t.after, [
+    [0, ['old']],
+    [1, ['old']], // the lines before the rotation stay
+    [1, ['old']],
+    [1, ['old']],
+    [1, ['old', '<reset>', 'new']],
+    [1, ['old', '<reset>', 'new']],
+    [1, ['old', '<reset>', 'new', 'next']],
+  ]);
+  const [old, first] = [cursorOf(['old']), cursorOf(['new'])];
+  assert.deepEqual(t.sent(), [undefined, old, undefined, undefined, undefined, first, first]);
+});
+
+test('each rotation is announced; one that returns lines is marked at once', async () => {
+  const t = await follow([['old'], [], ['new'], [], [], ['next'], ['other']]);
+  assert.equal(t.rotations(), 3);
+  assert.deepEqual(t.stream(), ['old', '<reset>', 'new', '<reset>', 'next', '<reset>', 'other']);
+});
+
+test('a rotation whose lines the device filter drops is marked before the first line that matches', async () => {
+  // The new file is not empty, so it has a cursor: what follows it is new, even a line equal to an old one.
+  const t = await follow([['old x'], ['boot'], ['boot'], ['boot', 'old x']], (line) => line.includes('x'));
+  assert.deepEqual(t.after.slice(1), [[1, ['old x']], [1, ['old x']], [1, ['old x', '<reset>', 'old x']]]);
+});
+
+test('a file that reads empty once and then holds the same lines again shows none of them twice', async () => {
+  const t = await follow([['a', 'b'], [], ['a', 'b'], ['a', 'b', 'c']]);
+  assert.equal(t.rotations(), 1);
+  assert.deepEqual(t.stream(), ['a', 'b', '<reset>', 'c']);
+});
+
+test('a rotation followed by more lines than one read returns shows the boundary and the gap in one marker', async () => {
+  const replies = [
+    tailOf(['old'], null), tailOf([], cursorOf(['old'])), { ...tailOf(['new'], null), dropped: 500 },
+    { ...tailOf(['next'], cursorOf(['new'])), reset: false, dropped: 7 },
+  ];
+  const t = fileView(() => replies.shift());
+  for (let i = 0; i < 4; i += 1) await t.view.poll(i === 0);
+  assert.deepEqual(t.stream(), ['old', '<reset>', 'new', '<gap>', 'next']);
+  assert.match(t.view.visible[1].marker.text, /was rotated or rewritten at .* A fresh tail starts here\. 500 lines .* skipped here\.$/);
+  assert.match(t.view.visible[3].marker.text, /^7 lines /);
+});
+
+test('only an explicit null clears the cursor: a reply without the key keeps it', async () => {
+  const replies = [{ lines: ['old'], cursor: '1:cba06b5736fa' }, { lines: [] }, { lines: [], cursor: null }, { lines: [] }];
+  const t = fileView(() => replies.shift());
+  for (let i = 0; i < 4; i += 1) await t.view.poll(i === 0);
+  assert.deepEqual(t.sent(), [undefined, '1:cba06b5736fa', '1:cba06b5736fa', undefined]);
+});
+
+test('starting over forgets a rotation that was not marked yet', async () => {
+  let lines = ['old'];
+  const t = fileView((params) => tailOf(lines, params.cursor));
+  await t.view.poll(true);
+  lines = [];
+  await t.view.poll(false);
+  t.view.resetRows(); // what restart() does before its first read
+  lines = ['x'];
+  await t.view.poll(true);
+  lines = ['x', 'y'];
+  await t.view.poll(false);
+  assert.deepEqual(t.stream(), ['x', 'y']);
 });

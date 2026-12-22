@@ -483,6 +483,9 @@ stateDiagram-v2
 - The cursor is the line count and a SHA-256 prefix of the last line. When the window slides, the
   search finds the most recent identical line, so repeated identical lines can be skipped. Lines
   that rotated out between two polls are not recovered; `reset` says so.
+- An empty file has no last line, so its `cursor` is null. The browser then drops the cursor it
+  holds, and its next read sends none and starts at the file's first line. It announces a rotation
+  once, and marks it in the stream before the first line shown after it.
 
 **On-box report** (`source=report`): `type` is one of `session-all` (default), `session-close`,
 `session-create`, `session-deny`, `screen`, `idp-all`, `utm-all`, `ipsec-vpn`, `threat`, `all`, and

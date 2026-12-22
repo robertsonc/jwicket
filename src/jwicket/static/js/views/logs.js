@@ -22,6 +22,7 @@
 // utcOffsetLabel, reportStart, bufferSince, hostOnly, quoteValue, termText, the link queries
 // (policyNameQuery, zonePairQuery, flowQuery, sessionTerms), sessionIdOf, withEvent, dedupeRead and
 // countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared with Sessions.
+// LogsView is exported for the same tests, which run its poll loop with the drawing stubbed.
 
 import { csvCell, safeName } from '../format.js';
 import { Histogram, clock } from '../widgets/histogram.js';
@@ -743,6 +744,7 @@ export class LogsView {
     this.seq = 0;
     this.readGen = 0;
     this.cursor = null;
+    this.resetMarker = null; // a rotation of the file not yet marked in the stream: no line has followed it
     this.newest = null; // ms of the newest line read (report, buffer)
     this.meta = null;
     this.lastRead = null; // {at, ok, message}
@@ -1471,6 +1473,7 @@ export class LogsView {
     this.seen.clear();
     this.visible = [];
     this.cursor = null;
+    this.resetMarker = null;
     this.newest = null;
     this.deviceInfo = null;
     this.unseen = 0;
@@ -1832,7 +1835,8 @@ export class LogsView {
     }
     if (src.kind !== 'file') items = this.timeOrder(items);
     if (src.kind === 'file') {
-      this.cursor = log.cursor || this.cursor;
+      // null: the file is empty, so the old cursor is void and the next read starts at its first line.
+      if (log.cursor !== undefined) this.cursor = log.cursor;
       this.deviceInfo = {
         window: log.window,
         dropped: initial ? log.dropped || 0 : (this.deviceInfo && this.deviceInfo.dropped) || 0,
@@ -1849,20 +1853,22 @@ export class LogsView {
     if (!initial && log.reset) {
       this.clearSelection();
       const at = clock(Date.now());
-      markers.push({ kind: 'reset', text: `${src.label} was rotated or rewritten at ${at} (browser clock). A fresh tail starts here.` });
-      this.notice = { kind: 'info', text: `${src.label} was rotated or rewritten at ${at}: J-Wicket started a fresh tail. The point is marked in the stream; lines before it are kept.` };
+      this.resetMarker = { kind: 'reset', text: `${src.label} was rotated or rewritten at ${at} (browser clock). A fresh tail starts here.` };
+      this.notice = { kind: 'info', text: `${src.label} was rotated or rewritten at ${at}: J-Wicket started a fresh tail. The point is marked in the stream before the first new line; lines before it are kept.` };
       this.renderNotice();
       this.ctx.ui.announce(`${src.label} was rotated; a fresh tail started.`);
     }
-    if (!initial && log.dropped > 0) {
-      markers.push({ kind: 'gap', text: `${this.fmt.num(log.dropped)} lines arrived faster than one read returns and were skipped here.` });
-    }
+    const gap = !initial && log.dropped > 0 ? `${this.fmt.num(log.dropped)} lines arrived faster than one read returns and were skipped here.` : null;
+    // The stream shows one marker between two lines: a gap right after a rotation goes in the rotation's.
+    if (this.resetMarker) markers.push(gap ? { ...this.resetMarker, text: `${this.resetMarker.text} ${gap}` } : this.resetMarker);
+    else if (gap) markers.push({ kind: 'gap', text: gap });
     if (!initial && src.kind === 'report' && lines.length >= REPORT_COUNT) {
       // Live report reads send a start time and no 'descending'; which end of a capped reply the device
       // keeps is not confirmed (Q-LOG-01).
       markers.push({ kind: 'gap', text: `The device returned its limit of ${this.fmt.num(REPORT_COUNT)} lines; J-Wicket reads on from the newest one. If this device returns newest first without 'descending' (not yet confirmed, Q-LOG-01), lines before this point may be missing.` });
     }
-    const dedupe = src.kind !== 'file' || Boolean(log.reset);
+    // Only a file read that continued from its cursor is known to hold new lines alone.
+    const dedupe = src.kind !== 'file' || Boolean(log.reset) || !params.cursor;
     const before = this.seq;
     this.append(items, markers, dedupe, initial);
     this.checkClocks(initial, src, before, Boolean(params.cursor));
@@ -1985,13 +1991,15 @@ export class LogsView {
       if (row.time !== null && (this.newestFrame === null || row.time > this.newestFrame)) this.newestFrame = row.time;
       if (row.fam === 'deny' && row.fk && row.fk[4] !== null) this.denyReasons.add(row.fk[4]);
     }
-    // A marker with nothing after it says nothing: drop markers when no lines followed.
+    // A marker with nothing after it says nothing: drop markers when no lines followed (a rotation
+    // stays in resetMarker until one does).
     const lines = added.filter((r) => !r.marker);
     if (!lines.length) {
       if (initial) this.afterIngest(0, initial);
       else this.renderFoot();
       return;
     }
+    this.resetMarker = null;
     // A few new lines get a brief wash; a burst only flashes the gutter so the stream stays readable.
     if (!initial) {
       const flash = lines.length <= NEW_WASH_MAX ? 'wash' : 'gut';
