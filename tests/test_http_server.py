@@ -45,7 +45,7 @@ from jwicket.auth.throttle import LoginThrottle
 from jwicket.devserver import FixtureBackend
 from jwicket.fixtures import FixtureSession
 from jwicket.junos.errors import LoginUnavailable, RpcDenied, RpcFailed, RpcUnsupported, SessionLost
-from jwicket.junos.session import PyEzUserSession
+from jwicket.junos.session import INVENTORY_FILTER, PyEzUserSession
 from jwicket.logs import AuditTrail, EscapeControls, escape_handlers, setup_logging
 from jwicket.settings import LogSettings
 from jwicket.web.http import COOKIE_PLAIN, COOKIE_TLS, CSP, Request
@@ -1030,19 +1030,29 @@ class ExportStateTests(HttpCase):
     HOST = "fw-1"
     MISSING = "not evidence that there are no policies"
     EMPTY = "; the security section was read and has no policies"
+    ROOT_WARNING = "J-Wicket cannot confirm that this is the root system's configuration"
     POLICY = ("<policies><policy><from-zone-name>a</from-zone-name><to-zone-name>b</to-zone-name><policy>"
               "<name>p1</name><match><source-address>any</source-address><destination-address>any"
               "</destination-address><application>any</application></match><then><permit/></then></policy>"
               "</policy></policies>")
 
-    def device(self, configuration: Any, *, host: str = HOST, fixture: bool = False) -> str:
+    def device(self, configuration: Any, *, host: str = HOST, fixture: bool = False,
+               global_settings: bool = True, minimal: bool = False) -> str:
         """Sign in to a device double with this configuration reply (XML text or an error)."""
         if isinstance(configuration, str):
-            configuration = xml(f"<configuration><system/>{configuration}</configuration>")
+            system = "<system><time-zone>UTC</time-zone></system>" if global_settings else ""
+            configuration = xml(f"<configuration>{system}{configuration}</configuration>")
         replies = {"get-configuration": configuration, "get-software-information": xml(
             f"<software-information><host-name>{host}</host-name></software-information>")}
+
+        class ReadDevice(FakeDevice):
+            def get_configuration(self, filter_xml: str) -> Any:
+                if minimal and filter_xml == INVENTORY_FILTER:
+                    raise RpcDenied("not allowed to read the full filter")
+                return super().get_configuration(filter_xml)
+
         self.app.fixture = fixture
-        self.app.backend = StaticBackend(lambda user: FakeDevice(user, replies))
+        self.app.backend = StaticBackend(lambda user: ReadDevice(user, replies))
         return self.signed_in("alice")
 
     def csv(self, cookie: str, scope: str = "root") -> Tuple[str, List[List[str]], str]:
@@ -1069,6 +1079,33 @@ class ExportStateTests(HttpCase):
                                 r"alice; scope root\Z")
         self.assertEqual([line[5] for line in rows], ["p1"])
         self.assertEqual(name, "jwicket-fw-1-root-TIME.csv")
+
+    def test_uncertain_root_csv_carries_the_snapshot_warning(self) -> None:
+        cookie = self.device(f"<security>{self.POLICY}</security>", global_settings=False)
+        title, rows, _name = self.csv(cookie)
+        self.assertIn("ROOT SCOPE NOT VERIFIED", title)
+        self.assertEqual([row[5] for row in rows], ["p1"])
+        payload = self.read("/api/export?format=json", cookie).json()
+        self.assertIs(payload["meta"]["root_confirmed"], False)
+        (warning,) = (line for line in payload["warnings"] if line.startswith(self.ROOT_WARNING))
+        self.assertIn(warning, title)
+        self.assertIn("the reply has no system or chassis settings", title)
+
+    def test_minimal_read_warns_on_root_and_preserves_the_missing_security_warning(self) -> None:
+        # An explicitly named logical system is not presented as the root, even during fallback.
+        cookie = self.device("<logical-systems><name>LS-1</name></logical-systems>", minimal=True, fixture=True,
+                             global_settings=False)
+        title, rows, _name = self.csv(cookie)
+        self.assertIn("FIXTURE DATA", title)
+        self.assertIn("ROOT SCOPE NOT VERIFIED", title)
+        self.assertIn("the narrower read asks for nothing that only the root system has", title)
+        self.assertIn(self.MISSING, title)
+        self.assertEqual(rows, [])
+        title, rows, _name = self.csv(cookie, "lsys:LS-1")
+        self.assertNotIn(self.ROOT_WARNING, title)
+        self.assertNotIn("ROOT SCOPE NOT VERIFIED", title)
+        self.assertTrue(title.endswith(self.MISSING))
+        self.assertEqual(rows, [])
 
     def test_readable_but_empty(self) -> None:
         for security in ("<security/>", "<security><policies/></security>"):

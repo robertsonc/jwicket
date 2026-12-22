@@ -773,6 +773,16 @@ def _read_ha(device: DeviceSession, config: Optional[Element], minimal: bool, co
     return {"status": cluster.get("status", "failed"), "mode": "unknown", "message": message, "checks": checks}
 
 
+def _root_scope_warning(user: str, minimal: bool) -> str:
+    why = ("the narrower read asks for nothing that only the root system has" if minimal else
+           "the reply has no system or chassis settings and no logical or tenant systems")
+    return (
+        f"J-Wicket cannot confirm that this is the root system's configuration: {why}. If {user}'s "
+        "login class is bound to a logical or tenant system, this is that system's configuration, not the "
+        "root."
+    )
+
+
 def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
     """One consistent read for one operator: device facts, HA, central management, inventory."""
     warnings: List[str] = list(app.extra_warnings)
@@ -832,13 +842,7 @@ def read_snapshot(app: App, sess: WebSession, scope: str) -> Tuple[int, Json]:
         # The top of the reply is labelled "Root system" either way; the scope id stays "root".
         root_ok = not minimal and root_confirmed(config_root)
         if not root_ok:
-            why = ("the narrower read asks for nothing that only the root system has" if minimal else
-                   "the reply has no system or chassis settings and no logical or tenant systems")
-            warnings.append(
-                f"J-Wicket cannot confirm that this is the root system's configuration: {why}. If {sess.user}'s "
-                "login class is bound to a logical or tenant system, this is that system's configuration, not the "
-                "root."
-            )
+            warnings.append(_root_scope_warning(sess.user, minimal))
         warnings.extend(unselectable_warnings(inventories))
 
     if config_root is not None and scope not in inventories:
@@ -948,16 +952,22 @@ def _csv_title(payload: Json, empty: bool) -> str:
     meta = payload["meta"]
     host = (payload.get("device") or {}).get("hostname") or "unknown"
     missing = _security_missing(payload)
+    root_unverified = meta["scope"] == "root" and meta.get("root_confirmed") is False
     fixture = bool(meta.get("fixture"))
     title = "# J-Wicket policy inventory"
     if fixture:
         title += ", FIXTURE DATA (synthetic, not read from a device)"
     if missing:
         title += ", POLICIES NOT VERIFIED"
+    if root_unverified:
+        title += ", ROOT SCOPE NOT VERIFIED"
     title += (
         f", read {meta['read_at']} from the {'fixture' if fixture else 'committed'} configuration of {host} as "
         f"{meta['read_as']['user']}; scope {meta['scope']}"
     )
+    if root_unverified:
+        minimal = (payload.get("config") or {}).get("filter") == "minimal"
+        title += "; " + _root_scope_warning(meta["read_as"]["user"], minimal)
     if missing:
         title += (
             "; no security section in the configuration J-Wicket could read: this scope may have no security "

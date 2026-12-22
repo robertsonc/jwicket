@@ -521,6 +521,10 @@ carries that group.
   no policies. JSON and CSV filenames get `-no-security-section` before the extension. When the
   section was read and has no policies, the first row ends `; the security section was read and has
   no policies` instead, and the filename has no marker.
+- CSV for a `root` scope that the reply cannot confirm (`meta.root_confirmed` is false, 5.3):
+  the first row gets `, ROOT SCOPE NOT VERIFIED` and carries the same scope warning as JSON.
+  It still includes any policies read and any separate missing-security warning. Explicitly named
+  logical and tenant scope exports do not get the root warning.
 - Fixture data (`meta.fixture`, the development server only): the CSV's first row gets `, FIXTURE
   DATA (synthetic, not read from a device)` after `inventory` and says `fixture configuration`
   instead of `committed configuration`; JSON and CSV filenames start `jwicket-fixture-`.
