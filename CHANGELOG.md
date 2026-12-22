@@ -40,7 +40,20 @@ commits between the tags, and say so.
 
 ### Changed
 
+- **Sessions and Logs exports name the query that was applied** (#142). When the query bar held a query with an error, exports were stamped with that text although the rows still followed the last valid query, and Logs also put it in the URL. Exports and links now carry the applied query, and Logs says which query is still in force. Opening a link whose query has an error corrects the URL to what the view shows.
+- **Logs: an age in the query follows the clock** (#149). `age<15m`, the 15 min, 1 h and 24 h buttons and `age>1h` are measured again at every live read, also one that returns no new line. Lines leave or enter the view, the counts, the histogram, the top values and the exports as they pass the age. Pausing stops this and resuming catches up.
+- **Logs no longer calls a flow open from an older Sessions read** (#150). The decoded CREATE panel compares the time of the last Sessions read with the line before it says "Still open". When that read is older, too close to call, or cannot be compared because the line has no time zone, the panel says so and offers a lookup with nothing selected. A session missing from a newer read is no longer described as ended.
+- **Logs announces a rotation once** (#143). When a syslog file rotates to an empty file, the view drops the expired cursor instead of sending it again and announcing another rotation on every empty poll. The rotation is marked in the stream before the first new line.
+- **Address filters** (#151). Sessions no longer stops polling on a bracketed IPv6 address: `src:[2001:db8::1]` is sent to the device as `2001:db8::1`, and log and report filters use the same spelling. An IPv4 part with a leading zero (`010.0.0.1`) is an inline error, and the server refuses it, and IPv6 zone IDs, on every Python version. "Filter in the browser instead" now works for a single address. In Logs, a prefix typed as free text is filtered in the browser, no longer sent to the server as literal text.
+- **Sessions without an identifier** (#141). A flow the device lists without a session identifier no longer gets a made-up ID such as `node0:None`. Zone pairs counts it as missing and leaves it out of rates and totals, and the Sessions table says how many such rows it leaves out.
+- **Policy exports say what the read could not show** (#148). A CSV of a scope with no security section says in its first row that the policies are not verified and why, and its JSON and CSV file names end `-no-security-section`. A policy list that was read and is empty says so. Development-server exports are labelled `FIXTURE DATA` in the CSV's first row and named `jwicket-fixture-...`. The 22 CSV columns are unchanged.
+- `make reproduce` accepts interpreter paths in `PYTHONS`, such as an absolute path or the `python` of several virtual environments (#147).
+
 ### Known limitations
+
+- The changes above were checked with fixtures, synthetic replies, unit tests and a local browser. None has run on a device.
+- A log line without a time zone may be stamped in the device's zone or in UTC, and J-Wicket does not read `security log utc-timestamp`. On a device east of UTC, the decoded panel cannot say whether such a flow is still open for as many hours as the offset.
+- Whether an SRX ever lists a session without a session identifier is unknown: #141 was found with a synthetic reply. Session exports leave such rows out without saying so.
 
 ## v0.1.0.dev10 (2026-12-16)
 

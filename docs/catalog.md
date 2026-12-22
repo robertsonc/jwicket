@@ -793,8 +793,10 @@ behind N1 to N4 are `specified` today ([ledger summary, gap 4](parity/jweb-24.4.
   match, it refuses to pull rows and asks for a narrower filter; if it cannot tell how many match,
   it pulls nothing either (`count-unknown`). It returns at most 500 rows by
   default (2,000 maximum) and says how many were dropped. Reads are limited to one per 1.5 s per
-  operator, and the server suggests a 5 s poll interval. The audit trail records each change of
-  filters or outcome, not every poll. Root scope only for now.
+  operator, and the server suggests a poll interval of three times the last list read, at least 15 s
+  ([Spec 004, section 5.5](specs/004-live-sessions-and-logs.md)). Elevated, high or unknown routing engine
+  load lowers the 500 (Spec 004, section 5.8.3). The audit trail records each change of filters or outcome,
+  not every poll. Root scope only for now.
   Code: [`live.py`](../src/jwicket/live.py), [`junos/sessions.py`](../src/jwicket/junos/sessions.py).
   Status: backend built and tested on fixtures; the Sessions view is built and committed and has
   been exercised by hand on the development server; browser acceptance is not signed off (Spec 004, AC-004-20).
