@@ -239,6 +239,19 @@ with no filters and no such element, it is the summary's `active-sessions`. Each
 SPUs of one node; on a chassis cluster the largest node's value is used, because each node holds a
 copy of every session (section 7.5).
 
+**The match guard is not the row limit.** Both are 500 by default, but they act at different points:
+
+| | Match guard (`max_listed`) | Row limit (`limit`) |
+| --- | --- | --- |
+| Set by | J-Wicket; no parameter changes it | The request |
+| Value | `MAX_UNFILTERED` (500) at normal pressure, 200 at elevated or unknown, 100 on every node at high | Default 500, clamped to 1..2000 |
+| Applied | Before the list RPC, to the matching count, filtered or not | After the whole list is read and parsed, to its sessions |
+| When exceeded | No list RPC: `refused` (at high pressure, the pressure 429) | `ok` with the first `limit` sessions and `truncated: true` |
+| Protects | The routing engine | The browser |
+
+So `limit=2000` does not make a table of 600 matches listable, and `limit=50` with 300 matches still
+makes the device send all 300.
+
 **The guard fails closed** ([`live._guard`](../../src/jwicket/live.py)). A denied or unsupported
 summary gives `sessions` `{status: denied | unsupported, message, rows: []}` and no list RPC: the
 list is the same RPC at the same privilege. The exception is a filtered request whose table-wide
@@ -1374,7 +1387,8 @@ per poll under about 8 ms for 2,000 rows on a laptop.
   addresses and commands other administrators typed (`UI_CMDLINE_READ_LINE`). With the
   `lab-token` backend reads run as the daemon's account (in the spike, a super-user class), which
   is why that backend is loopback-only and labelled.
-- **Protecting the routing engine.** Refusal above 500 matching sessions; row cap 2,000; log
+- **Protecting the routing engine.** Refusal above 500 matching sessions at normal pressure, and
+  above a lower cap otherwise (sections 5.2 and 5.8.3); row cap 2,000; log
   window 5,000 lines; returned lines capped at 2,000; 1.5 s minimum per endpoint and source per
   operator, also while the log sources cannot be read; a failed sources read cached; every
   parameter checked before any device read; one RPC at a time per operator, waiting at most 5 s;
