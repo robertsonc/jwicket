@@ -74,6 +74,7 @@ const FS_COUNT = 2;
 const FS_HIST = 4;
 const FS_VIS = 8;
 const FS_MATCH = 16;
+const FS_PASS = 32; // the row passed the query (all but its time range) when it was last checked
 // Top values over the filtered window: [id, label, query key]
 const FACETS = [
   ['src', 'Sources', 'src'],
@@ -470,7 +471,7 @@ export async function findSelection(key, src, visible, seen, current) {
 
 // ---- the stream: a variable-height virtual list ----------------------------------------------------
 
-class LineList {
+export class LineList {
   constructor(scroller, { render, onScroll, h }) {
     this.sc = scroller;
     this.renderRow = render;
@@ -618,6 +619,34 @@ class LineList {
     for (const node of this.nodes.values()) node.remove();
     this.nodes.clear();
     this._schedule();
+  }
+
+  /**
+   * Rows left or came back anywhere in the list, most stayed. The drawn rows that stay keep their
+   * nodes and, unless the end is followed, the first of them at or below the top of the viewport stays
+   * where it is.
+   */
+  updateItems(items, follow) {
+    const top = this.sc.scrollTop + (this.pendingDy || 0);
+    let keep = null;
+    if (!follow) {
+      const stay = new Set(items.map((r) => r.seq));
+      for (let i = this.indexAt(top); i < this.items.length && !keep; i += 1) {
+        const row = this.items[i];
+        if (!row.marker && stay.has(row.seq)) keep = { seq: row.seq, offset: this.tops[i] - top };
+      }
+    }
+    this.items = items;
+    this.recompute(0);
+    if (follow) {
+      this.scrollToEnd();
+      return;
+    }
+    this.pendingDy = 0;
+    const y = keep ? this.tops[items.findIndex((r) => r.seq === keep.seq)] - keep.offset : top;
+    // Only rows below changed: the scroll position is not written, so a scroll under way goes on.
+    if (keep && y === this.sc.scrollTop) this.reconcile(false);
+    else this.setScroll(y);
   }
 
   /** Rows were pushed to the end of `items` starting at index `from`. */
@@ -825,6 +854,8 @@ export class LogsView {
     this.deviceKey = '';
     this.pred = () => true;
     this.predTime = () => true;
+    this.asOf = Date.now(); // the time ages are measured from; moves with live reads (advanceClock)
+    this.ages = null; // the ages the query compares with (query.js relativeAges); null: none
     this.timeRange = null;
     this.markRe = null;
     this.matchCount = 0;
@@ -1660,6 +1691,8 @@ export class LogsView {
     this.inflight = false;
     this.abort = null;
     if (res.aborted) return;
+    // Before the reply is used, and whatever it holds: ages move on with every live read.
+    if (initial || !this.paused) this.advanceClock();
     if (res.status === 401) {
       this.failed = { status: 'session-lost', message: res.data.error };
       this.renderLive();
@@ -2260,6 +2293,9 @@ export class LogsView {
     this.renderPlan();
     const split = this.splitTime(plan.browser);
     const ctx = { now: Date.now() };
+    // Applied again by itself (a zone or source change) while paused: the view stays at its time.
+    if (!silent || !this.paused) this.asOf = ctx.now;
+    this.ages = this.q.relativeAges(split.rest, this.fields);
     this.pred = this.q.compile(split.rest, this.fields, ctx);
     this.predTime = this.q.compile(split.time, this.fields, ctx);
     this.timeRange = split.lo !== null || split.hi !== null ? { lo: split.lo === null ? -Infinity : split.lo, hi: split.hi === null ? Infinity : split.hi } : null;
@@ -2349,16 +2385,11 @@ export class LogsView {
    * checked newest first within FILTER_BUDGET_MS: a slow query (a large /regex/ over a big window of
    * long lines) stops early instead of freezing the tab, and the lines it did not reach are neither
    * shown nor counted; the notice, a marker, the count, the empty state and the export menu say so.
+   * `clock`: only the time moved (advanceClock), so the reader's place and selection stay.
    */
-  refilter() {
+  refilter({ clock: moved = false } = {}) {
     this.filterGen += 1;
-    const counts = new Array(this.families.length).fill(0);
-    const vis = [];
-    const times = [];
-    const series = [];
     let selfHidden = 0;
-    let matches = 0;
-    this.facets = FACETS.map(() => new Map());
     const cand = [];
     for (let i = this.rows.length - 1; i >= 0; i -= 1) {
       const row = this.rows[i];
@@ -2372,18 +2403,77 @@ export class LogsView {
       cand.push(row);
     }
     const res = this.q.filterTimed(cand, (row) => this.pred(row.p), FILTER_BUDGET_MS);
-    const pass = new Set(res.rows);
+    for (const row of res.rows) row.fs = FS_PASS;
     // Lines past `checked` (older) were not reached: kept apart, oldest first.
     this.unchecked = res.complete ? [] : cand.slice(res.checked).reverse();
-    const oldest = !res.complete && res.checked ? cand[res.checked - 1] : null;
-    const cutSeq = res.complete ? -Infinity : oldest ? oldest.seq : Infinity;
     this.appendCut = [];
+    this.selfHidden = selfHidden;
+    if (!res.complete) {
+      const oldest = res.checked ? cand[res.checked - 1] : null;
+      let at = null;
+      for (let i = res.checked - 1; i >= 0 && at === null; i -= 1) if (cand[i].time !== null) at = cand[i].time;
+      // `seq`: the oldest checked line, or past the newest one when none was checked.
+      const seq = oldest ? oldest.seq : (this.rows.length ? this.rows[this.rows.length - 1].seq + 0.5 : 0);
+      this.filterCut = { ms: Math.round(res.ms), checked: res.checked, total: cand.length, time: at, seq };
+    } else {
+      this.filterCut = null;
+    }
+    this.rebuild(moved);
+  }
+
+  /**
+   * Moves the time that ages (age<15m) are measured from to now, and checks again only the lines whose
+   * age crossed one of the query's ages since the last move: any other line's answer is the same. When
+   * those take longer than APPEND_BUDGET_MS, or the query reads the age as text, the whole window is
+   * filtered (time-boxed). Nothing is checked when the query has no age. `time:` terms and the bound
+   * sent to the device stay as they were when the query was applied.
+   */
+  advanceClock() {
+    const was = this.asOf;
+    this.asOf = Date.now();
+    if (!this.ages || !this.rows.length) return;
+    if (!this.ages.any) {
+      const lo = Math.min(was, this.asOf); // the browser clock can be set back
+      const hi = Math.max(was, this.asOf);
+      const skip = new Set([...this.unchecked, ...this.appendCut]);
+      const due = this.rows.filter((row) => {
+        if (row.marker || row.fs & FS_SELF || skip.has(row)) return false;
+        const t = this.instantOf(row.p);
+        return t !== null && this.ages.ms.some((ms) => t + ms >= lo && t + ms <= hi);
+      });
+      const res = this.q.filterTimed(due, (row) => this.pred(row.p), APPEND_BUDGET_MS);
+      if (res.complete) {
+        const pass = new Set(res.rows);
+        const turned = due.filter((row) => pass.has(row) !== Boolean(row.fs & FS_PASS));
+        for (const row of turned) row.fs ^= FS_PASS;
+        if (turned.length) this.rebuild(true);
+        return;
+      }
+    }
+    this.refilter({ clock: true });
+  }
+
+  /**
+   * The visible list and every total of it (family counts, histogram, top values, marks) from the rows
+   * that passed the query (FS_PASS). `moved`: only the time moved, so the reader's place, the
+   * selection (also of a line that just left the view: its panel may be open) and the count of unseen
+   * lines are kept.
+   */
+  rebuild(moved) {
+    const counts = new Array(this.families.length).fill(0);
+    const vis = [];
+    const times = [];
+    const series = [];
+    let matches = 0;
+    this.facets = FACETS.map(() => new Map());
+    const cut = this.filterCut;
     for (const row of this.rows) {
       if (row.marker) {
-        if (row.seq > cutSeq) vis.push(row);
+        if (!cut || row.seq > cut.seq) vis.push(row);
         continue;
       }
-      if (!pass.has(row)) continue;
+      row.fs &= FS_PASS | FS_SELF;
+      if (!(row.fs & FS_PASS)) continue;
       const famOn = !this.famOff.has(row.fam);
       if (famOn && row.time !== null) {
         times.push(row.time);
@@ -2407,22 +2497,25 @@ export class LogsView {
     }
     // Markers between nothing are noise: drop leading/consecutive markers in the visible list.
     const tidy = this.tidyMarkers(vis);
-    if (!res.complete) {
-      let at = null;
-      for (let i = res.checked - 1; i >= 0 && at === null; i -= 1) if (cand[i].time !== null) at = cand[i].time;
-      this.filterCut = { ms: Math.round(res.ms), checked: res.checked, total: cand.length, time: at };
-      // Above the oldest checked line (or alone, when none was checked): the lines above were not checked.
-      tidy.unshift(this.cutMarker(oldest ? oldest.seq : (this.rows.length ? this.rows[this.rows.length - 1].seq + 0.5 : 0)));
-    } else {
-      this.filterCut = null;
-    }
+    // Above the oldest checked line (or alone, when none was checked): the lines above were not checked.
+    if (cut) tidy.unshift(this.cutMarker(cut.seq));
+    // The newest line the reader has seen: what is shown below it stays counted as new.
+    const old = this.visible.filter((r) => !r.marker);
+    const seen = old[old.length - 1 - this.unseen];
     this.visible = this.withDividers(tidy);
-    if (this.selSeq !== null && this.indexOfSeq(this.selSeq) < 0) this.clearSelection();
     this.famCounts = counts;
-    this.selfHidden = selfHidden;
     this.matchCount = matches;
     this.hist = { times, series };
     this.facetsDirty = true;
+    if (moved) {
+      if (this.curSeq !== null && this.indexOfSeq(this.curSeq) < 0) this.curSeq = null;
+      this.hideHover();
+      this.list.updateItems(this.visible, this.follow);
+      this.unseen = this.follow ? 0 : this.visible.filter((r) => !r.marker && (!seen || r.seq > seen.seq)).length;
+      this.renderAll();
+      return;
+    }
+    if (this.selSeq !== null && this.indexOfSeq(this.selSeq) < 0) this.clearSelection();
     const anchor = this.follow ? null : this.list.anchor();
     this.list.setItems(this.visible);
     if (this.follow) this.list.scrollToEnd();
@@ -2503,6 +2596,7 @@ export class LogsView {
       }
       if (late && late.has(row)) continue;
       if (!pass.has(row)) continue;
+      row.fs |= FS_PASS;
       const famOn = !this.famOff.has(row.fam);
       if (famOn && row.time !== null) {
         this.hist.times.push(row.time);
@@ -3647,14 +3741,14 @@ export class LogsView {
     const out = Object.assign({}, base);
     for (const sym of Object.getOwnPropertySymbols(base)) Object.defineProperty(out, sym, { value: base[sym], enumerable: false });
     // time: and age: follow the clock the times are shown in (LG-02); without the device zone they are
-    // exactly the parser's time, as before.
+    // exactly the parser's time, as before. An age is as of the last live read (advanceClock).
     if (base.time) out.time = { ...base.time, get: (r) => this.frameOf(r) };
     if (base.age) {
       out.age = {
         ...base.age,
-        get: (r, c) => {
+        get: (r) => {
           const t = this.instantOf(r);
-          return Number.isFinite(t) ? ((c && c.now) || Date.now()) / 1000 - t / 1000 : null;
+          return Number.isFinite(t) ? (this.asOf - t) / 1000 : null;
         },
       };
     }
@@ -3680,6 +3774,7 @@ export class LogsView {
       this.renderLive();
       this.renderFoot();
     } else {
+      this.advanceClock();
       // Lines a read's filter did not reach are checked again (newest first, time-boxed) first.
       if (this.appendCut.length) this.refilter();
       this.renderLive();
@@ -3731,15 +3826,22 @@ export class LogsView {
     return this.src && this.src.kind === 'report' ? this.deviceZone() : null;
   }
 
-  /** The real instant of a line, for ages: a zone-less time is read in instantZone() when there is one. */
+  /**
+   * The real instant of a line, for ages: a zone-less time is read in instantZone() when there is one.
+   * That conversion costs about 20 us and every live read asks for each line's, so it is kept.
+   */
   instantOf(p) {
     if (!p || !Number.isFinite(p.time)) return null;
     const zone = p.zoned ? null : this.instantZone();
-    if (zone) {
+    if (!zone) return p.time;
+    if (!this.instants || this.instants.zone !== zone) this.instants = { zone, of: new WeakMap() };
+    let t = this.instants.of.get(p);
+    if (t === undefined) {
       const u = this.fmt.naiveToUtc(p.time, zone);
-      return Number.isFinite(u) ? u : p.time;
+      t = Number.isFinite(u) ? u : p.time;
+      this.instants.of.set(p, t);
     }
-    return p.time;
+    return t;
   }
 
   toggleZone() {

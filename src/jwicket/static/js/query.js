@@ -1107,7 +1107,8 @@ function logNat(row) {
 /**
  * Query keys per view over the API row shapes. Each entry: {aliases, type, get(row, ctx), values?(rows,
  * inventory), label, device?: true (sessions RPC parameter), report?: report-expression key(s),
- * verbatim?: true (the value appears verbatim in the log line, so a substring hint is safe)}.
+ * verbatim?: true (the value appears verbatim in the log line, so a substring hint is safe), relative?:
+ * true (a duration up to now: see relativeAges())}.
  */
 export const FIELDS = {
   sessions: FIELD_FN({
@@ -1185,7 +1186,7 @@ export const FIELDS = {
     dur: { aliases: ['elapsed', 'elapsed-time', 'duration'], type: 'duration', label: 'session duration (session close)', get: (r) => logField(r, 'elapsed-time') },
     lsys: { aliases: ['logical-system', 'logical-system-name'], type: 'text', verbatim: true, label: 'logical system', get: (r) => logField(r, 'logical-system-name') },
     time: { aliases: ['ts', 'timestamp'], type: 'time', label: 'time (2026-11-24T07:40, 07:40, UTC)', get: (r) => r.time },
-    age: { aliases: ['ago', 'last'], type: 'duration', label: 'how long ago (age<10m)', get: (r, c) => (Number.isFinite(r.time) ? ((c && c.now) || Date.now()) / 1000 - r.time / 1000 : null) },
+    age: { aliases: ['ago', 'last'], type: 'duration', relative: true, label: 'how long ago (age<10m)', get: (r, c) => (Number.isFinite(r.time) ? ((c && c.now) || Date.now()) / 1000 - r.time / 1000 : null) },
     msg: { aliases: ['message', 'text'], type: 'text', contains: true, label: 'message text (substring)', get: (r) => r.message ?? r.line },
   }, (r) => r.line ?? r.message ?? ''),
 
@@ -1851,6 +1852,33 @@ export function compileTri(ast, fields, ctx = {}) {
   const fs = (typeof fields === 'string' ? FIELDS[viewOf(fields).base] : fields) || {};
   const c = { ...ctx, now: ctx.now ?? Date.now(), [REGEX_BUDGET]: regexBudget() };
   return build(ast, fs, c, hasUnknown(fs));
+}
+
+/**
+ * The durations a query compares with a key that grows with the clock (age in Logs), as `{ms, any}`,
+ * or null when there is none. As time passes a row's answer can change only when its age crosses one of
+ * `ms`; with `any` a term reads the age as text (age~"^9"), so it can change at any time. Sessions has
+ * no such key: its age (dur) is a figure the device sends with each read.
+ */
+export function relativeAges(ast, fields) {
+  const ms = [];
+  let any = false;
+  const walk = (node) => {
+    if (!node) return;
+    if (node.type === 'and' || node.type === 'or') node.items.forEach(walk);
+    else if (node.type === 'not') walk(node.item);
+    else if (node.key) {
+      const hit = resolveKey(fields, node.key);
+      if (!hit || !hit.def.relative) return;
+      for (const v of node.values) {
+        const s = node.op === '~' || v.kind === 'regex' ? null : parseDuration(v.text);
+        if (s === null) any = true;
+        else ms.push(s * 1000);
+      }
+    }
+  };
+  walk(ast);
+  return ms.length || any ? { ms, any } : null;
 }
 
 const clockNow = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
