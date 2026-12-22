@@ -92,7 +92,7 @@ const MAX_COLLECTION_MS = 30000;
 // The server's read times keep counting. When they advance this much more than the receipt clock,
 // the counters cover a longer time than the measured interval, so it cannot give a rate (#175).
 // Delivery jitter and whole-second read times should stay below it (inferred).
-const MAX_RECEIPT_LAG_MS = 5000;
+export const MAX_RECEIPT_LAG_MS = 5000;
 
 export class SessionSamples {
   constructor() { this.reset(); }

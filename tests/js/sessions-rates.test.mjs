@@ -27,9 +27,9 @@ const wing = (bytes) => (bytes === undefined ? { packets: null, bytes: null } : 
 
 /**
  * One read of one session, `s` seconds after T0, received at the same moment (`readS` moves the
- * server's read time for a replayed read). With `pairs`, Zone pairs samples the same reply.
+ * server's read time for a replayed read, `wallS` the browser's wall clock). With `pairs`, Zone pairs samples the same reply.
  */
-function read(view, s, inBytes, outBytes, { meta = {}, readS = s, pairs = null, dur = 60 + readS } = {}) {
+function read(view, s, inBytes, outBytes, { meta = {}, readS = s, pairs = null, dur = 60 + readS, wallS = s } = {}) {
   const data = {
     meta: { read_at: new Date(T0 + readS * 1000).toISOString(), ...meta },
     sessions: {
@@ -38,11 +38,14 @@ function read(view, s, inBytes, outBytes, { meta = {}, readS = s, pairs = null, 
     },
   };
   const realNow = Date.now;
-  Date.now = () => T0 + s * 1000;
+  const realMono = performance.now;
+  Date.now = () => T0 + wallS * 1000;
+  performance.now = () => s * 1000;
   try {
     view.apply(data);
   } finally {
     Date.now = realNow;
+    performance.now = realMono;
   }
   const r = view.current[0];
   const pair = pairs && pairs.observe({ scope: 'root', at: s * 1000, readAt: data.meta.read_at, ttl: 60_000, table: data.sessions, marked: view.current });
@@ -130,6 +133,26 @@ test('a read time that goes back starts a new baseline instead of freezing the l
   const after = read(v, 15, 500, 0, { readS: 6, dur: 75 });
   assert.deepEqual([after.rate, after.live, after.kind], [20, true, 'live']); // measured again from the new baseline
   assert.deepEqual(hist(v), [20, 20]);
+});
+
+test('a step of the browser wall clock does not change a rate', () => {
+  for (const step of [-16, 60]) {
+    const v = makeView();
+    read(v, 0, 1000, 0);
+    const next = read(v, 20, 1200, 0, { wallS: 20 + step });
+    assert.deepEqual([next.rate, next.kind], [10, 'live'], `${step} s`);
+  }
+});
+
+test('a computer that slept between two reads gives no inflated rate, and the next read measures again', () => {
+  const v = makeView();
+  read(v, 0, 1000, 0);
+  // 20 s on the browser's stopped clock, 620 s on the server's.
+  const woke = read(v, 20, 7200, 0, { readS: 620, wallS: 620 });
+  assert.deepEqual([woke.live, woke.kind], [false, 'average']);
+  assert.deepEqual(hist(v), []);
+  const next = read(v, 40, 7400, 0, { readS: 640, wallS: 640 });
+  assert.deepEqual([next.rate, next.kind], [10, 'live']);
 });
 
 test('a genuine measured zero stays live and distinct from the first-sample average', () => {

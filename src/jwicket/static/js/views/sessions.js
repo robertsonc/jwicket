@@ -33,6 +33,7 @@
 import { csvCell, safeName } from '../format.js';
 import { Gauge } from '../widgets/gauge.js';
 import { ZonePairs } from '../widgets/zonepairs.js';
+import { MAX_RECEIPT_LAG_MS } from '../zonepairs.js';
 import { PollingDiagnostics } from '../widgets/polling.js';
 import { Sparkline } from '../widgets/sparkline.js';
 import { FlowDiagram, flowModel } from '../widgets/flowdiagram.js';
@@ -1784,9 +1785,18 @@ export class SessionsView {
     // A read time earlier than the last one (the device's clock was stepped back, or another routing
     // engine answered): no rate is measured across it, and every session starts a new baseline, as
     // Zone pairs resets on a stamp that went back (zonepairs.js). Treating it as a repeat instead
-    // would freeze the last live rates until the clock passed the old stamp.
-    const rebase = freshRead && Number.isFinite(readMs) && Number.isFinite(this.sampleStamp) && readMs < this.sampleStamp;
-    if (freshRead) this.sampleStamp = Number.isFinite(readMs) ? readMs : null;
+    // would freeze the last live rates until the clock passed the old stamp. The same holds when the
+    // receipt clock stood still while the computer slept (#175).
+    const at = performance.now(); // rates need elapsed time: a step of the wall clock would distort them
+    if (freshRead) {
+      const passed = readMs - this.sampleStamp;
+      if (Number.isFinite(readMs) && Number.isFinite(this.sampleStamp)
+        && (passed < 0 || passed - (at - this.sampleAt) > MAX_RECEIPT_LAG_MS)) {
+        for (const k of this.known.values()) k.base = null;
+      }
+      this.sampleStamp = Number.isFinite(readMs) ? readMs : null;
+      this.sampleAt = at;
+    }
     this.failedPace = null;
     this.payload = data;
     this.payloadDeviceKey = this.deviceKey;
@@ -1859,13 +1869,13 @@ export class SessionsView {
         let rate;
         let kind;
         if (freshRead) {
-          ({ rate, kind } = sessionRate(rebase ? null : k.base, cur, (now - k.baseAt) / 1000, raw.duration));
+          ({ rate, kind } = sessionRate(k.base, cur, (at - k.baseAt) / 1000, raw.duration));
           if (kind === 'live') {
             k.hist.push(rate);
             if (k.hist.length > RATE_HISTORY) k.hist.shift();
           }
           k.base = cur;
-          k.baseAt = now;
+          k.baseAt = at;
           k.rate = rate;
           k.kind = kind;
           k.polls += 1;

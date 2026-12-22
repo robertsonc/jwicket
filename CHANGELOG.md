@@ -48,11 +48,18 @@ commits between the tags, and say so.
 - **Sessions without an identifier** (#141). A flow the device lists without a session identifier no longer gets a made-up ID such as `node0:None`. Zone pairs counts it as missing and leaves it out of rates and totals, and the Sessions table says how many such rows it leaves out.
 - **Policy exports say what the read could not show** (#148). A CSV of a scope with no security section says in its first row that the policies are not verified and why, and its JSON and CSV file names end `-no-security-section`. A policy list that was read and is empty says so. Development-server exports are labelled `FIXTURE DATA` in the CSV's first row and named `jwicket-fixture-...`. The 22 CSV columns are unchanged.
 - `make reproduce` accepts interpreter paths in `PYTHONS`, such as an absolute path or the `python` of several virtual environments (#147).
+- **Logs and Overview back off when the routing engine is busy** (#168). At elevated or unknown load, a log file is read at most every 10 s, reports and the security log buffer at most every 5 s, and the Overview pauses its own session list. At high load, whole log files are not read, and reports and the buffer are read at most every 15 s. The last rows stay on screen, dimmed, and reading resumes by itself. Health and session counts are never paused. How a loaded device responds is unknown.
+- **Sessions rates no longer depend on the computer's wall clock.** A clock correction between two reads made the table's rates too high or too low. After the computer sleeps, Sessions and Zone pairs (#175) start a new baseline instead of showing an inflated rate.
+- **Zone pairs keeps your place, and forgets it when it must** (#172). The selected pair, host, application and page now also survive a list refused because its count is unknown. They are cleared when Junos denies the configuration to the login class. Polling diagnostics ends with a Zone pairs log of the last 200 state changes, without names or addresses, for lab runs.
+- **Zone pairs dates its rates** (#171). It shows the device read time of the list on screen, so rates kept between paced reads are dated on a phone too.
+- **Sessions read progress** (#173). The clock no longer counts the time a read waits for a hidden or idle tab. Zone pairs and the byte and packet titles use the singular for one.
+- **Sessions polling diagnostics say what CPU leaves out** (#167). The figures cover the server's request thread only. Waiting, NETCONF transport threads and other processes are not in them.
 
 ### Known limitations
 
 - The changes above were checked with fixtures, synthetic replies, unit tests and a local browser. None has run on a device.
 - A log line without a time zone may be stamped in the device's zone or in UTC, and J-Wicket does not read `security log utc-timestamp`. On a device east of UTC, the decoded panel cannot say whether such a flow is still open for as many hours as the offset.
+- Two tabs of one sign-in whose session reads do not overlap each read the list from the device. A model of measured read times gives 1.4 to 1.5 times the lists of one tab (inferred, not measured).
 - Whether an SRX ever lists a session without a session identifier is unknown: #141 was found with a synthetic reply. Session exports leave such rows out without saying so.
 
 ## v0.1.0.dev10 (2026-12-16)
