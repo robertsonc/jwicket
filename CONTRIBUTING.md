@@ -165,7 +165,8 @@ make lab-install HOST=<lab device> USER=<device account> LISTEN=<listen address>
 
 CI runs the autospec, YAML, Ansible and actionlint checks as the `install-autospec`,
 `install-test`, `ansible` and `actionlint` jobs, builds the image in the `container` job, and runs
-`make reproduce`'s comparison as the `reproduce` job (name the interpreters you have in `PYTHONS`).
+`make reproduce`'s comparison as the `reproduce` job (name the interpreters you have in `PYTHONS`, as
+commands or as paths without spaces).
 `make lab-install` is the only target here that contacts a device; it is a dry run unless
 `APPLY=1`, and even then it writes nothing until you type the lab device's host name
 ([docs/install.md](docs/install.md)).

@@ -18,7 +18,8 @@ BUNDLE ?= dist/jwicket.py
 OP_SCRIPT ?= dist/jwicket-install-op.py
 WHEEL_DIR ?= build/wheel
 # `make reproduce`: release.yml builds on 3.12 and rebuilds on 3.7, 3.9 and 3.13. The first interpreter's
-# assets are the reference; name the ones this machine has, e.g. PYTHONS="python3 python3.8".
+# assets are the reference; name the ones this machine has, e.g. PYTHONS="python3 python3.8". Each is a
+# command or a path (e.g. .venv/bin/python); spaces separate them, so a path cannot contain one.
 PYTHONS ?= python3.12 python3.7 python3.9 python3.13
 DEV_FIXTURE ?= tests/fixtures/branch
 # The workstation installer's virtual environment (Spec 006 section 6.2).
@@ -160,13 +161,14 @@ release-check:
 
 # The release's reproducibility rule on this machine (as CI's reproduce job): the four assets of HEAD,
 # built with each of PYTHONS, must be byte-identical. Each run builds into a new build/reproduce.XXXXXX
-# directory (build/ is ignored by git) and deletes nothing; it talks to no device and no network.
+# directory (build/ is ignored by git), in subdirectories numbered in PYTHONS order, never named after an
+# interpreter, which may be a path. It deletes nothing and talks to no device and no network.
 reproduce:
 	@mkdir -p build && dir=$$(mktemp -d build/reproduce.XXXXXX) && \
 	sha=$$(git rev-parse HEAD) && epoch=$$(git log -1 --format=%ct HEAD) && \
 	version=$$(PYTHONPATH=src $(firstword $(PYTHONS)) -c 'import jwicket; print(jwicket.__version__)') && \
-	first= && for python in $(PYTHONS); do \
-		out="$$dir/$$python" && mkdir "$$out" && \
+	first= && n=0 && for python in $(PYTHONS); do \
+		n=$$((n + 1)) && out="$$dir/$$n" && mkdir "$$out" && \
 		"$$python" tools/bundle.py --out "$$out/jwicket.py" --source-ref "$$sha" >/dev/null && \
 		PYTHONPATH=tools "$$python" -m jwicket_install.build_op --bundle "$$out/jwicket.py" --tag "v$$version" \
 			--repo '$(or $(REPO),example-owner/jwicket)' --out "$$out/jwicket-install-op.py" >/dev/null && \
@@ -176,10 +178,10 @@ reproduce:
 			> SHA256SUMS) || exit 1; \
 		if [ -z "$$first" ]; then first="$$out/SHA256SUMS"; \
 		elif ! cmp -s "$$first" "$$out/SHA256SUMS"; then \
-			echo "reproduce: $$python differs from $(firstword $(PYTHONS)) ($$dir)" >&2; \
+			echo "reproduce: $$python ($$out) differs from $(firstword $(PYTHONS)) ($$dir/1)" >&2; \
 			diff "$$first" "$$out/SHA256SUMS" >&2; exit 1; \
 		fi; \
-		echo "reproduce: $$python ok"; \
+		echo "reproduce: $$python ok ($$out)"; \
 	done && cat "$$first" && echo "reproduce: all equal ($$dir)"
 
 # After publication: verify TAG's assets and write docs/releases/<tag>.sha256sums for a reviewed PR.
