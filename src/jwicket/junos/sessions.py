@@ -76,8 +76,18 @@ class FilterError(ValueError):
     """A filter value failed validation. The message names the filter."""
 
 
+# An IPv4 part such as "010". Python's ipaddress refuses every one from 3.8.12 and 3.9.5, but 3.7 (the
+# SRX's own) takes "001" to "007", so the refusal must not depend on the interpreter. The same holds for
+# IPv6 zone IDs, which only 3.9 and later take.
+_PADDED_OCTET = re.compile(r"(?:^|[.:/])0[0-9]+(?=\.)|\.0[0-9]")
+
+
 # Request parameter -> (RPC parameter, validator)
 def _prefix(value: str) -> str:
+    if "%" in value:
+        raise FilterError(f"{value!r} is not an IP address or prefix: a zone ID cannot be filtered on the device")
+    if _PADDED_OCTET.search(value):
+        raise FilterError(f"{value!r} is not an IP address or prefix: an IPv4 part has a leading zero")
     try:
         return str(ipaddress.ip_network(value, strict=False))
     except ValueError as exc:

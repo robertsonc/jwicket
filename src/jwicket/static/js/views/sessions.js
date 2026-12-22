@@ -1319,7 +1319,9 @@ export class SessionsView {
    */
   planFor(ast) {
     const base = this.q.plan(ast, 'sessions');
-    const hold = Object.keys(base.device || {}).filter((k) => this.rejected.has(k) && this.rejected.get(k) === base.device[k]);
+    // The server names a rejected address as a prefix ("10.0.0.1/32" for src:10.0.0.1).
+    const same = (a, b) => a === b || this.q.sameNet(a, b);
+    const hold = Object.keys(base.device || {}).filter((k) => this.rejected.has(k) && same(this.rejected.get(k), base.device[k]));
     return hold.length ? this.q.plan(ast, 'sessions', { browserOnly: hold }) : base;
   }
 

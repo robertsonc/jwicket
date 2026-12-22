@@ -47,7 +47,8 @@ function parseV4(s) {
   let n = 0;
   for (let i = 1; i <= 4; i++) {
     const o = Number(m[i]);
-    if (o > 255) return null;
+    // "010" is 8 to some tools and 10 to others; Python's ipaddress refuses it, and so does the server.
+    if (o > 255 || (m[i].length > 1 && m[i][0] === '0')) return null;
     n = n * 256 + o;
   }
   return n;
@@ -80,12 +81,14 @@ function parseV6(input) {
   return n;
 }
 
+const unbracket = (s) => (s[0] === '[' && s.endsWith(']') ? s.slice(1, -1) : s);
+
 /** An address, prefix, range or trailing wildcard as {v, lo, hi}; null when it is not one. */
 export function parseNet(text) {
   if (text === null || text === undefined) return null;
   let s = String(text).trim();
   if (!s) return null;
-  if (s[0] === '[' && s.endsWith(']')) s = s.slice(1, -1);
+  s = unbracket(s);
   const slash = s.indexOf('/');
   if (slash > 0) {
     const addr = s.slice(0, slash);
@@ -118,9 +121,8 @@ export function parseNet(text) {
     let fixed = 0;
     while (fixed < parts.length && /^\d{1,3}$/.test(parts[fixed])) fixed += 1;
     if (fixed === 0 || !parts.slice(fixed).every((p) => p === '*')) return null;
-    const octets = parts.slice(0, fixed).map(Number);
-    if (octets.some((o) => o > 255)) return null;
-    while (octets.length < 4) octets.push(0);
+    const octets = parts.slice(0, fixed); // parseV4 checks them
+    while (octets.length < 4) octets.push('0');
     const len = fixed * 8;
     return parseNet(`${octets.join('.')}/${len}`);
   }
@@ -129,6 +131,49 @@ export function parseNet(text) {
   const a6 = parseV6(s);
   if (a6 !== null) return { v: 6, lo: a6, hi: a6 };
   return null;
+}
+
+const v4Text = (n) => [2 ** 24, 2 ** 16, 256, 1].map((d) => Math.floor(n / d) % 256).join('.');
+
+function v6Text(n) {
+  if (n >> 32n === 0xffffn) return `::ffff:${v4Text(Number(n & 0xffffffffn))}`;
+  const groups = [];
+  for (let i = 7n; i >= 0n; i--) groups.push(((n >> (i * 16n)) & 0xffffn).toString(16));
+  const all = groups.join(':');
+  const runs = all.match(/\b0(?::0)+\b/g) || [];
+  const longest = runs.reduce((a, b) => (b.length > a.length ? b : a), '');
+  if (!longest) return all;
+  const at = `:${all}:`.indexOf(`:${longest}:`);
+  return `${all.slice(0, at).replace(/:$/, '')}::${all.slice(at + longest.length).replace(/^:/, '')}`;
+}
+
+/**
+ * The spelling of an address or prefix that J-Wicket sends to the server: no brackets, no zone ID (the
+ * matcher ignores it too), IPv6 compressed and lower-case (RFC 5952). Host bits stay as typed. null for
+ * anything else, ranges and wildcards included, which stays in the browser. Every address that leaves
+ * the browser goes through here: the server's validator (sessions.py _prefix) takes no other form.
+ */
+export function wireNet(text) {
+  if (!parseNet(text)) return null;
+  const s = unbracket(String(text).trim());
+  if (/[*-]/.test(s)) return null;
+  const [addr, len] = s.split('/');
+  const { v, lo } = parseNet(addr);
+  return `${v === 4 ? v4Text(lo) : v6Text(lo)}${len === undefined ? '' : `/${Number(len)}`}`;
+}
+
+/** True when two texts name the same addresses ("10.0.0.1" and the server's "10.0.0.1/32"). */
+export function sameNet(a, b) {
+  const x = parseNet(a);
+  const y = parseNet(b);
+  return Boolean(x && y) && x.v === y.v && x.lo === y.lo && x.hi === y.hi;
+}
+
+/** True for an IPv4 address, prefix, range or wildcard (or an IPv6 one ending in IPv4) with a part such as "010". */
+function zeroPadded(text) {
+  const parts = unbracket(text).split('-');
+  return parts.every((p) => /^(?:[0-9a-f:]*:)?\d+(?:\.(?:\d+|\*)){1,3}(?:\/\d+)?$/i.test(p))
+    && parts.some((p) => /(?:^|[.:])0\d+(?=[./]|$)/.test(p));
 }
 
 function overlaps(a, b) {
@@ -1474,6 +1519,7 @@ function valueMatcher(def, v, op, ctx) {
         return n ? overlaps(n, net) : false;
       };
     }
+    if (zeroPadded(text)) throw new Error(`'${text}' is ambiguous: write its IPv4 parts without leading zeros`);
     if (/^[\d.]+\/?\d*$/.test(text) && /\d/.test(text)) throw new Error(`'${text}' is not an IP address or prefix`);
     if (hasWildcard(v)) {
       // "10.10.0.1*": an address matches by its text (as in Sessions); a prefix or range matches when
@@ -1909,8 +1955,8 @@ export function highlightTerms(ast) {
 const portValue = (v) => (/^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 65535 ? String(Number(v)) : null);
 const PROTO_KEYWORDS = new Set(SESSION_PROTOCOLS);
 const SESSION_DEVICE = {
-  src: (v) => (parseNet(v) && !v.includes('*') && !v.includes('-') ? v : null),
-  dst: (v) => (parseNet(v) && !v.includes('*') && !v.includes('-') ? v : null),
+  src: wireNet,
+  dst: wireNet,
   sport: portValue,
   dport: portValue,
   proto: (v) => {
@@ -1947,6 +1993,12 @@ function addrLike(text) {
   return /[.:]/.test(text) && parseNet(text) !== null;
 }
 
+/** One address as a log line spells it; null for a prefix, a range or a wildcard: no line holds that text. */
+function hostText(text) {
+  const net = wireNet(text);
+  return net === null || net.includes('/') ? null : net;
+}
+
 function bytes(s) {
   return typeof TextEncoder === 'function' ? new TextEncoder().encode(s).length : s.length;
 }
@@ -1975,8 +2027,8 @@ function reportExpr(node, negate, fields) {
       if (n) t = String(n);
       else if (!/^\d+$/.test(t)) return null;
     }
-    if (hit.def.type === 'ip' && !parseNet(t)) return null;
-    if (hit.def.type === 'ip' && t.includes('*')) return null;
+    if (hit.def.type === 'ip') t = wireNet(t);
+    if (t === null) return null;
     if (hit.def.type === 'int' && !/^\d+$/.test(t)) return null;
     if (!EXPR_VALUE.test(t)) return null;
     vals.push(t);
@@ -2065,11 +2117,14 @@ export function plan(ast, view, opts = {}) {
     for (const it of items) {
       const free = plainFree(it);
       if (free && contains.length < MAX_TERMS) {
-        contains.push(free.text);
         if (addrLike(free.text)) {
+          const host = hostText(free.text);
+          if (host === null) continue;
+          contains.push(host);
           keepInBrowser.add(it);
           where.set(it, { where: 'device', refine: true });
         } else {
+          contains.push(free.text);
           where.set(it, { where: 'device' });
         }
         continue;
@@ -2090,9 +2145,10 @@ export function plan(ast, view, opts = {}) {
       if (!v || !it.key || (it.op !== ':' && it.op !== '=') || v.kind === 'regex' || hasWildcard(v)) continue;
       const hit = resolveKey(fields, it.key);
       if (!hit || !hit.def.verbatim || v.text.length > MAX_TERM_LEN || /[\n\r]/.test(v.text)) continue;
-      if (hit.def.type === 'ip' && (!parseNet(v.text) || /[/*-]/.test(v.text))) continue;
+      const hint = hit.def.type === 'ip' ? hostText(v.text) : v.text;
+      if (hint === null) continue;
       if (hit.def.type === 'int' && !/^\d+$/.test(v.text)) continue;
-      contains.push(v.text);
+      contains.push(hint);
       keepInBrowser.add(it);
       where.set(it, { where: 'device', refine: true });
     }

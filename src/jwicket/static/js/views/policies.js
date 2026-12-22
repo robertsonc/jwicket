@@ -753,6 +753,9 @@ function bookLabel(book) {
 
 const isIp = (query, s) => Boolean(s) && !/[/\-*]/.test(s) && Boolean(query && query.parseNet && query.parseNet(s));
 
+/** An address typed into the explainer, as it goes into the command and the query; null when not one address. */
+export const flowAddress = (query, s) => (isIp(query, s) ? query.wireNet(s) : null);
+
 // ---- the view ------------------------------------------------------------------------------------
 
 class PoliciesView {
@@ -3344,8 +3347,8 @@ class PoliciesView {
     const draw = () => {
       if (this.dead || !this.model) return;
       const ex = {
-        src: isIp(this.Q, st.src) ? st.src : null,
-        dst: isIp(this.Q, st.dst) ? st.dst : null,
+        src: flowAddress(this.Q, st.src),
+        dst: flowAddress(this.Q, st.dst),
         port: isPort(st.port || '') ? st.port : null,
         sport: isPort(st.sport || '') ? st.sport : null,
         proto: st.proto || null,

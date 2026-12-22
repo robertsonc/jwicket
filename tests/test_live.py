@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import threading
 import time
@@ -68,6 +69,16 @@ class SessionFilterTests(unittest.TestCase):
 
     def test_host_bits_are_normalised_not_rejected(self) -> None:
         self.assertEqual(S.device_filters({"src": "10.10.3.4/16"}), {"source-prefix": "10.10.0.0/16"})
+
+    def test_ambiguous_ipv4_and_zone_ids_are_refused_on_every_python(self) -> None:
+        # Python 3.7's ipaddress takes "10.0.0.001" and refuses "fe80::1%eth0"; 3.12 does the reverse.
+        zero, zone = "is not an IP address or prefix.*leading zero", "is not an IP address or prefix.*zone ID"
+        for value, why in (("010.0.0.1", zero), ("10.0.0.001", zero), ("10.0.0.01/24", zero), ("00.0.0.0/0", zero),
+                           ("::ffff:10.0.0.07", zero), ("fe80::1%eth0", zone), ("fe80::1%eth0/64", zone)):
+            with self.subTest(value=value), self.assertRaisesRegex(S.FilterError, why):
+                S.device_filters({"src": value})
+        self.assertEqual(S.device_filters({"src": "2001:0db8::0010"}), {"source-prefix": "2001:db8::10/128"})
+        self.assertEqual(S.device_filters({"src": "10.0.0.0/08"}), {"source-prefix": "10.0.0.0/8"})
 
     def test_bad_values_are_refused(self) -> None:
         for key, value in (("src", "10.0.0.0/33"), ("src", "host.example"), ("dport", "70000"), ("dport", "-1"),
@@ -657,6 +668,38 @@ class LiveHttpBase(unittest.TestCase):
         cookie = cookie or self.cookie
         return self.request("GET", path, headers={"Cookie": cookie, "X-CSRF-Token": csrf_token(self.app, cookie)})
 
+
+
+class AddressSpellingHttpTests(LiveHttpBase):
+    """The server's half of tests/fixtures/address-spellings.json. The planner's half, on the same table,
+    is in tests/js/query.test.mjs, so the two cannot come to disagree about an address again (#151)."""
+
+    def answer(self, key: str, value: str) -> Optional[str]:
+        """The device filter the server makes of ``key=value``, or None for a 400."""
+        self.clock.now += 2  # past the 1.5 s floor between reads
+        status, _, data = self.get("/api/sessions?" + urlencode({key: value}))
+        if status == 400:
+            self.assertIn("is not an IP address or prefix", data["error"])
+            return None
+        self.assertEqual(status, 200, data)
+        filters: Dict[str, str] = data["meta"]["device_filters"]
+        self.assertEqual(list(filters), [{"src": "source-prefix", "dst": "destination-prefix"}[key]])
+        return next(iter(filters.values()))
+
+    def test_every_spelling(self) -> None:
+        rows = json.loads((FIXTURES / "address-spellings.json").read_text(encoding="utf-8"))["rows"]
+        self.assertGreater(len(rows), 50)
+        for row in rows:
+            for key in ("src", "dst"):
+                for value, accepted in ((row["sent"], True), (row["typed"], row["raw"])):
+                    if value is None:
+                        continue
+                    with self.subTest(key=key, value=value):
+                        got = self.answer(key, value)
+                        self.assertEqual(got is not None, accepted)
+                        if got is not None:
+                            # Compared as networks: Pythons differ in how they print ::ffff:10.0.0.1.
+                            self.assertEqual(ipaddress.ip_network(got), ipaddress.ip_network(row["prefix"]))
 
 
 class LiveHttpTests(LiveHttpBase):
