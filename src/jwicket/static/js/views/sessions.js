@@ -1637,8 +1637,8 @@ export class SessionsView {
     } else if (res.status === 429) {
       // Another read of this session (another tab, or the inventory) holds the device turn, or this
       // session read too recently: not a failure. Wait as the server asked, and at least the paced
-      // wait; say so quietly. A busy reply is not retried early to join the running list: at the paced
-      // rhythm that estimate saved lists on some read-time spreads and cost more on others (Spec 004 5.5).
+      // wait; say so quietly. A busy reply is not retried early to join the running list: whether that
+      // saves lists or costs more depends on how the retry is aimed (Spec 004 5.5).
       wait = Math.max(wait, (res.retryAfter || 2) * 1000);
       const now = Date.now();
       this.limited = { reason: res.reason || null, since: this.limited ? this.limited.since : now, n: (this.limited ? this.limited.n : 0) + 1 };

@@ -589,7 +589,8 @@ to audit a reply no device read produced).
   It distinguishes a newly completed list from a later cache hit for Zone pairs. A second waiter, a
   timeout or a read that ends without a payload gets the busy 429. Ending the web session wakes
   the waiter without handing it the result. For later requests the window still starts when the
-  original read began. See [`SlowListTests`](../../tests/test_live.py) for the slow-list cases.
+  original read began. See [`SlowListTests`](../../tests/test_live.py) for the slow-list cases and
+  [`test_session_tabs.py`](../../tests/test_session_tabs.py) for a reading tab that closes, fails or signs out.
 - If the waiter times out while its identical Sessions list is still pending, the busy 429 also
   carries `join_age_ms`, elapsed monotonic milliseconds since that list's admission. Other busy
   responses omit it. It carries no query, identifier or result. The five-second wait bound and
@@ -600,22 +601,25 @@ to audit a reply no device read produced).
   Retry-After if that is longer. Before session lists were paced, the browser polled every 5 s and
   aimed its first retry after a busy reply at the end of the list still running, estimated from the
   previous read of the same query, so that the retry joined the list instead of starting another.
-  At the paced rhythm a [replay model](../../tests/js/sessions-join.test.mjs) of two tabs of one web
-  session for an hour, on measured browser read times, found no aim that helps on both platforms:
-  - On 21 vSRX reads of 20 to 24 s
-    ([B series](../evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt);
-    210 scenarios), the paced retry started 12,679 lists. A retry aimed 4 s before the estimated
-    end started 15,392 (21 % more), and one aimed 2.5 s before it started 12,774 (0.7 % more).
-  - On the 146 complete unfiltered SRX4100 reads of 5 to 13 s from the
-    [15 December interval test](../evidence/2026-12-15-session-polling/operator-report/data/srx4100_interval_browser_reads.txt)
-    (1,460 scenarios), the paced retry started 231,658 lists. The 4 s aim started 221,743 (4.3 %
-    fewer), and the 2.5 s aim started 240,987 (4.0 % more).
+  The paced rhythm retired that estimate. A [replay model](../../tests/js/sessions-join.test.mjs) of two
+  tabs of one web session for an hour, on measured browser read times, shows that what it would save
+  depends on the aim (percentages compare it with the paced retry):
 
-  So the estimate was retired, and a busy reply costs that tab one paced wait of staleness and no
-  device read. Two tabs of one web session that do not overlap each read the table: on the SRX4100
-  durations, two tabs started about 1.5 times the lists of one (about 159 an hour against 106; model,
-  not measured). Browser read times stand in for acquisition times here; Q-LOAD-02 still needs live
-  traces.
+  | Read times | Scenarios | One tab | Two tabs, paced retry | Retry 4 s before the estimated end | Retry 2.5 s before it |
+  | --- | --- | --- | --- | --- | --- |
+  | 21 vSRX reads of 20 to 24 s ([B series](../evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt)) | 210 | 8,240 lists | 12,359 | 11,073 (10.4 % fewer) | 12,720 (2.9 % more) |
+  | 146 complete unfiltered SRX4100 reads of 5 to 13 s ([15 December interval test](../evidence/2026-12-15-session-polling/operator-report/data/srx4100_interval_browser_reads.txt)) | 1,460 | 154,290 lists | 221,092 | 220,914 (0.1 % fewer) | 234,854 (6.2 % more) |
+
+  These figures replace the ones the estimate was retired on (12,679, 15,392 and 12,774 lists; 231,658,
+  221,743 and 240,987). That model gave a tab's second busy reply in a row a 15 s wait, where the view
+  keeps the last list's pace. The 4 s aim is therefore no longer worse on the vSRX times.
+- A busy reply costs that tab one paced wait of staleness and no device read. Two tabs of one web
+  session that do not overlap each read the table: two tabs start about 1.4 times the lists of one on
+  the SRX4100 times (about 151 an hour against 106) and 1.5 times on the vSRX times (59 against 39).
+  This is a model, not a measurement. Browser read times stand in for acquisition times, and Q-LOAD-02
+  still needs live traces. [`TwoTabCountTests`](../../tests/test_session_tabs.py) runs the real handlers
+  in virtual time at 9.23 s and 23 s and starts the same lists as the model. Nothing in this section
+  brings the two tabs together; open question 23 proposes what could.
 - A different request within the floor still gets the rate 429.
 - At most one stored read per endpoint (and log source) per web session, never shared between web
   sessions (login classes differ). It is not used after its window, and it is dropped when a request
@@ -1561,3 +1565,4 @@ Definitions, methods and pass criteria are in [governance.md](../governance.md).
 | 20 | **Decided** (owner, 2026-11-29: "Yes", to one common default set). The values P1 to P14 are one default set for all platforms. The percentages and timings (P1 to P11, P13) do not depend on routing-engine size; the absolute caps (P12, P14 and `MAX_UNFILTERED`) do, so their common default is the value measured on the weakest qualified platform. A platform class may loosen a value only with its own Q-LOAD-04 evidence, never past J-Wicket's share in B1, B2 and B4. The values themselves stay provisional until Q-LOAD-04 measures them | Owner records the measured values (D9, D22) | Q-LOAD-04, Q-HW-01 |
 | 21 | What `cpu-idle` and `cpu-idle1` to `cpu-idle3` measure in `get-route-engine-information`, on which releases. Needed only for the `rpc` fallback and to pair figures in Q-LOAD-04 | Contributors | Q-LOAD-04 phase 1, Q-REL-01 |
 | 22 | Does Junos offer load-aware RPC admission in mgd, or CPU and memory limits for an on-box JET application, on the qualified releases? None was found (5.8.6). If either exists, does it replace part of layer 2, and does an lo0 filter see the daemon's NETCONF to a loopback address? | Contributors, then owner | Q-REL-01 |
+| 23 | **Proposed, not built** (#170): how should a second tab of one web session stop costing its own lists (section 5.5)? The [model](../../tests/js/sessions-join.test.mjs) gives lists an hour and each tab's mean age of the rows on screen, for SRX4100 and then vSRX read times. Two tabs as built: 151 and 59 lists, 22 s / 27 s and 62 s / 68 s (one tab alone: 106 and 39 lists, 18 s and 46 s). **A, recommended:** let the one waiting request wait for an identical running list for up to 25 s instead of 5 s: 106 and 45 lists, no busy reply, and both tabs as fresh as one alone. Every reply is still the list that just ended, so read times, `meta.joined`, Zone pairs rates, the refresh button and OD-07 stay as they are. The cost is one connection slot, and the second of the account's two read places, held for up to 25 s; the browser gives up at 30 s. **B:** keep the last list for its paced wait and answer an identical automatic poll from it: 106 and 39 lists, but the second tab's rows average 31 s and 53 s old, and it still gets busy replies. B holds device data for 15 to 73 s where OD-07 allows 2 s, needs a mark that makes a pressed refresh read the device, and gives Zone pairs no rates from a kept list (Spec 009, section 6.3) | Owner | #170; two windows on a device ([test plan, 9.1](../test-plans/srx4100-re-load.md#9-paced-reads-and-sizes-above-the-cap-draft-2026-12-15)) |

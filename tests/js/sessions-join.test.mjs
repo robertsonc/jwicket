@@ -24,6 +24,7 @@ test('a busy reply waits the paced interval or Retry-After, whatever the running
     schedule: wait => waits.push(wait),
   });
   await view.poll();
+  await view.poll(); // a second busy reply in a row keeps the last list's pace
   view.limited = null;
   view.ctx.api.get = async () => ({ ...pending(5000), retryAfter: 90 });
   await view.poll();
@@ -31,15 +32,15 @@ test('a busy reply waits the paced interval or Retry-After, whatever the running
   view.payload = null;
   view.ctx.api.get = async () => pending(9000);
   await view.poll();
-  assert.deepEqual(waits, [69000, 90000, 15000]);
+  assert.deepEqual(waits, [69000, 69000, 90000, 15000]);
 });
 
-// Model two tabs of one web session for an hour. A request that finds a list running waits up to
-// 5 s to join it, else gets the busy 429; a finished list starts the tab's paced wait. The list
-// durations are browser read times (they include the network, so they approximate acquisition):
-// 21 vSRX reads (B series) and the 146 complete unfiltered SRX4100 reads of the 15 December interval
-// test, from docs/evidence/2026-12-15-session-polling/operator-report/data/browser_reads.txt and
-// srx4100_interval_browser_reads.txt.
+// Model two tabs of one web session. A request that finds a list running waits up to 'join' ms
+// (5 s, api.SESSION_WAIT_S) to share it, else gets the busy 429; a finished list starts the tab's paced
+// wait. The list durations are browser read times (they include the network, so they approximate
+// acquisition): 21 vSRX reads (B series) and the 146 complete unfiltered SRX4100 reads of the
+// 15 December interval test, from docs/evidence/2026-12-15-session-polling/operator-report/data/
+// browser_reads.txt and srx4100_interval_browser_reads.txt.
 const VSRX = [22830, 21970, 23930, 23210, 23240, 23230, 23210, 24210, 23530, 23080, 22740, 23160, 20130,
   23450, 23510, 23120, 23240, 23130, 22990, 22130, 22830];
 const SRX4100 = [
@@ -63,42 +64,95 @@ const aimed = lead => (age, usual, last) => {
   return join + Math.min(lead, 2500) <= remaining && join < usual ? join : usual;
 };
 
-function replay(durations, offset, early) {
-  const tabs = [{ next: 0 }, { next: offset }];
-  let started = -Infinity, duration = 0, n = 0, lists = 0;
-  while (Math.min(tabs[0].next, tabs[1].next) < 3600000) {
-    const tab = tabs[0].next <= tabs[1].next ? tabs[0] : tabs[1];
+// 'early' is the retired retry. 'join' and 'keep' are rules that are proposed, not built (Spec 004,
+// open question 23). With 'keep', a finished list also answers an identical automatic poll until its paced
+// wait is over, and tells that tab to come back 1 s after the next list should have ended.
+function replay(durations, offsets, { early, join = 5000, keep = false, until = 3600000 } = {}) {
+  const tabs = offsets.map(next => ({ next, pace: 15000, last: null, shown: null, aged: 0, time: 0 }));
+  let end = -Infinity, started = 0, duration = 0, lists = 0, busy = 0;
+  const show = (tab, at) => { // the tab now shows the list that ended at 'end'; add up the age it showed before
+    if (tab.shown) {
+      const [from, read] = tab.shown;
+      tab.aged += ((at - read) ** 2 - (from - read) ** 2) / 2;
+      tab.time += at - from;
+    }
+    tab.shown = [at, end];
+  };
+  for (;;) {
+    const tab = tabs.reduce((a, b) => (b.next < a.next ? b : a));
     const now = tab.next;
-    if (now >= started + duration) {
-      duration = durations[n++ % durations.length];
-      started = now;
-      lists++;
-    } else if (now + 5000 < started + duration) {
-      const at = now + 5000;
-      const usual = tab.last ? paced(tab.last) : 15000;
-      tab.next = at + (early && tab.last ? early(at - started, usual, tab.last) : usual);
+    if (now >= until) break;
+    if (now + join < end) {
+      busy++;
+      const at = now + join;
+      tab.next = at + (early && tab.last ? early(at - started, tab.pace, tab.last) : tab.pace);
       tab.last = null; // one estimate per busy streak, as the retired code did
       continue;
     }
-    tab.next = started + duration + paced(duration);
+    if (keep && now >= end && now < end + paced(duration)) {
+      tab.pace = paced(duration);
+      tab.next = end + tab.pace + duration + 1000;
+      show(tab, now);
+      continue;
+    }
+    if (now >= end) {
+      duration = durations[lists++ % durations.length];
+      started = now;
+      end = now + duration;
+    }
+    tab.pace = paced(duration);
     tab.last = duration;
+    tab.next = end + tab.pace;
+    show(tab, end);
   }
-  return lists;
+  return { lists, busy, tabs };
 }
 
-function listsPerHour(durations, early) {
-  let lists = 0;
+// Every rotation of a series, at each second-tab offset: 210 vSRX and 1,460 SRX4100 scenarios of an hour.
+// Returns the lists and busy replies in total, and each tab's mean age of the rows on screen in seconds.
+function hours(durations, options, second = true) {
+  let lists = 0, busy = 0;
+  const aged = [0, 0], time = [0, 0];
   for (let i = 0; i < durations.length; i++) {
     const cycle = [...durations.slice(i), ...durations.slice(0, i)];
-    for (const offset of OFFSETS) lists += replay(cycle, offset, early);
+    for (const offset of OFFSETS) {
+      const run = replay(cycle, second ? [0, offset] : [0], options);
+      lists += run.lists;
+      busy += run.busy;
+      run.tabs.forEach((tab, k) => { aged[k] += tab.aged; time[k] += tab.time; });
+    }
   }
-  return lists;
+  return { lists, busy, age: aged.slice(0, second ? 2 : 1).map((a, k) => Number((a / time[k] / 1000).toFixed(1))) };
 }
 
-test('an early retry aimed at the running list saves lists on one read-time spread and costs on another', () => {
-  // Every rotation of each series, at each second-tab offset: 210 vSRX and 1,460 SRX4100 scenarios.
-  assert.deepEqual([listsPerHour(VSRX), listsPerHour(VSRX, aimed(4000)), listsPerHour(VSRX, aimed(2500))],
-    [12679, 15392, 12774]);
-  assert.deepEqual([listsPerHour(SRX4100), listsPerHour(SRX4100, aimed(4000)), listsPerHour(SRX4100, aimed(2500))],
-    [231658, 221743, 240987]);
+test('the model starts the lists that the real handlers start (tests/test_session_tabs.py)', () => {
+  const lists = (duration, starts) => starts.map(offset => replay([duration], [0, offset], { until: 600000 }).lists);
+  assert.equal(replay([9230], [0], { until: 600000 }).lists, 17);
+  assert.deepEqual(lists(9230, [20, 2000, 4500, 6000, 10000, 15000, 30000]), [33, 33, 18, 18, 33, 33, 18]);
+  assert.equal(replay([23000], [0], { until: 600000 }).lists, 7);
+  assert.deepEqual(lists(23000, [20, 2000, 4500, 6000, 10000, 20000, 30000]), [8, 8, 14, 14, 14, 8, 14]);
+});
+
+test('a second tab costs about half as many lists again, and an early retry helps or costs by its aim', () => {
+  const lists = durations => [hours(durations, {}, false), hours(durations), hours(durations, { early: aimed(4000) }),
+    hours(durations, { early: aimed(2500) })].map(run => run.lists);
+  assert.deepEqual(lists(VSRX), [8240, 12359, 11073, 12720]);
+  assert.deepEqual(lists(SRX4100), [154290, 221092, 220914, 234854]);
+});
+
+test('proposed, not built: what a longer join or a kept list would save, and how old the rows would be', () => {
+  const rules = durations => [hours(durations, {}, false), hours(durations), hours(durations, { join: 25000 }),
+    hours(durations, { keep: true })];
+  assert.deepEqual(rules(VSRX), [
+    { lists: 8240, busy: 0, age: [46.2] }, // one tab
+    { lists: 12359, busy: 4531, age: [62.4, 67.6] }, // two tabs, as built
+    { lists: 9539, busy: 0, age: [46.2, 46.2] }, // join for up to 25 s
+    { lists: 8240, busy: 985, age: [46.2, 52.8] }, // keep the list for its paced wait
+  ]);
+  assert.deepEqual(rules(SRX4100), [
+    { lists: 154290, busy: 0, age: [17.5] },
+    { lists: 221092, busy: 66599, age: [21.6, 27.2] },
+    { lists: 155240, busy: 0, age: [17.5, 17.5] },
+    { lists: 154290, busy: 54570, age: [17.5, 31.1] },
+  ]);
 });
