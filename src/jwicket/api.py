@@ -249,7 +249,8 @@ class ListBusy(SessionBusy):
 def list_slot(app: App) -> Iterator[None]:
     """The daemon's one session-list slot (Spec 004 section 5.8.3): one list RPC in flight across
     every account and view. A second list waits at most LIST_WAIT_S, then gets the busy 429. The slot
-    is released on every exit, a failed or timed-out RPC included."""
+    is released on every exit, a failed or timed-out RPC included. It counts this daemon's calls: after
+    a timeout PyEZ leaves the NETCONF session open, and Junos may still be working on that list."""
     if not app._list_slot.acquire(timeout=LIST_WAIT_S):
         raise ListBusy()
     try:
