@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SessionSamples, laneStatus, totals } from '../../src/jwicket/static/js/zonepairs.js';
+import * as fmt from '../../src/jwicket/static/js/format.js';
 import { ZonePairs } from '../../src/jwicket/static/js/widgets/zonepairs.js';
 
 const CYCLE = 20000; // one packet per flow every 20 s, as the lab generator sends
@@ -233,7 +234,7 @@ function widget(t) {
   const tools = element('div');
   const view = { h: element, V: String, P: String, el: element('main'), body: {}, deviceKey: '{}',
     tools: { prepend: tools.append, classList: { toggle: noop } }, intervalS: () => 15, zoneState: () => ({ ok: true }),
-    fmt: { plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, stamp: String },
+    fmt,
     ctx: { store: { scope: 'root', lastInventory: { scope: { policies: { status: 'ok' },
       zones: { status: 'ok', rows: [{ name: 'trust' }, { name: 'untrust' }] } } } } } };
   const pairs = new ZonePairs(view);

@@ -223,7 +223,7 @@ class RpcCountTests(LiveHttpBase):
             for key, value in record.items():
                 # Only numbers, flags, known codes and the opaque ID; no nested free text.
                 if isinstance(value, dict):
-                    self.assertIn(key, ("timing_ms", "thread_cpu_ms", "rpc_attempts"))
+                    self.assertIn(key, ("timing_ms", "thread_cpu_ms", "unattributed_ms", "rpc_attempts"))
                     self.assertTrue(all(isinstance(n, (int, float)) for n in value.values()), key)
                 else:
                     self.assertIsInstance(value, (str, int, float, type(None)), key)

@@ -45,7 +45,7 @@ cannot identify which component held up a read. The lab driver records that diff
    The controlled clocks include a 125 ms list RPC with 0.05 ms CPU, a 4.125 ms
    normalization with 4 ms CPU, a zero-CPU slot wait, a measured failure, cache
    reuse, multiple deliveries and unavailable clocks.
-   [The scope tests](../../tests/test_session_cpu_scope.py) (`test_session_cpu_scope`) use the real clocks:
+   [The scope tests](../../tests/test_session_cpu_scope.py) use the real clocks:
    a stage that sleeps, stages that burn CPU, two readers at once, a transport thread that works while
    the handler waits, and a Python that has only a process clock.
 2. For a local overhead check, alternate the base and candidate handlers using
