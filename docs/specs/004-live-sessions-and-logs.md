@@ -711,7 +711,8 @@ metadata in 5.8.4 awaits review under open question 15. The log and Overview-spe
 sampling fallback and rendered browser checks remain open. The Overview uses the common Sessions
 guard. During a pressure hold the Sessions view shows the prior list as stale, keeps the gauge
 on its own summary request and breaks the row comparison across the gap. An idle view waits for
-activity to resume before starting another read. [Fixture tests](../../tests/test_pressure_admission.py) cover the first slice. Q-LOAD-04
+activity to resume before starting another read. The read-progress clock leaves out the time a read
+waits for a hidden or idle tab. [Fixture tests](../../tests/test_pressure_admission.py) cover the first slice. Q-LOAD-04
 still has to establish B3, B6 and real-device backoff. No device qualification changes here.
 
 **Two layers.** Both run on the SRX; the browser only obeys what it is told.

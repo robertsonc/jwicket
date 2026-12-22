@@ -320,6 +320,52 @@ test('matrix labels describe multiple sessions and hosts in the same cell', t =>
   pairs.destroy();
 });
 
+test('exclusion buttons and headings count one and many with the right noun (#173)', t => {
+  const { pairs, view, click, cell } = detailFixture(t);
+  click('back');
+  const { sample } = pairs.samples;
+  const button = key => pairs.el.descendants().find(n => n.focusKey === key)?.textContent;
+  const heading = () => pairs.el.descendants().filter(n => n.tag === 'b').at(-1).textContent;
+  const keep = view.current;
+  const cases = { filtered: ['1 filtered', '2 filtered'], backups: ['1 backup', '2 backups'],
+    duplicates: ['1 duplicate', '2 duplicates'], unresolved: ['1 unresolved', '2 unresolved'], missing: ['1 missing', '2 missing'] };
+  for (const [key, labels] of Object.entries(cases)) {
+    for (const [i, label] of labels.entries()) {
+      const some = keep.slice(0, i + 1);
+      // `filtered` is what the table's own predicate left out; the others come from the sample.
+      if (key === 'filtered') view.indexById = new Map(keep.slice(i + 1).map((r, n) => [r.id, n]));
+      else sample[key] = some;
+      pairs.render();
+      assert.equal(button(key), label);
+      click(key);
+      assert.equal(heading(), label);
+      click('return');
+      if (key === 'filtered') view.indexById = new Map(keep.map((r, n) => [r.id, n]));
+      else sample[key] = [];
+    }
+  }
+  // The drill-down heading, against the matrix cell it opens from.
+  for (const [n, sessions] of [[1, '1 session'], [2, '2 sessions']]) {
+    sample.unique = keep.slice(0, n);
+    pairs.render();
+    assert.equal(cell().attrs['aria-label'], `trust to untrust, ${sessions}, 1 host`);
+    click(cell().focusKey);
+    assert.equal(heading(), sessions);
+    click('back');
+  }
+  pairs.destroy();
+});
+
+test('the Sessions byte and packet cells say one byte and one packet (#173)', t => {
+  const { view } = fixture(t);
+  const title = (id, wing) => view.cellContent({ id }, { in: wing, out: wing }).attrs.title;
+  assert.equal(title('bytes', { bytes: 1 }), '1 byte from the client, 1 from the server');
+  assert.equal(title('bytes', { bytes: 2 }), '2 bytes from the client, 2 from the server');
+  assert.equal(title('pkts', { packets: 1 }), '1 packet from the client, 1 from the server');
+  assert.equal(title('pkts', { packets: 0 }), '0 packets from the client, 0 from the server');
+  assert.equal(title('pkts', {}), '— packets from the client, — from the server');
+});
+
 test('rows without a session identifier are counted as missing, never keyed, totalled or opened (#141)', t => {
   const { pairs, view, advance } = fixture(t);
   view.showBackups = false;

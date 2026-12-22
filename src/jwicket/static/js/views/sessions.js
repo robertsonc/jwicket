@@ -116,7 +116,8 @@ export function sessionWaitS(meta, every) {
 
 /**
  * The read-progress line for a read in flight: { text, elapsed, announce }, or null for nothing.
- * Client wait, including request pacing: the session endpoint does not stream progress.
+ * Client wait, including request pacing but not a wait for a hidden or idle tab (parkRead): the
+ * session endpoint does not stream progress.
  *   hasResults       the answer held lists sessions (status ok)
  *   previousFilters  the answer held is for other device filters than this read
  *   hasPayload       an answer is held as the payload, a list or not: ok, refused over the listing
@@ -1555,7 +1556,7 @@ export class SessionsView {
     this.renderReadProgress();
     let res, receivedAt;
     try {
-      res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal });
+      res = await this.ctx.api.get('/api/sessions', params, { signal: ctl.signal, onPark: (on) => this.parkRead(ctl, on) });
       receivedAt = performance.now();
     } finally {
       // A superseded read must not remove the new read's status or timer.
@@ -1674,6 +1675,18 @@ export class SessionsView {
     }
     this.diagnostics?.record(res, receivedAt, accepted, !this.paused && !this.idle && !document.hidden);
     this.schedule(wait);
+  }
+
+  /**
+   * api.js holds this read while the tab is hidden or idle (on), or lets it go on (off). Nothing is on
+   * its way meanwhile, so the progress line stays blank and its clock starts when the read goes on.
+   */
+  parkRead(ctl, on) {
+    ctl.parked = on;
+    ctl.startedAt = performance.now();
+    if (this.dead || this.inflight !== ctl) return;
+    this.strip.classList.toggle('reading', !on);
+    this.renderReadProgress();
   }
 
   setIdle(idle) {
@@ -2374,7 +2387,7 @@ export class SessionsView {
   }
 
   renderReadProgress() {
-    const pending = this.idle || this.paused || this.inflight?.summaryOnly ? null : this.inflight;
+    const pending = this.idle || this.paused || this.inflight?.summaryOnly || this.inflight?.parked ? null : this.inflight;
     const table = this.payload && this.payload.sessions;
     const hasResults = Boolean(table) && table.status === 'ok';
     // As renderGridState sees it: a payload still loading shows the skeleton, as before any read.
@@ -3030,12 +3043,12 @@ export class SessionsView {
       case 'bytes':
         return h(
           'span',
-          { class: 'sx-bytes num', title: `${fmt.num(a.bytes)} bytes from the client, ${fmt.num(b.bytes)} from the server` },
+          { class: 'sx-bytes num', title: `${fmt.plural(a.bytes, 'byte')} from the client, ${fmt.num(b.bytes)} from the server` },
           h('span', { class: 'up' }, '↑', fmt.compact(a.bytes)),
           h('span', { class: 'down' }, '↓', fmt.compact(b.bytes)),
         );
       case 'pkts':
-        return h('span', { class: 'num', title: `${fmt.num(a.packets)} packets from the client, ${fmt.num(b.packets)} from the server` }, fmt.compact(r._pkts));
+        return h('span', { class: 'num', title: `${fmt.plural(a.packets, 'packet')} from the client, ${fmt.num(b.packets)} from the server` }, fmt.compact(r._pkts));
       case 'rate': {
         const w = this.maxRate > 0 && Number.isFinite(r.rate) ? Math.sqrt(r.rate / this.maxRate) : 0;
         const bar = h('i', null);

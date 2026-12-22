@@ -4,6 +4,10 @@ const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 const display = n => n == null ? '—' : n > 0 && n < .001 ? '<0.001' : number.format(n);
 const host = r => r.in?.src ?? null;
 
+// The exclusion lists' labels: "1 backup", "2 backups", but "1 filtered", "2 filtered".
+const NOUNS = { backups: 'backup', duplicates: 'duplicate' };
+const tally = (fmt, n, kind) => NOUNS[kind] ? fmt.plural(n, NOUNS[kind]) : fmt.num(n) + ' ' + kind;
+
 // A poll can remove the focused session or disable a paging button.
 export function focusTarget(controls, key) {
   const enabled = name => controls.find(b => b.focusKey === name && !b.disabled);
@@ -247,7 +251,7 @@ export class ZonePairs {
     const info = h('div', { class: 'zp-note' }, 'Listed sessions only' +
       (snapshot ? '' : ' · Device read ' + v.fmt.time(this.samples.stamp) + ' UTC'));
     for (const [key, list] of Object.entries(excluded)) {
-      if (list.length) info.append(this.button(key, list.length + ' ' + key, () => {
+      if (list.length) info.append(this.button(key, tally(v.fmt, list.length, key), () => {
         this.clearSelection();
         this.other = key;
         this.restore = 'return';
@@ -407,7 +411,8 @@ export class ZonePairs {
     const next = this.button('next', 'Next', () => this.page++);
     prev.disabled = !start;
     next.disabled = start + n >= items.length;
-    const count = kind ? items.length + ' ' + kind : this.view.fmt.plural(items.length, 'session');
+    const { fmt } = this.view;
+    const count = kind ? tally(fmt, items.length, kind) : fmt.plural(items.length, 'session');
     return h('div', {}, h('div', { class: 'zp-tools' }, h('b', {}, count),
       items.length > n ? [prev, next, 'Page ' + (this.page + 1)] : null),
       items.slice(start, start + n).map(r => {

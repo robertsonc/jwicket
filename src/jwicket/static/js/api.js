@@ -23,6 +23,8 @@
 // * Idle pause: after setIdleLimit(ms) with no keyboard, pointer or touch input, GETs wait for the
 //   next input in the same way, so a console left open on a shared workstation stops polling and
 //   the server's idle timeout can end the session. onIdle(fn) tells the shell, which says so.
+// * opts.onPark(true) says that a GET has started to wait for a hidden or idle tab, onPark(false) that
+//   it goes on, so that a view does not show that wait as the time its read takes.
 // * Background marker: a GET is foreground only when the operator did something (noteActivity) since
 //   the last foreground request, or when the caller says so (opts.foreground). This is decided when the
 //   call is made, before any wait. Every other GET carries X-JWicket-Background: 1, and the server
@@ -353,6 +355,17 @@ function listDelivery(res, sent, headers, body, parsed) {
 async function sendOnce(method, path, url, keys, body, opts, background, gen) {
   const signal = opts.signal || null;
   const gone = () => (signal && signal.aborted) || gen !== generation;
+  let parked = false;
+  const park = (on) => {
+    if (on === parked) return;
+    parked = on;
+    if (typeof opts.onPark !== 'function') return;
+    try {
+      opts.onPark(on);
+    } catch (_err) {
+      // A display hook must never break a read.
+    }
+  };
   const headers = { Accept: 'application/json' };
   if (background) headers['X-JWicket-Background'] = '1';
   if (csrf) headers['X-CSRF-Token'] = csrf;
@@ -375,10 +388,12 @@ async function sendOnce(method, path, url, keys, body, opts, background, gen) {
     // retry. Check again after each wait, before reserving a send time.
     while (!gone()) {
       if (method === 'GET' && !opts.evenIfHidden && (hidden() || idleNow)) {
+        park(true);
         if (hidden()) await whenVisible(signal);
         else await whenActive(signal);
         continue;
       }
+      park(false);
       const gap = MIN_GAP_MS[path] || 0;
       const due = Math.max(notBefore.get(keys.hold) || 0, gap ? (lastSent.get(keys.pace) || 0) + gap : 0);
       const wait = due - Date.now();
@@ -532,7 +547,7 @@ async function request(method, path, params, body, opts = {}) {
   }
 }
 
-/** get('/api/sessions', { dport: 443 }, { signal, foreground, retry429, onWait }) */
+/** get('/api/sessions', { dport: 443 }, { signal, foreground, retry429, onWait, onPark }) */
 export function get(path, params, opts) {
   return request('GET', path, params, null, opts);
 }
