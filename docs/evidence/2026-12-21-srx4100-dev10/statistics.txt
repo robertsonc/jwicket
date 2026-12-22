@@ -1,0 +1,114 @@
+Conventional median; nearest-rank p90 and p95. No guard-trigger sample imputed into the regular series.
+
+entry
+  RE busy % auto n=61 min=22.000 median=30.000 p90=76.000 p95=79.000 max=89.000
+  RE busy % control n=61 min=20.000 median=25.000 p90=38.000 p95=40.000 max=48.000
+  outcome completed runner exit 0 Auto duration s 609.44
+  HTTP statuses {200: 14}
+  table states {'ok': 14}
+  refusal/error labels {}
+  fresh lists 14 in band 0 high-water holds 0
+  fresh response-reported RPC attempts {'summary': 14, 'list': 14, 'gauge': 0}
+  HTTP wall time s n=14 min=4.336 median=5.601 p90=7.082 p95=7.363 max=7.363
+  fresh list RPC wall time ms n=14 min=3858.730 median=5107.622 p90=6570.389 p95=6825.483 max=6825.483
+  fresh read completion gaps s n=13 min=19.337 median=22.936 p90=27.144 p95=27.629 max=27.629
+  fresh matching n=14 min=197.000 median=222.500 p90=321.000 p95=326.000 max=326.000
+  fresh active n=14 min=197.000 median=222.500 p90=321.000 p95=326.000 max=326.000
+  fresh rows n=14 min=178.000 median=186.500 p90=209.000 p95=210.000 max=210.000
+  Junos valid session checkpoints n=11 min=185.000 median=192.000 p90=197.000 p95=228.000 max=228.000
+  SPU gauge % n=44 min=0.000 median=0.000 p90=0.000 p95=0.000 max=0.000
+  canary counts {'attempted': 654, 'sender_acks': 654, 'egress': 654, 'received': 654, 'observed_loss': 0, 'monitor_faults': 0}
+  canary one-way ms n=654 min=0.132 median=0.145 p90=0.155 p95=0.162 max=0.411
+  coarse process deltas (CPU seconds, matched process instances) {'seconds': 304.84, 'phase': 'control', 'cpu_s': {'python3': 1.56, 'mgd': 2.28, 'eventd': 44.01, 'nstraced': 27.4, 'sysctlrelayd': 22.77}}
+  coarse process deltas (CPU seconds, matched process instances) {'seconds': 305.37, 'phase': 'auto', 'cpu_s': {'python3': 1.61, 'mgd': 8.72, 'eventd': 40.98, 'nstraced': 27.59, 'sysctlrelayd': 28.6}}
+
+phase-60
+  RE busy %  n=721 min=21.000 median=30.000 p90=72.000 p95=79.000 max=95.000
+  outcome completed runner exit 0 Auto duration s 3604.86
+  HTTP statuses {200: 154, 429: 1}
+  table states {'not recorded': 1, 'ok': 151, 'refused': 3}
+  refusal/error labels {'over-limit': 3}
+  fresh lists 151 in band 0 high-water holds 0
+  fresh response-reported RPC attempts {'summary': 151, 'list': 151, 'gauge': 0}
+  HTTP wall time s n=155 min=0.063 median=5.537 p90=7.038 p95=7.741 max=10.691
+  fresh list RPC wall time ms n=151 min=3489.983 median=5040.362 p90=6492.823 p95=7182.506 max=10185.752
+  fresh read completion gaps s n=150 min=19.119 median=22.587 p90=27.589 p95=30.053 max=37.624
+  fresh matching n=151 min=193.000 median=222.000 p90=276.000 p95=293.000 max=334.000
+  fresh active n=151 min=193.000 median=222.000 p90=276.000 p95=293.000 max=334.000
+  fresh rows n=151 min=175.000 median=187.000 p90=216.000 p95=224.000 max=256.000
+  Junos valid session checkpoints n=61 min=176.000 median=188.000 p90=217.000 p95=225.000 max=247.000
+  SPU gauge % n=244 min=0.000 median=0.000 p90=0.000 p95=0.000 max=0.000
+  canary counts {'attempted': 3649, 'sender_acks': 3649, 'egress': 3649, 'received': 3649, 'observed_loss': 0, 'monitor_faults': 0}
+  canary one-way ms n=3649 min=0.113 median=0.145 p90=0.154 p95=0.158 max=0.200
+  coarse process deltas (CPU seconds, matched process instances) {'seconds': 3605.31, 'cpu_s': {'python3': 19.24, 'mgd': 101.01, 'eventd': 493.41, 'nstraced': 332.84, 'sysctlrelayd': 304.86}}
+
+phase-90
+  RE busy %  n=1081 min=20.000 median=31.000 p90=72.000 p95=79.000 max=94.000
+  outcome completed runner exit 0 Auto duration s 5404.91
+  HTTP statuses {200: 237}
+  table states {'count-unknown': 1, 'ok': 236}
+  refusal/error labels {'summary-failed': 1}
+  fresh lists 236 in band 0 high-water holds 0
+  fresh response-reported RPC attempts {'summary': 236, 'list': 236, 'gauge': 0}
+  HTTP wall time s n=237 min=0.270 median=5.494 p90=6.749 p95=7.362 max=8.346
+  fresh list RPC wall time ms n=236 min=3491.275 median=4994.370 p90=6192.489 p95=6753.313 max=7840.359
+  fresh read completion gaps s n=235 min=19.099 median=22.561 p90=26.604 p95=27.530 max=37.766
+  fresh matching n=236 min=184.000 median=220.000 p90=277.000 p95=296.000 max=343.000
+  fresh active n=236 min=184.000 median=220.000 p90=277.000 p95=296.000 max=343.000
+  fresh rows n=236 min=166.000 median=188.000 p90=218.000 p95=224.000 max=240.000
+  Junos valid session checkpoints n=91 min=175.000 median=191.000 p90=221.000 p95=226.000 max=242.000
+  SPU gauge % n=364 min=0.000 median=0.000 p90=0.000 p95=0.000 max=0.000
+  canary counts {'attempted': 5449, 'sender_acks': 5449, 'egress': 5449, 'received': 5449, 'observed_loss': 0, 'monitor_faults': 0}
+  canary one-way ms n=5449 min=0.126 median=0.147 p90=0.159 p95=0.165 max=0.378
+  coarse process deltas (CPU seconds, matched process instances) {'seconds': 5405.44, 'cpu_s': {'python3': 28.26, 'mgd': 150.8, 'eventd': 750.38, 'nstraced': 504.6, 'sysctlrelayd': 432.79}}
+
+phase-120
+  RE busy %  n=1441 min=20.000 median=30.000 p90=73.000 p95=80.000 max=96.000
+  outcome completed runner exit 0 Auto duration s 7204.91
+  HTTP statuses {200: 311}
+  table states {'ok': 311}
+  refusal/error labels {}
+  fresh lists 311 in band 0 high-water holds 0
+  fresh response-reported RPC attempts {'summary': 311, 'list': 311, 'gauge': 0}
+  HTTP wall time s n=311 min=3.971 median=5.536 p90=6.866 p95=7.553 max=8.806
+  fresh list RPC wall time ms n=311 min=3476.348 median=5022.904 p90=6360.935 p95=6979.696 max=8228.696
+  fresh read completion gaps s n=310 min=19.198 median=22.669 p90=27.073 p95=29.181 max=33.956
+  fresh matching n=311 min=191.000 median=219.000 p90=276.000 p95=290.000 max=333.000
+  fresh active n=311 min=191.000 median=219.000 p90=276.000 p95=290.000 max=333.000
+  fresh rows n=311 min=176.000 median=189.000 p90=214.000 p95=221.000 max=268.000
+  Junos valid session checkpoints n=121 min=177.000 median=190.000 p90=215.000 p95=223.000 max=271.000
+  SPU gauge % n=484 min=0.000 median=0.000 p90=0.000 p95=0.000 max=0.000
+  canary counts {'attempted': 7248, 'sender_acks': 7248, 'egress': 7248, 'received': 7248, 'observed_loss': 0, 'monitor_faults': 0}
+  canary one-way ms n=7248 min=0.116 median=0.151 p90=0.170 p95=0.180 max=0.251
+  coarse process deltas (CPU seconds, matched process instances) {'seconds': 7205.34, 'cpu_s': {'python3': 39.0, 'mgd': 205.33, 'eventd': 985.0, 'nstraced': 662.62, 'sysctlrelayd': 601.15}}
+
+phase-150
+  RE busy %  n=316 min=20.000 median=30.000 p90=71.000 p95=79.000 max=95.000
+  outcome cpu-safety-stop runner exit 1 Auto duration s None
+  guard: triggering RE busy % 97
+  HTTP statuses {200: 70}
+  table states {'ok': 70}
+  refusal/error labels {}
+  fresh lists 70 in band 0 high-water holds 0
+  fresh response-reported RPC attempts {'summary': 70, 'list': 70, 'gauge': 0}
+  HTTP wall time s n=70 min=4.196 median=5.588 p90=6.835 p95=7.041 max=7.340
+  fresh list RPC wall time ms n=70 min=3614.450 median=5051.159 p90=6335.872 p95=6417.529 max=6838.644
+  fresh read completion gaps s n=69 min=19.229 median=22.328 p90=26.372 p95=27.052 max=28.067
+  fresh matching n=70 min=195.000 median=219.000 p90=256.000 p95=288.000 max=302.000
+  fresh active n=70 min=195.000 median=219.000 p90=256.000 p95=288.000 max=302.000
+  fresh rows n=70 min=177.000 median=189.500 p90=216.000 p95=220.000 max=227.000
+  Junos valid session checkpoints n=27 min=181.000 median=191.000 p90=218.000 p95=221.000 max=229.000
+  SPU gauge % n=109 min=0.000 median=0.000 p90=0.000 p95=0.000 max=0.000
+  canary counts {'attempted': 1628, 'sender_acks': 1628, 'egress': 1628, 'received': 1628, 'observed_loss': 0, 'monitor_faults': 0}
+  canary one-way ms n=1628 min=0.113 median=0.150 p90=0.164 p95=0.173 max=0.222
+
+idle-after-60
+  RE busy %  n=120 min=22.000 median=27.000 p90=30.000 p95=31.000 max=79.000
+
+idle-after-90
+  RE busy %  n=120 min=23.000 median=27.000 p90=30.000 p95=32.000 max=74.000
+
+idle-after-120
+  RE busy %  n=120 min=22.000 median=26.000 p90=30.000 p95=30.000 max=76.000
+
+Endurance probes (entry excluded): 17974
