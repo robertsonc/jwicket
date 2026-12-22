@@ -242,7 +242,10 @@ export class ZonePairs {
     }
     const excluded = { filtered: model.filtered, backups: sample.backups, duplicates: sample.duplicates,
       unresolved: sample.unresolved, missing: sample.missing };
-    const info = h('div', { class: 'zp-note' }, 'Listed sessions only');
+    // Paced reads can keep rates on screen for over a minute, and a phone scrolls the view's own read
+    // time out of sight: date the live list here too.
+    const info = h('div', { class: 'zp-note' }, 'Listed sessions only' +
+      (snapshot ? '' : ' · Device read ' + v.fmt.time(this.samples.stamp) + ' UTC'));
     for (const [key, list] of Object.entries(excluded)) {
       if (list.length) info.append(this.button(key, list.length + ' ' + key, () => {
         this.clearSelection();

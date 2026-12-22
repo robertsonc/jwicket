@@ -103,6 +103,7 @@ After a four-second read, Auto waits 15 seconds (Spec 004 section 5.5). If the n
 
 - Stop motion and remove live rates when two polling delays have elapsed since receipt.
   The delay includes the minimum set by the server. In the example, live rates expire at 30 seconds.
+  Date the live list with its device read time, because paced reads can keep it on screen for over a minute.
 - If one uninterrupted poll started before that deadline, allow the matrix and detail to project the
   table's last complete list with a **Stale snapshot** notice showing device read time in UTC.
   Keep local navigation available, hide rates and animation and disable opening a row as a live session.
@@ -119,6 +120,10 @@ After a four-second read, Auto waits 15 seconds (Spec 004 section 5.5). If the n
   for systems other than Windows. If `meta.read_at` advanced over five seconds more than the
   receipt clock, start a new baseline. A forward step of the server's clock has the same effect, so
   rates are missing for one interval.
+- With Auto pacing, steady reads finish before the rates expire, so no snapshot appears. A 23-second read
+  sets a 69-second wait: rates expire at 138 seconds and the next list arrives at 92 seconds. If that read
+  never answers, the collection limit removes the rates at 99 seconds. A snapshot appears only when a read
+  takes longer than the wait before it, such as 23 seconds after a 15-second wait: from 30 to 38 seconds.
 
 One interval need not match a generator's nominal rate. Compare counted packets with the sends of the
 same period, over complete send cycles. In an interval of `T` seconds, the
@@ -212,7 +217,8 @@ Proposed fixture additions include two successive counter snapshots, reused IDs,
 
 ## 15. Qualification needed
 
-Use `tests/js/sessions-pairs-render.test.mjs` for synthetic slow reads and navigation recovery. During the
+Use `tests/js/sessions-pairs-render.test.mjs` for synthetic slow reads and navigation recovery, and
+`tests/js/sessions-pairs-slow.test.mjs` for whole paced cycles, timeouts and interruptions. During the
 browser check, record time with a readable matrix, time with usable rates and age of the last unique
 observation separately. A static snapshot contributes only to readability.
 
