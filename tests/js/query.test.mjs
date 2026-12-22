@@ -858,6 +858,22 @@ test('sessionCopies: the device marks Backup, or zero counters beside traffic (i
   assert.deepEqual(q.sessionCopies(null), { backups: new Set(), why: new Map(), groups: 0 });
 });
 
+test('sessionCopies: rows without an identifier are never paired or merged (#141)', () => {
+  const noId = (r) => ({ ...r, id: null, session_id: null });
+  // Traffic beside zero counters, but nothing says they are one session.
+  let c = q.sessionCopies([noId(node0(1)), noId(node1(1))]);
+  assert.deepEqual([c.backups.size, c.groups], [0, 0]);
+  // A copy the device marks Backup is that row only, not every row without an identifier.
+  const active = noId(node0(2, { state: 'Active' }));
+  const backup = noId({ ...node1(2), state: 'Backup' });
+  c = q.sessionCopies([active, backup]);
+  assert.deepEqual([active, backup].map((r) => c.backups.has(r.id ?? r)), [false, true]);
+  assert.equal(c.why.get(backup), 'the device marks this copy Backup');
+  // Session 0 is a real identifier.
+  c = q.sessionCopies([node0(0), node1(0)]);
+  assert.deepEqual([[...c.backups], c.groups], [['node1:0'], 1]);
+});
+
 test('sessionCopies: missing or invalid counters are never inferred to be a backup (#146)', () => {
   // The reproduction: no role on either row, nonzero counters on the first, null wings on the second.
   let c = q.sessionCopies([node0(1), { ...node1(1), in: null, out: null }]);

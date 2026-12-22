@@ -307,6 +307,34 @@ class SessionParseTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in got["rows"]], ["node0:7", "node0:5", "node1:5", "node1:7"])
         self.assertEqual((got["sessions_returned"], got["truncated"], got["returned"]), (3, True, 5))
 
+    def test_a_session_without_an_identifier_has_no_id(self) -> None:
+        """#141: the location stays metadata. It never becomes an id for a session the device did not
+        identify, on a standalone reply, under an SPU label or on a cluster; 0 is a real identifier."""
+        rows = (
+            "<flow-session><policy>p/1</policy></flow-session>"
+            "<flow-session><session-identifier> </session-identifier></flow-session>"
+            "<flow-session><session-identifier>0</session-identifier></flow-session>"
+        )
+        spu = f"<flow-fpc-pic-id>on FPC0 PIC1:</flow-fpc-pic-id>{rows}"
+        node = "<multi-routing-engine-item><re-name>{}</re-name>{}</multi-routing-engine-item>"
+        info = "<flow-session-information>{}</flow-session-information>"
+        cluster = "".join(node.format(name, info.format(body)) for name, body in (("node0", rows), ("node1", spu)))
+        cases = (
+            ("standalone", info.format(rows), [None]),
+            ("spu", info.format(spu), ["on FPC0 PIC1:"]),
+            ("cluster", f"<multi-routing-engine-results>{cluster}</multi-routing-engine-results>",
+             ["node0", "node1 on FPC0 PIC1:"]),
+        )
+        for name, reply, locations in cases:
+            with self.subTest(name=name):
+                got = S.parse_sessions(xml(reply), 10)
+                want = []
+                for loc in locations:
+                    want += [(None, None, loc), (None, None, loc), (f"{loc}:0" if loc else "0", "0", loc)]
+                self.assertEqual([(r["id"], r["session_id"], r["location"]) for r in got["rows"]], want)
+                # Each row without an identifier is a session of its own; both copies of 0 are one.
+                self.assertEqual(got["sessions_returned"], 2 * len(locations) + 1)
+
     def test_policy_without_index(self) -> None:
         self.assertEqual(S._split_policy("plain"), ("plain", None))
         self.assertEqual(S._split_policy("a/b/7"), ("a/b", "7"))
@@ -834,6 +862,21 @@ class SessionGuardTests(LiveHttpBase):
         self.assertIsNone(row["in"])
         self.assertEqual((row["out"]["direction"], row["out"]["bytes"]), ("Out", 2100))
         self.assertEqual(row["nat"], {"source": False, "destination": False})
+
+    def test_located_session_without_an_identifier_reaches_the_api_without_an_id(self) -> None:
+        """#141, the issue's reproduction through the synthetic HTTP harness."""
+        listing = xml(
+            "<multi-routing-engine-results><multi-routing-engine-item><re-name>node0</re-name>"
+            "<flow-session-information>"
+            "<flow-session><policy>inside-out/7</policy><duration>33</duration></flow-session>"
+            "<displayed-session-count>1</displayed-session-count>"
+            "</flow-session-information></multi-routing-engine-item></multi-routing-engine-results>"
+        )
+        device = SessionsDevice(xml(SUMMARY_OK.format(n=1)), listing)
+        status, _, data = self.get("/api/sessions", self.session_for(device))
+        self.assertEqual((status, data["sessions"]["status"]), (200, "ok"))
+        row = data["sessions"]["rows"][0]
+        self.assertEqual((row["id"], row["session_id"], row["location"]), (None, None, "node0"))
 
     def test_summary_timeout_sends_no_list(self) -> None:
         from jwicket.junos.errors import RpcTimeout

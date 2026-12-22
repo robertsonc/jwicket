@@ -987,7 +987,7 @@ class Overview {
     const rows = (table && table.status === 'ok' && table.rows) || [];
     const q = this.ctx.query;
     const backups = q && typeof q.sessionCopies === 'function' ? q.sessionCopies(rows).backups : new Set();
-    const counted = backups.size ? rows.filter((r) => !backups.has(r.id)) : rows;
+    const counted = backups.size ? rows.filter((r) => !backups.has(r.id ?? r)) : rows;
     return { rows: counted, dropped: rows.length - counted.length };
   }
 

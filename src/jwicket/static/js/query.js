@@ -780,7 +780,9 @@ const sessionTraffic = (row) => {
 
 /**
  * On a chassis cluster each node lists a session, so a list holds two copies of it. Which rows are
- * the backup copies: `{ backups: Set<row.id>, why: Map<row.id, string>, groups }`.
+ * the backup copies: `{ backups: Set<row.id>, why: Map<row.id, string>, groups }`. A row without an id
+ * (the device sent no session identifier) is keyed by the row object itself, so look one up with
+ * `row.id ?? row`; it is never grouped with another row, since nothing says they are one session (#141).
  *   1. A row the device marks Backup (sessionRole) is a backup copy.
  *   2. Rows with a location (a node) are grouped by session_id. In a group of 2 or more rows where no
  *      row carries a role, when at least one row has traffic (a byte or packet counter above zero),
@@ -802,11 +804,12 @@ export function sessionCopies(rows) {
   for (const r of Array.isArray(rows) ? rows : []) {
     if (!r || typeof r !== 'object') continue;
     if (sessionRole(r) === 'backup') {
-      backups.add(r.id);
-      why.set(r.id, 'the device marks this copy Backup');
+      backups.add(r.id ?? r);
+      why.set(r.id ?? r, 'the device marks this copy Backup');
     }
-    if (!r.location) continue;
-    const key = String(r.session_id ?? r.id);
+    const sid = r.session_id ?? r.id ?? null;
+    if (!r.location || sid === null) continue;
+    const key = String(sid);
     const list = bySid.get(key);
     if (list) list.push(r);
     else bySid.set(key, [r]);

@@ -260,11 +260,23 @@ function nodeOf(location) {
   return m ? m[1] : null;
 }
 
-/** Distinct session ids among rows (a cluster lists each session once per node). */
+/**
+ * Distinct session ids among rows (a cluster lists each session once per node). A row without an id
+ * counts as a session of its own, as the server counts it (sessions.parse_sessions).
+ */
 function distinctSessions(rows) {
   const ids = new Set();
-  for (const r of rows || []) if (r) ids.add(String(r.session_id ?? r.id));
+  for (const r of rows || []) {
+    if (!r) continue;
+    const id = r.session_id ?? r.id ?? null;
+    ids.add(id === null ? r : String(id));
+  }
   return ids.size;
+}
+
+/** Rows the device listed without a session identifier: apply() cannot key them, so no table row (#141). */
+function rowsWithoutId(table) {
+  return ((table && table.rows) || []).filter((r) => r && (r.id === null || r.id === undefined)).length;
 }
 
 const REDUCED = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -2466,6 +2478,10 @@ export class SessionsView {
         out.push(note('warn', 'filter', `The device returned ${fmt.num(total)} sessions; J-Wicket kept the first ${fmt.num((table.rows || []).length)} (limit ${fmt.num(this.limit)}).${tail}`, more));
       }
     }
+    const noId = table && table.status === 'ok' ? rowsWithoutId(table) : 0;
+    if (noId) {
+      out.push(note('warn', 'alert', `The device sent ${fmt.plural(noId, 'row')} without a session identifier. ${noId === 1 ? 'It is' : 'They are'} not in this table, because J-Wicket cannot tell which session ${noId === 1 ? 'it is' : 'they are'} from one read to the next.`));
+    }
     if (this.backupCount && !this.showBackups) {
       out.push(note('info', 'cluster', `Chassis cluster: ${fmt.plural(this.backupCount, 'backup copy', 'backup copies')} hidden (every session is listed by both nodes).`, btn('Show backup copies', () => this.setBackups(true), 'backups')));
     } else if (this.backupCount && this.showBackups) {
@@ -2575,6 +2591,9 @@ export class SessionsView {
       } else if (this.backupCount && !this.showBackups && this.current.length) {
         sig = 'empty-backups';
         card = () => stateCard({ status: 'empty', title: 'Only backup copies', message: 'Every listed row is a backup copy on the other cluster node.', actions: [btn('Show backup copies', () => this.setBackups(true))] });
+      } else if (rowsWithoutId(table)) {
+        sig = 'empty-no-id';
+        card = () => stateCard({ status: 'empty', title: 'No session with an identifier', message: 'Every row the device listed came without a session identifier, so none can be shown here.' });
       } else {
         sig = `empty|${this.deviceSentence()}`;
         card = () => stateCard({

@@ -290,7 +290,7 @@ export function liveSessions(ctx) {
   out.backups = copies.backups.size;
   out.why = [...new Set(copies.why.values())];
   for (const r of rows) {
-    if (copies.backups.has(r.id)) continue;
+    if (copies.backups.has(r.id ?? r)) continue;
     const name = r.policy || '';
     if (!name) continue;
     const n = (out.counts.get(name) || 0) + 1;

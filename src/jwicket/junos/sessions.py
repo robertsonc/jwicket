@@ -275,8 +275,10 @@ def _session(node: Element, location: Optional[str]) -> Json:
     # neither recorded list has it, so ``state`` is None there. ``validity`` reads ``sess-state``,
     # ``Valid`` in every row of both brief-style lists (SRX4100 25.2R1-S1.4, vSRX 24.4R2-S3.5); that it
     # is the CLI's "Session State" is inferred, and its other values are unknown (Q-REL-01).
+    # Without a session-identifier there is no row id, whatever the location: a location-qualified
+    # placeholder would pass for a real identity in the browser (#141). ``location`` still says where.
     return {
-        "id": f"{location}:{sid}" if location else sid,
+        "id": f"{location}:{sid}" if location and sid is not None else sid,
         "session_id": sid,
         "location": location,
         "status": fields.get("status"),
