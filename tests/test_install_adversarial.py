@@ -14,6 +14,7 @@ import threading
 import unittest
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
+from unittest import mock
 
 import fakes_junos as f
 import install_support as s
@@ -552,6 +553,29 @@ class PinnedHttpsTests(unittest.TestCase):
         self.assertEqual(result.peer_sha256, self.other.cert_sha256)
         listener.close()
         self.assertNotIn(b"GET", b"".join(listener.received))  # the client closed without sending the request
+
+    def test_another_certificate_the_ca_store_trusts_gets_nothing(self) -> None:
+        """The pin decides, not the store: some Python builds put CAs in every new context (issue #136)."""
+        other_pem = self.other.cert_pem.decode("ascii")
+        # The control: a client that relies on its store accepts the other certificate, name and all.
+        verifying = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        verifying.load_verify_locations(cadata=other_pem)
+        listener = self.listen(self.other)
+        with socket.create_connection(("127.0.0.1", listener.port), timeout=5) as raw, verifying.wrap_socket(
+            raw, server_hostname="127.0.0.1"
+        ) as tls:
+            self.assertTrue(tls.getpeercert())
+        context = transport.pinned_context()
+        context.load_verify_locations(cadata=other_pem)
+        listener = self.listen(self.other, b"HTTP/1.1 200 OK\r\n\r\n{}")
+        with mock.patch.object(transport, "pinned_context", return_value=context) as factory:
+            result = self.get(listener, self.pair.cert_sha256)
+        factory.assert_called_once_with()
+        self.assertTrue(result.connected)
+        self.assertFalse(result.pinned)
+        self.assertEqual(result.peer_sha256, self.other.cert_sha256)
+        listener.close()
+        self.assertNotIn(b"GET", b"".join(listener.received))  # nothing was sent to a certificate the store trusts
 
     def test_a_silent_listener_times_out(self) -> None:
         listener = self.listen(self.pair, silent=True)

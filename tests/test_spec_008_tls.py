@@ -24,7 +24,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any, Dict, List, Optional, Set, Tuple, cast
 from unittest import mock
 
@@ -217,6 +217,55 @@ class SpecDocumentTests(unittest.TestCase):
         self.assertIn("`GS-ACCESS-HTTPS`", self.spec)
 
 
+# A throwaway CA certificate (CN=jwicket-test-root, valid to 2126, its key deleted when it was made). It stands
+# for a system CA in the store of a new SSLContext, which some Python and OpenSSL builds put there (issue #136).
+TEST_ROOT = """\
+-----BEGIN CERTIFICATE-----
+MIIBnjCCAUWgAwIBAgIUfyIMrbeDnggkfc9AqE7BYy20O7swCgYIKoZIzj0EAwIw
+HDEaMBgGA1UEAwwRandpY2tldC10ZXN0LXJvb3QwIBcNMjYxMjIyMDE1NzI0WhgP
+MjEyNjExMjgwMTU3MjRaMBwxGjAYBgNVBAMMEWp3aWNrZXQtdGVzdC1yb290MFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0nsv/Ssgs0Q4EqiQPcKVwUcg2wNZtAOt
+LkGUaAUve8HaUmSzlWI0b7eA7VUFzixNXqBcixfNhKnD0EKsBFFWC6NjMGEwHQYD
+VR0OBBYEFBo5demvy49Dvb9PnkVSE229liRqMB8GA1UdIwQYMBaAFBo5demvy49D
+vb9PnkVSE229liRqMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgIEMAoG
+CCqGSM49BAMCA0cAMEQCIFOI8sPiBn5J+p+Sd0fMwCTUqyz6xGU+8aj0Xi1npMCG
+AiA+R4nkRCUO1PVZ1SkMUicG12KbbKKWGOQB1UQjuaByUg==
+-----END CERTIFICATE-----
+"""
+
+
+def recording_ssl(default_ca: Optional[str], made: List[ssl.SSLContext], loads: List[str]) -> ModuleType:
+    """A copy of the ssl module whose ``SSLContext`` adds every context it makes to ``made`` and every call of a
+    method that adds trust roots to ``loads`` (the call still happens). With ``default_ca``, a new context
+    already holds that certificate. The CA methods are recorded, not only the store's contents compared, because
+    a CA directory (capath) adds roots that ``get_ca_certs`` does not list."""
+
+    class Recording(ssl.SSLContext):
+        def __new__(cls, *args: Any, **kwargs: Any) -> Recording:
+            self = super().__new__(cls, *args, **kwargs)
+            if default_ca is not None:
+                ssl.SSLContext.load_verify_locations(self, cadata=default_ca)
+            made.append(self)
+            return self
+
+        def load_verify_locations(self, *args: Any, **kwargs: Any) -> None:
+            loads.append("load_verify_locations")
+            super().load_verify_locations(*args, **kwargs)
+
+        def load_default_certs(self, *args: Any, **kwargs: Any) -> None:
+            loads.append("load_default_certs")
+            super().load_default_certs(*args, **kwargs)
+
+        def set_default_verify_paths(self) -> None:
+            loads.append("set_default_verify_paths")
+            super().set_default_verify_paths()
+
+    copy = ModuleType("ssl")
+    vars(copy).update(vars(ssl))
+    vars(copy)["SSLContext"] = Recording
+    return copy
+
+
 class CodeFactTests(unittest.TestCase):
     """What Spec 008 says the code does today, checked without a certificate."""
 
@@ -300,7 +349,34 @@ class CodeFactTests(unittest.TestCase):
         self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
         self.assertEqual(context.verify_mode, ssl.CERT_NONE)
         self.assertFalse(context.check_hostname)
-        self.assertEqual(context.get_ca_certs(), [])
+        # Not "the store is empty": some builds put a CA in every new context (issue #136), and CERT_NONE plus the
+        # pin make its contents irrelevant. The installer must add nothing to what this runtime starts with.
+        fresh = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        self.assertEqual(context.get_ca_certs(), fresh.get_ca_certs())
+        self.assertEqual(context.cert_store_stats(), fresh.cert_store_stats())
+
+    def test_c8_loads_no_ca_whatever_a_new_context_holds(self) -> None:
+        # The first case is this runtime's own default, which is empty on most builds; the second always holds a CA.
+        for name, default_ca in (("this runtime's default", None), ("a CA in every new context", TEST_ROOT)):
+            with self.subTest(name):
+                made: List[ssl.SSLContext] = []
+                loads: List[str] = []
+                fake = recording_ssl(default_ca, made, loads)
+                with mock.patch.object(transport, "ssl", fake):
+                    context = transport.pinned_context()
+                self.assertEqual(loads, [], "the installer loaded trust roots")
+                self.assertEqual(len(made), 1)
+                self.assertIs(context, made[0], "the installer's context was not made by ssl.SSLContext directly")
+                fresh = fake.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                if default_ca is not None:
+                    self.assertIn(
+                        ssl.PEM_cert_to_DER_cert(default_ca), fresh.get_ca_certs(binary_form=True), "the simulation"
+                    )
+                self.assertEqual(context.get_ca_certs(), fresh.get_ca_certs())
+                self.assertEqual(context.cert_store_stats(), fresh.cert_store_stats())
+                self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+                self.assertEqual(context.verify_mode, ssl.CERT_NONE)
+                self.assertFalse(context.check_hostname)
 
     def test_a_tls_file_below_a_directory_others_can_write_is_refused(self) -> None:
         base = Path(tempfile.mkdtemp(prefix="jwicket-spec008-"))
