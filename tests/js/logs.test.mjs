@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import * as L from '../../src/jwicket/static/js/views/logs.js';
 import * as q from '../../src/jwicket/static/js/query.js';
 import * as lp from '../../src/jwicket/static/js/logparse.js';
+import * as fmt from '../../src/jwicket/static/js/format.js';
 
 const HOUR = 3600000;
 const MINUS = '\u2212';
@@ -659,4 +660,123 @@ test('starting over forgets a rotation that was not marked yet', async () => {
   lines = ['x', 'y'];
   await t.view.poll(false);
   assert.deepEqual(t.stream(), ['x', 'y']);
+});
+
+// ---- the live-session link: which came first, the line or the Sessions read (#150) -----------------------
+
+const UTC_CLOCK = { status: 'ok', time_zone: null, deactivated: null };
+const zoneClock = (z) => ({ ...UTC_CLOCK, time_zone: z });
+const at = (iso, zoned = true) => ({ time: Date.parse(iso), zoned });
+
+test('readOrder: older, same second, newer, or not comparable and why (#150)', () => {
+  const line = at('2026-11-24T22:53:41.217Z');
+  const naive = at('2026-11-24T12:00:00Z', false);
+  const cases = [
+    // [what, line, read_at, read_s, clock, report, order, why]
+    ['ten minutes before', line, '2026-11-24T22:43:41Z', 0.2, null, false, 'older'],
+    ['one second before', line, '2026-11-24T22:53:40Z', 0.2, null, false, 'older'],
+    ['same second: read_at has no fraction, so it is not older', line, '2026-11-24T22:53:41Z', 0, null, false, 'same'],
+    ['same second, line on the whole second', at('2026-11-24T22:53:41Z'), '2026-11-24T22:53:41Z', 0, null, false, 'same'],
+    ['the line was written while the read ran', line, '2026-11-24T22:53:48Z', 8.3, null, false, 'same'],
+    ['ten seconds after', line, '2026-11-24T22:53:51Z', 8.3, null, false, 'newer'],
+    ['read_s missing', line, '2026-11-24T22:53:42Z', undefined, null, false, 'newer'],
+    ['no read time', line, undefined, 0, null, false, 'unknown', /read has no time/],
+    ['unreadable read time', line, 'soon', 0, null, false, 'unknown', /read has no time/],
+    ['no line time', { time: null, zoned: false }, '2026-11-24T22:53:51Z', 0, UTC_CLOCK, false, 'unknown', /line has no time/],
+    ['no zone configured is UTC: older', naive, '2026-11-24T11:59:59Z', 0, UTC_CLOCK, false, 'older'],
+    ['no zone configured is UTC: newer', naive, '2026-11-24T12:00:01Z', 0, UTC_CLOCK, false, 'newer'],
+    ['zone not read', naive, '2026-11-24T12:00:10Z', 0, null, false, 'unknown', /device's time zone is not known/],
+    ['zone read failed', naive, '2026-11-24T12:00:10Z', 0, { status: 'failed' }, false, 'unknown', /not known/],
+    ['zone deactivated', naive, '2026-11-24T12:00:10Z', 0, { ...UTC_CLOCK, deactivated: 'Asia/Tokyo' }, false, 'unknown', /not known/],
+    ['zone this browser cannot convert', naive, '2026-11-24T12:00:10Z', 0, zoneClock('Not/AZone'), false, 'unknown', /not known/],
+    ['zone not known, but older in every zone', naive, '2026-11-23T21:59:59Z', 0, null, false, 'older'],
+    ['zone not known, but newer in every zone', naive, '2026-11-25T00:00:01Z', 0, null, false, 'newer'],
+    ['configured zone or UTC: before both', naive, '2026-11-24T10:59:59Z', 0, zoneClock('Europe/Berlin'), false, 'older'],
+    ['configured zone or UTC: between them', naive, '2026-11-24T11:00:10Z', 0, zoneClock('Europe/Berlin'), false, 'unknown', /in Europe\/Berlin or in UTC/],
+    ['configured zone or UTC: after both', naive, '2026-11-24T12:00:01Z', 0, zoneClock('Europe/Berlin'), false, 'newer'],
+    ['west of UTC: between them', naive, '2026-11-24T17:59:59Z', 0, zoneClock('America/Chicago'), false, 'unknown', /or in UTC/],
+    ['report records use local time', naive, '2026-11-24T11:00:10Z', 0, zoneClock('Europe/Berlin'), true, 'newer'],
+    ['report records use local time: older', naive, '2026-11-24T17:59:59Z', 0, zoneClock('America/Chicago'), true, 'older'],
+    ['report time in the hour DST repeats', at('2026-10-25T02:30:00Z', false), '2026-10-25T00:45:00Z', 0, zoneClock('Europe/Berlin'), true, 'unknown', /clock change/],
+    ['report time after the repeated hour', at('2026-10-25T02:30:00Z', false), '2026-10-25T01:30:01Z', 0, zoneClock('Europe/Berlin'), true, 'newer'],
+  ];
+  for (const [what, p, readAt, readS, clock, report, order, why] of cases) {
+    const got = L.readOrder(p, { read_at: readAt, read_s: readS }, clock, report);
+    assert.equal(got.order, order, what);
+    if (why) assert.match(got.why, why, what);
+    else assert.equal(got.why, null, what);
+  }
+  assert.equal(L.readOrder(line, undefined, null).order, 'unknown');
+});
+
+const CREATE = '<14>1 2026-11-24T22:53:41.217Z fw RT_FLOW - RT_FLOW_SESSION_CREATE [junos@2636.1.1.1.2.129 source-address="192.0.2.10" source-port="50211" destination-address="198.51.100.20" destination-port="443" service-name="junos-https" protocol-id="6" policy-name="allow-out" source-zone-name="trust" destination-zone-name="untrust" session-id-32="4100"]';
+
+/** The live-session link as LogsView draws it: its text, its dot class and where its button goes. */
+function liveLink({ line = CREATE, readAt, rows, zoneName = null, clock = null, after = [] }) {
+  const h = (tag, props, ...kids) => ({ tag, props: props || {}, kids });
+  const text = (n) => (n === null || n === undefined || n === false ? '' : Array.isArray(n) ? n.map(text).join('') : typeof n === 'object' ? text(n.kids) : String(n));
+  const mk = (l, seq) => {
+    const p = lp.parse(l);
+    return { seq, p, fam: p.family, time: p.time + (zoneName && p.zoned ? L.zoneOffset(p.time, zoneName) : 0), sid: L.sessionIdOf(p) };
+  };
+  const row = mk(line, 1);
+  let drawn = [];
+  let went = null;
+  const hit = { id: 'n0-4100', session_id: 4100, in: { src: '192.0.2.10', sport: 50211, dst: '198.51.100.20', dport: 443, proto: 'tcp' }, duration: 4 };
+  const view = Object.assign(Object.create(L.LogsView.prototype), {
+    dom: { h, icon: () => null, put: (_el, ...kids) => { drawn = kids; } },
+    fmt, lp, zoneName, zoneOn: Boolean(zoneName), panelSeq: 1, src: { kind: 'file' },
+    liveLinkEl: {}, liveLinkFor: row, rows: [row, ...after.map((l, i) => mk(l, i + 2))],
+    ctx: {
+      navigate: (_view, to) => { went = to; },
+      store: { lastInventory: clock ? { clock } : null, sessionsLast: { meta: { read_at: readAt, read_s: 0.2 }, sessions: { status: 'ok', rows: rows || [hit] } } },
+    },
+  });
+  view.refreshLiveLink();
+  const btn = drawn.find((n) => n && n.tag === 'button');
+  if (btn) btn.props.on.click();
+  return { text: text(drawn[1]), dot: drawn[0].props.class, button: btn ? text(btn) : null, went };
+}
+
+test('live link: only a Sessions read that began after the CREATE confirms a match (#150)', () => {
+  const newer = liveLink({ readAt: '2026-11-24T22:53:51Z' });
+  assert.match(newer.text, /^Still open in the Sessions read at 22:53:51 UTC/);
+  assert.equal(newer.went.sel, 'n0-4100');
+  const naive = CREATE.replace('.217Z', '');
+  const cases = [
+    ['older', { readAt: '2026-11-24T22:43:41Z' }, /22:43:41 UTC\) is older than this line, so it cannot show whether/],
+    ['same second', { readAt: '2026-11-24T22:53:41Z' }, /too close to this line to tell which came first/],
+    ['no read time', { readAt: undefined }, /\(time not known\) came before or after this line: that read has no time/],
+    ['no zone', { line: naive, readAt: '2026-11-24T22:53:51Z' }, /before or after this line: this line carries no time zone/],
+  ];
+  for (const [what, opts, want] of cases) {
+    const got = liveLink(opts);
+    assert.match(got.text, want, what);
+    assert.match(got.text, /lists the same 5-tuple and id, but it may be an earlier session/, what);
+    assert.doesNotMatch(got.text, /Still open|has ended|[Cc]losed/, what);
+    if (what !== 'older') assert.doesNotMatch(got.text, /older/, what);
+    assert.match(got.dot, /is-unknown/, what);
+    assert.equal(got.button, 'Look for it in Sessions', what);
+    assert.ok(got.went.q.includes('src:192.0.2.10'), what);
+    assert.equal('sel' in got.went, false, what);
+    const absent = liveLink({ ...opts, rows: [] });
+    assert.match(absent.text, want, what);
+    assert.doesNotMatch(absent.text, /lists the same|has ended|[Cc]losed/, what);
+  }
+  // The device zone shown on screen moves the drawn time, not the instant that is compared.
+  assert.match(liveLink({ readAt: '2026-11-24T22:53:51Z', zoneName: 'Asia/Tokyo', clock: zoneClock('Asia/Tokyo') }).text, /^Still open/);
+  assert.match(liveLink({ readAt: '2026-11-24T22:43:41Z', zoneName: 'America/Chicago', clock: zoneClock('America/Chicago') }).text, /older than this line/);
+});
+
+test('live link: absence from a newer read is not called an end, and a paired CLOSE wins over any read (#150)', () => {
+  const gone = liveLink({ readAt: '2026-11-24T22:53:51Z', rows: [] });
+  assert.match(gone.text, /^Not in the last Sessions read \(22:53:51 UTC\)\. That does not prove it has ended/);
+  assert.equal('sel' in gone.went, false);
+  const close = CREATE.replace('22:53:41.217Z', '22:53:44.000Z').replace('SESSION_CREATE', 'SESSION_CLOSE').replace('[junos@2636.1.1.1.2.129 ', '[junos@2636.1.1.1.2.129 reason="TCP FIN" ');
+  for (const readAt of ['2026-11-24T22:43:41Z', '2026-11-24T22:53:41Z', '2026-11-24T22:53:51Z', undefined]) {
+    const got = liveLink({ readAt, after: [close] });
+    assert.match(got.text, /^Closed at 22:53:44/);
+    assert.match(got.dot, /is-closed/);
+    assert.equal(got.button, null);
+  }
 });

@@ -20,9 +20,10 @@
 //
 // Helpers that touch no DOM are exported for tests/js/logs.test.mjs: policySel, zoneOffset,
 // utcOffsetLabel, reportStart, bufferSince, hostOnly, quoteValue, termText, the link queries
-// (policyNameQuery, zonePairQuery, flowQuery, sessionTerms), sessionIdOf, withEvent, dedupeRead and
-// countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared with Sessions.
-// LogsView is exported for the same tests, which run its poll loop with the drawing stubbed.
+// (policyNameQuery, zonePairQuery, flowQuery, sessionTerms), sessionIdOf, readOrder, withEvent,
+// dedupeRead and countSeen. CSV cells and file names come from format.js (csvCell, safeName), shared
+// with Sessions. LogsView is exported for the same tests, which run its poll loop with the drawing
+// stubbed.
 
 import { csvCell, safeName } from '../format.js';
 import { Histogram, clock } from '../widgets/histogram.js';
@@ -341,6 +342,56 @@ export function pairedClose(row, rows) {
     return ['src', 'dst', 'sport', 'dport', 'protocol'].every((k) => flow[k] != null && flow[k] !== '' && flow[k] === end[k]) ? r : null;
   }
   return null;
+}
+
+/**
+ * The earliest and latest instants (UTC ms) a line's own time can mean, or `why` they are not known. A
+ * line with a zone means one instant. One without may be stamped in the configured zone or in UTC
+ * (`security log utc-timestamp`, which J-Wicket does not read), so both count, except in on-box report
+ * records, which use local time (`report`; Spec 004 7.9). With no zone configured, Junos uses UTC.
+ */
+function lineInstants(p, tz, report) {
+  const t = p ? p.time : null;
+  if (!Number.isFinite(t)) return { why: 'this line has no time J-Wicket can read' };
+  if (p.zoned) return { lo: t, hi: t };
+  const ok = Boolean(tz && tz.status === 'ok' && !tz.deactivated);
+  if (ok && !tz.time_zone) return { lo: t, hi: t };
+  const zone = ok && zoneFormat(tz.time_zone) ? tz.time_zone : null;
+  if (!zone) {
+    // UTC+14 to UTC-12: every offset in civil use.
+    return { lo: t - 14 * 3600000, hi: t + 12 * 3600000, why: "this line carries no time zone, and the device's time zone is not known" };
+  }
+  // The offsets a day either side bracket a DST change; an hour the change repeats keeps both.
+  const near = [-86400000, 86400000].map((d) => t - zoneOffset(t + d, zone));
+  const real = near.filter((u) => u + zoneOffset(u, zone) === t);
+  const all = real.length ? real : near;
+  if (!report) all.push(t);
+  return {
+    lo: Math.min(...all),
+    hi: Math.max(...all),
+    why: report ? `a clock change in ${zone} makes this line's time ambiguous` : `this line carries no time zone, so its time may be in ${zone} or in UTC`,
+  };
+}
+
+/**
+ * Whether a Sessions read came before or after a log line (#150): { order, why }.
+ * - 'older': the read ended before the line, so it says nothing about the line's session now.
+ * - 'newer': the read began after the line.
+ * - 'same': neither is shown. `meta.read_at` is the end of the read in whole seconds, so a line from
+ *   that second, or from while the read ran (`meta.read_s`), may be on either side of it.
+ * - 'unknown': the two clocks cannot be compared; `why` says what is not known.
+ * `tz` is the inventory's `clock` (the configured zone); `report` marks a line of an on-box report.
+ */
+export function readOrder(p, meta, tz, report = false) {
+  const end = Date.parse((meta && meta.read_at) || '');
+  if (!Number.isFinite(end)) return { order: 'unknown', why: 'that read has no time' };
+  const { lo, hi, why } = lineInstants(p, tz, report);
+  if (lo === undefined) return { order: 'unknown', why };
+  const sec = (ms) => Math.floor(ms / 1000);
+  const took = Number(meta.read_s) > 0 ? Number(meta.read_s) * 1000 : 0;
+  if (sec(end) < sec(lo)) return { order: 'older', why: null };
+  if (sec(end - took) > sec(hi)) return { order: 'newer', why: null };
+  return lo === hi ? { order: 'same', why: null } : { order: 'unknown', why };
 }
 
 /** Buffer events carry fields the rendered line does not: fold them into a parse result copy. */
@@ -1069,6 +1120,7 @@ export class LogsView {
       this.updateHints();
       if (this.activeZone() !== this.zoneName || this.instantZone() !== this.appliedInstantZone) this.applyZone();
       else this.list.reconcile(true);
+      this.refreshLiveLink(); // the device zone decides whether a line without one can be compared
       this.renderSub();
     }));
     this.offs.push(this.ctx.store.on('sessions', () => this.refreshLiveLink()));
@@ -4109,7 +4161,7 @@ export class LogsView {
   /**
    * What is known about the session now. A CLOSE line is the end of it, a DENY line means none was
    * created; for CREATE the last Sessions read is checked on the 5-tuple, not the id alone (Junos
-   * reuses session ids).
+   * reuses session ids), and a match counts only when that read came after the line (readOrder).
    */
   refreshLiveLink() {
     const el = this.liveLinkEl;
@@ -4156,7 +4208,7 @@ export class LogsView {
       return;
     }
     const readMs = last.meta && last.meta.read_at ? Date.parse(last.meta.read_at) : NaN;
-    const readAt = Number.isFinite(readMs) ? `${this.fmt.time(last.meta.read_at)} UTC` : 'an earlier read';
+    const readAt = Number.isFinite(readMs) ? `${this.fmt.time(last.meta.read_at)} UTC` : 'time not known';
     if (sessions.status !== 'ok') {
       put(el, h('span', { class: 'lg-live-dot is-unknown', 'aria-hidden': 'true' }), h('span', null, `The last Sessions read (${readAt}) was ${sessions.status}, so J-Wicket cannot say whether this session is open.`), btn('Look for it in Sessions'));
       return;
@@ -4172,6 +4224,19 @@ export class LogsView {
       return !row.sid || String(r.session_id ?? r.id) === String(row.sid);
     };
     const hit = (sessions.rows || []).find(same);
+    const inv = this.ctx.store.lastInventory;
+    const { order, why } = readOrder(row.p, last.meta, inv ? inv.clock : null, Boolean(this.src && this.src.kind === 'report'));
+    if (order !== 'newer') {
+      const text = {
+        older: `The last Sessions read (${readAt}) is older than this line, so it cannot show whether this session is still open.`,
+        same: `The last Sessions read (${readAt}) ended too close to this line to tell which came first, so it cannot show whether this session is still open.`,
+        unknown: `J-Wicket cannot tell whether the last Sessions read (${readAt}) came before or after this line: ${why}.`,
+      }[order];
+      const listed = hit ? ` That read lists the same 5-tuple${row.sid ? ' and id' : ''}, but it may be an earlier session.` : '';
+      // No row is preselected: the one listed may be another session.
+      put(el, h('span', { class: 'lg-live-dot is-unknown', 'aria-hidden': 'true' }), h('span', null, text + listed), btn('Look for it in Sessions'));
+      return;
+    }
     if (hit) {
       const bytes = ((hit.in && hit.in.bytes) || 0) + ((hit.out && hit.out.bytes) || 0);
       put(
@@ -4182,11 +4247,10 @@ export class LogsView {
       );
       return;
     }
-    const older = Number.isFinite(readMs) && row.time !== null && readMs < row.time;
     put(
       el,
       h('span', { class: 'lg-live-dot', 'aria-hidden': 'true' }),
-      h('span', null, older ? `The last Sessions read (${readAt}) is older than this line, so it cannot show this session.` : `Not in the last Sessions read (${readAt}): it has ended, or that read was filtered or capped.`),
+      h('span', null, `Not in the last Sessions read (${readAt}). That does not prove it has ended: the read may have been filtered or capped.`),
       btn('Look for it in Sessions'),
     );
   }
