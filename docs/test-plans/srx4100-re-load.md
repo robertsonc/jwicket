@@ -217,3 +217,78 @@ takes more than 30 s or a single read holds busy at or above 90 % for more than 
 **What the results decide.** B1 as written specifies a five-second delay after each list. Whether B1
 keeps that condition, or is restated for the paced rule, is the owner's decision; these runs record
 numbers against both readings and pass nothing by themselves ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
+
+**9.3 Zone pairs rates over complete generator cycles (not run).** The 15 December readings,
+20.77 pps at 400 flows and 20.58 pps at 370, are single intervals of about 13 s against a 20 s send
+cycle. They cannot show a rate error
+([operator report, section 8](../evidence/2026-12-15-session-polling/operator-report/README.md#8-zone-pairs-accuracy-and-continuity)).
+This run compares counters with counted sends at one fixed flow count, then at the other. It needs the
+owner's go, the section 3 setup with collector and canary, and the section 5 abort criteria.
+
+1. Set the generator to 400 with `srxload set 400`. Wait at least 3 min. Go on only when
+   `show security flow session destination-prefix <sink> summary` gives the generator's count on
+   three checks 30 s apart. The rig's UDP sessions age out after
+   [60 s](../evidence/2026-12-07-srx4100-re-load-phase2-attempt1/README.md).
+   Do not change the count again until step 6.
+2. On the generator host, record the send times: `tcpdump -i <interface> -nn -tt 'udp and dst host <sink>' > sends-400.txt`.
+   Its clock and the device's need a known offset. Run `date -u +%s.%N` on the host just before and
+   just after `show system uptime` on the device, and again at the end.
+3. Sign in, open Sessions, choose Auto and no filter, and paste the recorder below in the browser
+   console with the load policy's name. It changes no request. It keeps counters in the page's memory
+   and reports no address, port or session identifier.
+4. Open the generator's zone pair. Leave the tab visible for 10 min and move the pointer every few
+   minutes, so that the idle pause does not start. Write down the displayed pps, Sample seconds,
+   contributors and awaiting counts of at least five intervals, with their times.
+5. Run `copy(JSON.stringify(zpReport()))` and save the text. Stop `tcpdump`. A reload, a pause, a
+   refused list (`reason: pressure`, or more matches than the current limit) or a second tab ends the
+   window: repeat it.
+6. Run `srxload set 370` and repeat steps 1 to 5. Then finish with phase 5 (section 4).
+
+```js
+(policy => {
+  const real = window.fetch, lists = [];
+  window.fetch = async (url, init) => {
+    const res = await real(url, init);
+    if (String(url).startsWith('/api/sessions')) {
+      res.clone().json().then(d => {
+        const at = performance.now(), t = d.sessions, m = d.meta;
+        if (t?.status !== 'ok' || t.truncated || (m.reused && !m.joined)) return;
+        const rows = new Map(t.rows.filter(r => r.policy === policy).map(r => [r.id + '|' + r.start_time,
+          [r.duration, r.in?.packets, r.in?.bytes, r.out?.packets, r.out?.bytes].map(n => n ?? NaN)]));
+        lists.push({ at, read_at: m.read_at, read_s: m.read_s, rows });
+      }).catch(() => {});
+    }
+    return res;
+  };
+  const compare = (a, b) => {
+    const both = [...b.rows].filter(([k]) => a.rows.has(k)).map(([k, v]) => v.map((n, i) => n - a.rows.get(k)[i]));
+    const add = i => both.reduce((n, d) => n + d[i], 0);
+    return { from: a.read_at, to: b.read_at, read_s: b.read_s, receipt_s: (b.at - a.at) / 1000,
+      device_s: add(0) / both.length, flows: b.rows.size, compared: both.length,
+      gone: a.rows.size - both.length, added: b.rows.size - both.length,
+      decreased: both.filter(d => d.some(n => n < 0)).length,
+      unavailable: both.filter(d => d.some(n => !Number.isFinite(n))).length,
+      in_packets: add(1), in_bytes: add(2), out_packets: add(3), out_bytes: add(4),
+      flow_in_packets: both.map(d => d[1]) };
+  };
+  window.zpReport = () => ({ window: compare(lists[0], lists.at(-1)),
+    intervals: lists.slice(1).map((b, i) => compare(lists[i], b)) });
+})('LAB-LOAD-GEN-to-SINK');
+```
+
+`device_s` is the mean growth of the sessions' own ages. Each age is in whole seconds, so with
+hundreds of sessions the mean should be finer than one second (**inferred**). A total
+with a missing counter is `null`. Use only intervals where `unavailable` and `decreased` are 0. Then
+separate the effects in this order:
+
+| Question | Compare | Expected without an error |
+| --- | --- | --- |
+| Counter error | `window.in_packets` with the lines of `sends-*.txt` from `window.from` to `window.to`, corrected for the clock offset | Equal, apart from the sends during one list read and one second at each end |
+| Session churn | `gone` and `added` in each interval | 0. Otherwise the count was not stable: repeat the window |
+| Elapsed time | `receipt_s` with `device_s` in each interval, and their sums over the window | Differences follow changes in `read_s` and cancel over the window |
+| Display | The pps written down with `in_packets / receipt_s` of the same interval | Equal within 0.1 %. The recorder and the page note the receipt a few milliseconds apart |
+| Send phase | `in_packets` in each interval with the sends in the same interval, and with the nominal 20.0 or 18.5 pps over the window | Single intervals may differ from nominal. The window differs by at most one packet per flow |
+
+Record any remaining difference with its size and the row it belongs to. Change the rate calculation
+only if a difference remains that is not send phase or churn. Publish the report and the count of sends per
+interval, not the capture.

@@ -88,6 +88,12 @@ export function classify(raw, marked) {
 // counter baseline, never live rates, for at most this long.
 const MAX_COLLECTION_MS = 30000;
 
+// performance.now() can stop while the computer sleeps (documented for browsers outside Windows).
+// The server's read times keep counting. When they advance this much more than the receipt clock,
+// the counters cover a longer time than the measured interval, so it cannot give a rate (#175).
+// Delivery jitter and whole-second read times should stay below it (inferred).
+const MAX_RECEIPT_LAG_MS = 5000;
+
 export class SessionSamples {
   constructor() { this.reset(); }
 
@@ -148,7 +154,8 @@ export class SessionSamples {
     }
     this.expire(at);
     this.collectUntil = 0;
-    if (this.at !== null && (stamp < this.stamp || at <= this.at)) this.reset();
+    if (this.at !== null && (stamp < this.stamp || at <= this.at ||
+        (stamp - this.stamp) - (at - this.at) > MAX_RECEIPT_LAG_MS)) this.reset();
     const seconds = this.at === null ? null : (at - this.at) / 1000;
     const next = new Map(), rates = new Map(), pending = new Set();
     const sets = classify(table.rows, marked);

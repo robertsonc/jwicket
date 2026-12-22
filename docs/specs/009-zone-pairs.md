@@ -114,6 +114,23 @@ After a four-second read, Auto waits 15 seconds (Spec 004 section 5.5). If the n
   cache hit cannot extend either deadline. A tab waiting for a new list receives `meta.joined: true`
   on completion and can use the fresh counters once, with the same timestamp checks as the reader.
   Failure, pause, hidden tabs and pressure backoff clear the baseline.
+- A browser's monotonic clock can stop while the computer sleeps, which
+  [MDN documents](https://developer.mozilla.org/en-US/docs/Web/API/Performance/now#ticking_during_sleep)
+  for systems other than Windows. If `meta.read_at` advanced over five seconds more than the
+  receipt clock, start a new baseline. A forward step of the server's clock has the same effect, so
+  rates are missing for one interval.
+
+One interval need not match a generator's nominal rate. Compare counted packets with the sends of the
+same period, over complete send cycles. In an interval of `T` seconds, the
+effects below are derived and checked on
+[synthetic sends](../../tests/js/zonepairs-cycles.test.mjs), not measured on a device:
+
+| Effect | Largest effect on one interval | Over a longer run |
+| --- | --- | --- |
+| Send phase: `N` steady flows that each send once per cycle | The packet count differs from `N × T / cycle` by less than `N`. For 370 flows, 20 s and 13.12 s, any total from 0 to 28.2 pps | None over complete cycles |
+| Receipt time: the delay from counter read to receipt changes by `d` seconds | A steady rate is shown multiplied by `1 - d / T` | Only the first and last delays remain |
+| Session churn | Too low by the packets before a session's first list and after its last | Remains |
+| Counter reset that recovers to or past the previous value, with the same identity and no lower age | Too low by the counter's value at the reset, and possibly 0. Never too high | The next interval is correct. The lost packets remain missing |
 
 ### 6.4 Visual encoding
 
@@ -186,7 +203,7 @@ Proposed fixture additions include two successive counter snapshots, reused IDs,
 | ID | Criterion | Evidence required | Status |
 | --- | --- | --- | --- |
 | AC-009-01 | Sum of pair counts plus Zone unknown equals eligible rows. Swapping source and destination never counts replies as new sessions. | `tests/js/zonepairs.test.mjs`, ordered pairs and attribution | Met (unit) |
-| AC-009-02 | Reproduce 300 and 2,000 pps at four seconds. Changing poll intervals preserves a constant rate. Reject gaps, duplicates, reuse, resets and missing fields. | Same module, counter transitions and timely reads crossing the display deadline | Met (unit) |
+| AC-009-02 | Reproduce 300 and 2,000 pps at four seconds. Changing poll intervals preserves a constant rate. Reject gaps, duplicates, reuse, resets and missing fields. | Same module, counter transitions and timely reads crossing the display deadline. [Counted sends](../../tests/js/zonepairs-cycles.test.mjs) over complete cycles | Met (unit) |
 | AC-009-03 | Appearing and disappearing rows cannot inflate aggregate rates. Count unresolved copies separately. Backups never contribute, including with Show backups enabled. | Same module, churn and HA | Met (unit) |
 | AC-009-04 | Equal Mbps gives equal width. Increasing pps increases density until the cap. Idle, stale and reduced-motion states have no moving pulses. | Same module, 20/60/120 Hz synthetic clocks and browser checks | Not met |
 | AC-009-05 | UI-009-01 through 06 pass with `branch`, `branch-edge`, `cluster-lsys`, `admin` and `auditor`. Check denied reads, 500/501 boundary, keyboard, screen reader, both themes, unsafe labels and clean console/CSP. | Browser against development server | Not met |
@@ -199,7 +216,7 @@ Use `tests/js/sessions-pairs-render.test.mjs` for synthetic slow reads and navig
 browser check, record time with a readable matrix, time with usable rates and age of the last unique
 observation separately. A static snapshot contributes only to readability.
 
-Use Q-REL-01 to capture repeated lists for a long-running controlled flow with known packet counts in both directions. Include an idle interval, unequal packet sizes, a short-lived flow, a session restart, NAT and a role change. Compare deltas against the same session's CLI counters over aligned windows, record collection latency and counter lag, and explain discrepancies before setting tolerances. Q-AUTH-03 checks restricted reads. Q-LOAD-02 and Q-LOAD-04 compare read cost and backoff against Table. Q-SEC-01 covers the browser checks in section 13.
+Use Q-REL-01 to capture repeated lists for a long-running controlled flow with known packet counts in both directions. Include an idle interval, unequal packet sizes, a short-lived flow, a session restart, NAT and a role change. Compare deltas against the same session's CLI counters over aligned windows, record collection latency and counter lag, and explain discrepancies before setting tolerances. The [load plan](../test-plans/srx4100-re-load.md) section 9.3 has the steps for the SRX4100 generator (not run). Q-AUTH-03 checks restricted reads. Q-LOAD-02 and Q-LOAD-04 compare read cost and backoff against Table. Q-SEC-01 covers the browser checks in section 13.
 
 ## 16. Dependencies
 
