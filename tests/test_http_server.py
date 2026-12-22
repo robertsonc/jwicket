@@ -1087,7 +1087,7 @@ class ExportStateTests(HttpCase):
         self.assertEqual([row[5] for row in rows], ["p1"])
         payload = self.read("/api/export?format=json", cookie).json()
         self.assertIs(payload["meta"]["root_confirmed"], False)
-        warning, = [line for line in payload["warnings"] if line.startswith(self.ROOT_WARNING)]
+        (warning,) = (line for line in payload["warnings"] if line.startswith(self.ROOT_WARNING))
         self.assertIn(warning, title)
         self.assertIn("the reply has no system or chassis settings", title)
 
