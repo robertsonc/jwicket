@@ -1315,6 +1315,8 @@ export class SessionsView {
     if (key !== this.deviceKey) {
       this.device = { ...(this.plan.device || {}) };
       this.deviceKey = key;
+      this.failedPace = null;
+      this.slowS = 0;
       this.resetDiff();
       if (!this.dead && this.list && !this.booting) this.poll(true);
     }
@@ -1638,9 +1640,12 @@ export class SessionsView {
     } else if (res.status === 429) {
       // Another read of this session (another tab, or the inventory) holds the device turn, or this
       // session read too recently: not a failure. Wait as the server asked, and at least the paced
-      // wait; say so quietly. A busy reply is not retried early to join the running list: whether that
-      // saves lists or costs more depends on how the retry is aimed (Spec 004 5.5).
-      wait = Math.max(wait, (res.retryAfter || 2) * 1000);
+      // wait; say so quietly. A busy reply for the same query is not retried early to join the
+      // running list (Spec 004 5.5), but after a device filter change the payload on screen belongs
+      // to the old query, so honour Retry-After instead of waiting the old query's full pace (#195).
+      const retryMs = (Math.max(0, Number(res.retryAfter)) || 2) * 1000;
+      const filterChanged = this.payloadDeviceKey != null && this.payloadDeviceKey !== this.deviceKey;
+      wait = res.reason === 'busy' && filterChanged ? retryMs : Math.max(wait, retryMs);
       const now = Date.now();
       this.limited = { reason: res.reason || null, since: this.limited ? this.limited.since : now, n: (this.limited ? this.limited.n : 0) + 1 };
       if (this.limited.reason === 'pressure') {
