@@ -3737,7 +3737,8 @@ export class SessionsView {
     const dev = snap && snap.device && snap.device.status === 'ok' ? snap.device : {};
     const meta = (this.payload && this.payload.meta) || {};
     const table = (this.payload && this.payload.sessions) || {};
-    return {
+    const withoutId = table.status === 'ok' ? rowsWithoutId(table) : 0;
+    const st = {
       generator: 'J-Wicket',
       kind: 'flow sessions (current view)',
       device: dev.hostname || null,
@@ -3757,6 +3758,8 @@ export class SessionsView {
       backup_copies_hidden: this.showBackups ? 0 : this.backupCount,
       fixture: Boolean(meta.fixture),
     };
+    if (withoutId) st.rows_without_id = withoutId;
+    return st;
   }
 
   exportRow(r) {
@@ -3808,7 +3811,8 @@ export class SessionsView {
       blob = new Blob([`${JSON.stringify({ stamp: st, sessions: extra }, null, 2)}\n`], { type: 'application/json' });
     } else {
       const lines = [];
-      const title = `# J-Wicket flow sessions from ${st.device || 'unknown device'} read ${st.read_at || '?'} as ${st.read_as || '?'}; exported ${st.exported_at}; query: ${st.query || '(none)'}; device filters: ${Object.entries(st.device_filters).map(([k, v]) => `${k}=${v}`).join(' ') || 'none'}; ${st.rows} rows${st.truncated ? ` (device list cut at ${st.limit})` : ''}${st.fixture ? '; FIXTURE DATA, synthetic' : ''}`;
+      const noIdNote = st.rows_without_id ? `; ${this.fmt.plural(st.rows_without_id, 'listed row')} without a session identifier omitted` : '';
+      const title = `# J-Wicket flow sessions from ${st.device || 'unknown device'} read ${st.read_at || '?'} as ${st.read_as || '?'}; exported ${st.exported_at}; query: ${st.query || '(none)'}; device filters: ${Object.entries(st.device_filters).map(([k, v]) => `${k}=${v}`).join(' ') || 'none'}; ${st.rows} rows${st.truncated ? ` (device list cut at ${st.limit})` : ''}${noIdNote}${st.fixture ? '; FIXTURE DATA, synthetic' : ''}`;
       // The title line is for people: device names in it are written plainly ("<U+202E>"); the
       // cells below keep the device's exact text.
       lines.push(csvCell(this.P(title)));
@@ -3824,7 +3828,8 @@ export class SessionsView {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    this.ctx.ui.toast(`Exported ${this.fmt.plural(rows.length, 'session')} as ${kind.toUpperCase()} (${name}). Made in the browser from the last read.`, 'ok');
+    const omitted = st.rows_without_id ? ` ${this.fmt.plural(st.rows_without_id, 'listed row')} without a session identifier ${st.rows_without_id === 1 ? 'was' : 'were'} omitted.` : '';
+    this.ctx.ui.toast(`Exported ${this.fmt.plural(rows.length, 'session')} as ${kind.toUpperCase()} (${name}).${omitted} Made in the browser from the last read.`, 'ok');
   }
 
   // ---- detail panel ----------------------------------------------------------------------------
