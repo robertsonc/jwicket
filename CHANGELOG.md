@@ -40,6 +40,12 @@ commits between the tags, and say so.
 
 ### Changed
 
+### Known limitations
+
+## v0.1.0.dev11 (2026-12-24)
+
+### Changed
+
 - **Sessions and Logs exports name the query that was applied** (#142). When the query bar held a query with an error, exports were stamped with that text although the rows still followed the last valid query, and Logs also put it in the URL. Exports and links now carry the applied query, and Logs says which query is still in force. Opening a link whose query has an error corrects the URL to what the view shows.
 - **Logs: an age in the query follows the clock** (#149). `age<15m`, the 15 min, 1 h and 24 h buttons and `age>1h` are measured again at every live read, also one that returns no new line. Lines leave or enter the view, the counts, the histogram, the top values and the exports as they pass the age. Pausing stops this and resuming catches up.
 - **Logs distinguishes a matching Sessions row from an open flow** (#150). The decoded CREATE panel explains when the last Sessions read is older, too close to call, or cannot be compared. A newer row with matching flow fields is a candidate because the fields and session ID can be reused. The filtered lookup no longer preselects a row or implies a match proves the original flow is open.
@@ -54,13 +60,22 @@ commits between the tags, and say so.
 - **Zone pairs dates its rates** (#171). It shows the device read time of the list on screen, so rates kept between paced reads are dated on a phone too.
 - **Sessions read progress** (#173). The clock no longer counts the time a read waits for a hidden or idle tab. Zone pairs and the byte and packet titles use the singular for one.
 - **Sessions polling diagnostics say what CPU leaves out** (#167). The figures cover the server's request thread only. Waiting, NETCONF transport threads and other processes are not in them.
+- **Policies and Objects links follow the applied query** (#185, #189). A detail link, a row filter or the address bar of Policies or Objects no longer picks up a query edit that has an error and was never applied.
+- **Root policy CSVs say when the root scope is not verified** (#187, #190). A CSV of the root scope that J-Wicket cannot confirm is the root system's now says so in its first row, with the reason, including when the narrower read was used. Rows, file names, JSON and the 22 columns are unchanged.
+- **Sessions exports report rows without a session identifier** (#198, #193). When the device listed rows that have no session identifier, the JSON export now carries `rows_without_id`, and the CSV title line and the export message say how many listed rows were left out. An export with none says nothing extra.
+- **Resuming Sessions keeps a read that is already running** (#199, #194). Pausing and quickly resuming the same query no longer cancels the read in progress and sends a second one, which could be held as busy. Refresh and a device filter change still cancel it.
+- **A device filter change no longer waits the old query's pace** (#200, #195). When a new device filter is answered busy (HTTP 429) while the old query's list still runs, Sessions retries after the server's `Retry-After` (2 s if it gives none) instead of the old query's paced interval, which could take more than a minute.
+- **A second tab waits up to 25 s to join an identical session list** (#202, #170). A waiting request of the same sign-in now waits up to 25 s (`SESSION_LIST_JOIN_WAIT_S`) for an identical session list that is already running, instead of 5 s, which stays under the browser's 30 s request timeout (Spec 004 section 5.5, open question 23, Option A). Other endpoints, device-turn waits and waits for a different list stay at 5 s.
+- **Pressure details stay with sessions allowed to read routing engine health** (#203, #168). Only the coarse pressure level is shown to every sign-in. Pressure reasons, since, source and routing engine CPU figures go only to a web session that passed an authorized `/api/health` routing engine CPU read within the last 60 s (`P11_STALE_S`). A pressure 429 never carries CPU figures (Spec 004 section 5.8.4, open question 15).
 
 ### Known limitations
 
 - The changes above were checked with fixtures, synthetic replies, unit tests and a local browser. None has run on a device.
 - A log line without a time zone may be stamped in the device's zone or in UTC, and J-Wicket does not read `security log utc-timestamp`. The decoded panel may have to wait until after both possible times before it can treat a Sessions read as newer than the line.
 - Two tabs of one sign-in whose session reads do not overlap each read the list from the device. A model of measured read times gives 1.4 to 1.5 times the lists of one tab (inferred, not measured).
-- Whether an SRX ever lists a session without a session identifier is unknown: #141 was found with a synthetic reply. Session exports leave such rows out without saying so.
+- Whether an SRX ever lists a session without a session identifier is unknown: #141 was found with a synthetic reply. Sessions exports now say how many such rows they leave out (#198).
+- **Lab only.** Nothing in this release has run on a device. The eight dev10 issues (#166, #167, #168, #169, #170, #171, #172 and #175) still need SRX4100 lab runs on this build. The dev10 SRX4100 endurance run stopped in its 150-minute phase on a 97% routing engine CPU reading (record `docs/evidence/2026-12-21-srx4100-dev10/README.md`). B1, restated for the paced Auto interval (governance D33), and Q-LOAD-02 and Q-LOAD-04 remain open.
+- The 25 s join wait and the pressure-detail rule were checked with unit and Node tests only. Two-window RPC counts on a device, and the behaviour of login classes that cannot read routing engine health, are unverified.
 
 ## v0.1.0.dev10 (2026-12-16)
 
