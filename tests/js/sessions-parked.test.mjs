@@ -133,11 +133,11 @@ test('manual pause and supersession while a read is parked send nothing and leav
   assert.equal(calls.length, 1, 'only the read that was not superseded');
   await tick(2000);
   assert.deepEqual(line(), BLANK, 'paused');
-  view.togglePause(); // resuming reads afresh, as before
+  view.togglePause(); // resuming keeps the running read for the same query (#194)
   await flush();
-  assert.ok(calls[0].signal.aborted);
+  assert.equal(calls[0].signal.aborted, false);
   await tick(2000);
-  assert.deepEqual([calls.length, line()[1]], [2, '2s elapsed']);
+  assert.deepEqual([calls.length, line()[1]], [1, '4s elapsed']);
 });
 
 test('the first read is announced once it has really taken a second, not for the hidden wait (#173)', async (t) => {
