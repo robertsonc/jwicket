@@ -1729,7 +1729,7 @@ export class SessionsView {
       this.nextAt = 0;
       this.renderNext();
     } else {
-      this.poll(true);
+      this.poll();
     }
   }
 
