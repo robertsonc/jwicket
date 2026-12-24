@@ -169,9 +169,9 @@ python3 tools/lab/session_cost.py docs/evidence/2026-12-21-srx4100-dev10/measure
 
 ### What B1's five seconds asks for
 
-[Governance][q02] still words B1 "at 5 s" and Q-LOAD-02 "at the default interval". These were one
-condition until the default became Auto. They are now two, and no setting in the product waits five
-seconds. Section 9 of the [load plan][plan] says which one the current driver can run.
+On 2026-12-24 (governance D33), the owner restated B1 in [Governance][q02] from the retired five-second
+delay to dev10's paced Auto interval (`3×` the read length, at least `15 s`). The arithmetic below is
+kept as historical context for why the five-second condition could not be met at 400–500 rows.
 
 The issue's arithmetic, +37 to +15 being 59.5% less, is right for those medians. On means the same
 window is +33.8, so 55.7% less. Neither is the cut a read needs. The wait starts when a read ends, so
@@ -238,10 +238,11 @@ or write would need its own design and review.
    gap includes both the wait and the next read. Check the [earlier vSRX log budget results][logcost]
    before changing the cadence.
 
-B1 remains a separate one-operator test at 500 matches with a five-second post-read wait,
-at most 15 additional percentage points of sustained RE busy, every list within 20 seconds,
-and no abort. [What that asks for](#what-b1s-five-seconds-asks-for) is above. A label alone cannot verify a wait. The [paced tests][plan] in section 9
-measure the new behavior and leave the existing five-second B1 condition open.
+Under owner decision D33 (2026-12-24), B1 is restated as a one-operator test at 500 matches using
+dev10's paced Auto interval (`3×` the read length, at least `15 s`), at most 15 additional percentage
+points of sustained RE busy, every list within 20 seconds, and no abort. A label alone cannot verify
+a wait; the [paced tests][plan] in section 9 measure that cadence, and the 500-session SRX4100
+hardware rerun remains open. Historical five-second arithmetic is kept [above](#what-b1s-five-seconds-asks-for).
 
 [raw]: ../evidence/2026-12-07-srx4100-re-load-b1-500/raw/samples.jsonl
 [repeat]: ../evidence/2026-12-07-srx4100-re-load-b1-500/raw/repeat/samples.jsonl

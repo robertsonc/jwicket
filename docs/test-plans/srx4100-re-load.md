@@ -173,7 +173,7 @@ B2 also into Q-LOAD-02.
 
 | Criterion | Pass | Fail |
 | --- | --- | --- |
-| Q-LOAD-02 pass (governance) and AC-004-22 | At `MAX_UNFILTERED` matching sessions (500 since D25; 1,000 under D24), one operator listing at 5 s adds at most B1 [15 points] of sustained routing-engine busy over phase 0, every list completes within B1's 20 s, and no abort criterion fires | It adds more, or an abort fires: the cap is lowered to the largest size that passed, and Spec 004 open question 2 records it |
+| Q-LOAD-02 pass (governance) and AC-004-22 | At `MAX_UNFILTERED` matching sessions (500 since D25; 1,000 under D24), one operator listing at dev10's paced Auto interval (`3×` the read length, at least `15 s`; owner-decided 2026-12-24, governance D33) adds at most B1 [15 points] of sustained routing-engine busy over phase 0, every list completes within B1's 20 s, and no abort criterion fires | It adds more, or an abort fires: the cap is lowered to the largest size that passed, and Spec 004 open question 2 records it |
 | `MAX_UNFILTERED` per platform class | The largest tested size that passes B1 is recorded; the cap stands if it is that size or larger | Recorded size below the cap: the cap changes in a pull request with this evidence |
 | Four operators | With the daemon-wide single list slot built, four operators at `MAX_UNFILTERED` add at most B2 [30 points] | More: Spec 004 open question 18 (one list in flight daemon-wide) is answered yes |
 | Refusal above the cap (AC-004-02 on a device) | At 6k J-Wicket answers `refused` and the device logs no list RPC for that request | Any list RPC logged |
@@ -251,13 +251,13 @@ nothing about size, so report how many reads in each window were listed, and the
 takes more than 30 s or a single read holds busy at or above 90 % for more than one sample in a row.
 The driver ends the whole run on any of them, so no larger size follows.
 
-**What the results decide.** B1 as written specifies a five-second delay after each list. Whether B1
-keeps that condition, or is restated for the paced rule, is the owner's decision; these runs record
-numbers against both readings and pass nothing by themselves ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
+**What the results decide.** On 2026-12-24 (governance D33), the owner restated B1 for dev10's paced
+Auto interval (`3×` the read length, at least `15 s`), retiring the five-second delay while keeping
+the 500-match cap, 20 s list limit and ≤15 added sustained busy points. The driver follows that
+paced suggestion directly. The 500-session SRX4100 hardware rerun remains open, and these runs pass
+nothing by themselves until recorded and verified ([governance 4.1](../governance.md#41-how-to-read-an-entry)).
 
-**B1 as written cannot run against the current build with these tools.** The driver follows the
-server's suggestion, which is at least 15 s, and `--emulate`, which does wait five seconds, leaves out
-J-Wicket's own process. Two more conditions need a decision before any B1 run:
+Two execution conditions still apply to any B1 run:
 
 - **"500 matching" is also the refusal limit.** The count moves with background sessions and includes
   invalidated ones. At 370 generated flows, 5 of 48 reads were already refused on 15 December. B1 needs a band below 500.

@@ -284,6 +284,7 @@ These block a gate or a qualification run. Each is the owner's unless the row sa
 | D31 | **Decided** (owner, 2026-12-10, in the owner's words: "Apache 2.0", after asking "Apache 2.0 or GPL?" and which one Claude Code recommended; it recommended Apache 2.0). J-Wicket is licensed under the Apache License 2.0. The copyright line is "the J-Wicket authors". Contributions are accepted under the same license (Apache 2.0, section 5). The repository holds no third-party code, and the only other git author name is on two GitHub merge commits that add no content | Nothing now (decided) | Pre-release planning, 2026-12-10 |
 | D32 | **Decided** (owner, 2026-12-13, in the owner's words: "D29: install v0.1.0.dev8 by M3 from the lab server on the lab SRX4100, testers: me"; D29 was already in use, so the answer is recorded here as D32). `v0.1.0.dev8` is installed afresh on the lab SRX4100 (Junos 25.2R1-S1.4, standalone) by the container (M3) run from the lab server, with `--access tls`; `v0.1.0.dev7` was removed at step 6 of its [Alpha Exit run](evidence/2026-12-10-srx4100-alpha-exit/README.md), so this is not an upgrade. The testers are the owner. The release record, `docs/releases/v0.1.0.dev8.sha256sums`, must be on `main` before the install. Still open: the owner's go for each device step, as [2.6](#26-interim-sole-maintainer) asks of a hardware run. It records no Alpha Exit decision for `v0.1.0.dev8`, passes no gate and certifies nothing. Carried out on 2026-12-13, the apply on the owner's go: exit 0, checks C2 to C11 passed, both stages confirmed ([device record](evidence/2026-12-13-srx4100-dev8-install-m3/README.md); owner-verified once the owner has checked it) | The dev8 SRX4100 install | Release planning, 2026-12-13 |
 | D27 | **Decided** (owner, 2026-12-08, in the owner's words: "The 127.0.0.1 was abandoned in previous testing we are not going to do the ssh tunnel since it could be locked down", and "Yes proceed" to the plan that followed). On a device, J-Wicket is reached only by TLS on the management address (`--access tls`). SSH local forwarding to a loopback listener is not a supported access path, for lab work or anything later: it needs SSH TCP forwarding, which a device's SSH settings can lock down, and the lab SRX4100 (25.2R1-S1.4) refused it ([Q-NET-03](#q-net-03-ssh-local-forwarding)). Consequences: the installers drop `--access tunnel` (a follow-up change; until it lands, the option still exists but is not used); a loopback bind stays the daemon's default and serves the local development server only; `lab-token` sign-in, which requires a loopback bind, is for the development server only; Q-NET-03 leaves the G1 proposal and stays as a record; the parts of [ADR 0003](adr/0003-tls-off-loopback.md) and [deploy-lab.md](deploy-lab.md) that make the tunnel the lab access path are superseded. No gate moves | Nothing now (decided) | Q-NET-03; ADR 0003 |
+| D33 | **Decided** (owner, 2026-12-24): restate Q-LOAD-02/B1 for dev10's paced Auto default — `3×` the read length, at least `15 s`, replacing the retired `5 s` delay. The 500-match cap (D25), 20 s list completion limit (D24 follow-up), and ≤15 percentage points of sustained added busy stay unchanged. The 500-session SRX4100 hardware rerun remains open (#169) | Q-LOAD-02 | [Q-LOAD-04](#q-load-04-read-pressure-back-off); [SRX4100 load plan](test-plans/srx4100-re-load.md) |
 
 ### 2.6 Interim: sole maintainer
 
@@ -1135,6 +1136,9 @@ its entry before the test runs (D9). A test run without one records numbers; it 
   1,000 cap ran past B1's 20 s limit (median 20.8 s, 8 of 11 over; [B1 at the cap](evidence/2026-12-07-srx4100-re-load-b1-at-cap/README.md)), and lists of
   about 500 to 560 rows took at most 18 s with about 12 to 13 points of busy ([B1 at about 500](evidence/2026-12-07-srx4100-re-load-b1-500/README.md)).
   This covers the SRX4100 with emulated reads only; the other platform classes are not run.
+- **2026-12-24 (D33):** the owner restated B1 for dev10's paced Auto default (`3×` the read length,
+  at least `15 s`, replacing the retired `5 s` delay). The 500-match cap, 20 s list limit and ≤15
+  added sustained busy points are unchanged. The 500-session SRX4100 hardware rerun remains open.
 - **Platforms:** lab vSRX; SRX300 class; a multi-SPU platform (the SRX5000 line is the likely
   candidate, **inferred**); a chassis cluster.
 - **Status:** not run.
@@ -1471,8 +1475,9 @@ Q-REL-01).
   driving the device there.
 - **Budgets** (owner, 2026-11-29, D9 and D22: "Budgets - Yes, as written"; points are percentage
   points of sustained routing-engine busy over the phase-0 baseline):
-  - **B1:** one operator listing `MAX_UNFILTERED` matching sessions (the cap: 1,000 under D24, 500 since D25) at 5 s adds at
-    most 15 points, and each such list completes within 20 s, a margin under the 30 s default
+  - **B1:** one operator listing `MAX_UNFILTERED` matching sessions (the cap: 1,000 under D24, 500 since D25) at dev10's
+    paced Auto interval (`3×` the read length, at least `15 s`; restated from `5 s` by owner decision D33 on
+    2026-12-24) adds at most 15 points, and each such list completes within 20 s, a margin under the 30 s default
     `rpc_timeout_s` (also Q-LOAD-02; measured at the cap and the time limit added by D24's follow-up, owner
     2026-12-07; until then 5,000 and no time limit);
   - **B2:** four operators at `MAX_UNFILTERED` add at most 30 points, measured with the daemon-wide single

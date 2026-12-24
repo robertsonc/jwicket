@@ -778,5 +778,32 @@ class SessionContractTests(unittest.TestCase):
         self.assertIn(f"Refusal above {self.guard:,} matching sessions at normal pressure", self.security)
 
 
+class B1RestatementTests(unittest.TestCase):
+    """Q-LOAD-02/B1 stays restated for dev10 paced Auto reads (owner decision D33, 2026-12-24)."""
+
+    def test_b1_cadence_matches_across_governance_spec_and_load_plan(self) -> None:
+        gov_lines = GOVERNANCE.read_text(encoding="utf-8").splitlines()
+        b1_idx = next(i for i, line in enumerate(gov_lines) if line.strip().startswith("- **B1:**"))
+        b1_block = " ".join(gov_lines[b1_idx : b1_idx + 5])
+        self.assertNotIn("at 5 s", b1_block)
+        self.assertIn("paced Auto interval", b1_block)
+        self.assertIn("3×", b1_block)
+        self.assertIn("15 s", b1_block)
+        self.assertIn("2026-12-24", b1_block)
+
+        spec = (SPECS / "004-live-sessions-and-logs.md").read_text(encoding="utf-8")
+        ac22 = next(line for line in spec.splitlines() if line.startswith("| AC-004-22 |"))
+        self.assertIn("3×", ac22)
+        self.assertIn("15 s", ac22)
+        self.assertIn("2026-12-24", ac22)
+        self.assertIn("**Not met**", ac22)
+
+        plan = (DOCS / "test-plans" / "srx4100-re-load.md").read_text(encoding="utf-8")
+        plan_row = next(line for line in plan.splitlines() if line.startswith("| Q-LOAD-02 pass (governance)"))
+        self.assertIn("3×", plan_row)
+        self.assertIn("15 s", plan_row)
+        self.assertIn("2026-12-24", plan_row)
+
+
 if __name__ == "__main__":
     unittest.main()
