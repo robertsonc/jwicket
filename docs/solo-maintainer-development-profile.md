@@ -23,7 +23,7 @@ questions separate:
 - **May this specific build be used in this specific lab?** Apply the lab plan,
   the access and safety controls, and the owner's scoped authorization.
 - **What can we claim about the build?** Use the evidence labels below and the
-  existing Alpha Exit decision, gate log and qualification matrix.
+  existing Alpha Exit process, gate log and qualification matrix.
 
 A yes to one question does not answer the other two. In particular, merging a
 pull request or publishing a prerelease does not authorize a device change.
@@ -62,8 +62,10 @@ must review and who can decide.
    if the revision changes. A failed required check remains a blocker; classify
    a skipped or unrun check honestly.
 4. Obtain and record the owner's decision through the existing repository
-   process. Follow all current merge controls. Queue security-relevant
-   self-reviewed changes as required by section 2.6.
+   process. Follow all current merge controls. For security-relevant
+   self-reviewed changes, include a dated note in the pull request stating
+   what was checked against [SECURITY.md](../SECURITY.md) and the threat
+   model, and append the change to the section 2.6 review queue.
 5. For a lab use or release decision, make a separate record covering the
    artifact, named testers, intended system, preconditions, rollback, exclusions
    and evidence. Neither a technical review nor a self-review can provide
@@ -77,8 +79,10 @@ reviewer ends the corresponding interim provision under ADR 0017.
 ## 4. Evidence and deferred qualification
 
 Use the existing [evidence rules](governance.md#6-evidence-rules). Record the
-method, exact build, environment, observations and result. Preserve failed,
-inconclusive and not-run tests.
+method, exact build, environment, observations and result, with secrets
+redacted and the redaction described. Preserve failed, inconclusive and
+not-run tests. Evidence directories are never edited after merge; record
+corrections as dated notes beside them.
 
 | Evidence label | Meaning |
 | --- | --- |
@@ -89,8 +93,8 @@ inconclusive and not-run tests.
 
 Where the existing lanes explicitly allow later non-security qualification,
 record the work as deferred, not as an exception to the acceptance criterion.
-For standalone Alpha Exit, section 3.4 leaves the broad reply matrix, broad
-performance testing and HA qualification in their existing gates. The alpha
+For standalone Alpha Exit, section 3.4 leaves the three-release reply matrix,
+broad performance testing and HA qualification in their existing gates. The alpha
 must still pass every existing Alpha Exit requirement, and unsupported HA
 installation remains excluded. A missing or failed safety requirement is not
 a deferral candidate.
@@ -163,8 +167,9 @@ checklist supplements those records rather than replacing them.
   criteria and gates that remain open.
 - Decision: proceed within the named existing lane, hold, or reject.
   Record dated owner approval and separate human role sign-offs where required.
-  Record the lab-only, unsupported claim and link the evidence from the release
-  notes when required.
+  Record the lab-only, unsupported claim and link the evidence and known
+  limitations in the release notes (via `tools/release_record.py alpha-exit`
+  for Alpha Exit records) when required.
 
 Approval is scoped to the named candidate and setup. Re-evaluate after a build,
 platform, topology or trust change. A new release does not inherit Alpha Exit,
