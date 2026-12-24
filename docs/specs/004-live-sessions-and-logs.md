@@ -583,8 +583,9 @@ to audit a reply no device read produced).
 | Report | the same type, count, start, stop and expression | 1.5 s |
 | Buffer | the same `since` | 1.5 s |
 
-- One request per endpoint and log source can wait up to 5 s for an identical read already running
-  in the same web session. It receives the completed result directly, with the original read time
+- One request per endpoint and log source can wait for an identical read already running
+  in the same web session: up to 25 s (`SESSION_LIST_JOIN_WAIT_S`, open question 23 Option A,
+  owner-decided 2026-12-24) for a session list, and up to 5 s (`SESSION_WAIT_S`) for other endpoints. It receives the completed result directly, with the original read time
   and `meta.reused: true`, even if the cache window elapsed during the RPC. For session lists
   the waiting tab also receives `meta.joined: true`. Only that tab's response carries this flag.
   It distinguishes a newly completed list from a later cache hit for Zone pairs. A second waiter, a
@@ -594,7 +595,7 @@ to audit a reply no device read produced).
   [`test_session_tabs.py`](../../tests/test_session_tabs.py) for a reading tab that closes, fails or signs out.
 - If the waiter times out while its identical Sessions list is still pending, the busy 429 also
   carries `join_age_ms`, elapsed monotonic milliseconds since that list's admission. Other busy
-  responses omit it. It carries no query, identifier or result. The five-second wait bound and
+  responses omit it. It carries no query, identifier or result. The 25 s session-list join wait bound (`SESSION_LIST_JOIN_WAIT_S`) and
   two-second Retry-After stay in force. Since session lists are paced (below), the browser does not
   use it.
 - After a busy 429, [Sessions](../../src/jwicket/static/js/views/sessions.js) waits its paced
@@ -619,8 +620,9 @@ to audit a reply no device read produced).
   the SRX4100 times (about 151 an hour against 106) and 1.5 times on the vSRX times (59 against 39).
   This is a model, not a measurement. Browser read times stand in for acquisition times, and Q-LOAD-02
   still needs live traces. [`TwoTabCountTests`](../../tests/test_session_tabs.py) runs the real handlers
-  in virtual time at 9.23 s and 23 s and starts the same lists as the model. Nothing in this section
-  brings the two tabs together; open question 23 proposes what could.
+  in virtual time at 9.23 s and 23 s and starts the same lists as the model. Open question 23 Option A (owner-decided 2026-12-24) raises the
+  identical session-list join wait from 5 s to 25 s so a second tab arriving during a running list
+  joins it instead of receiving a busy 429 and starting an offset read.
 - A different request within the floor still gets the rate 429.
 - At most one stored read per endpoint (and log source) per web session, never shared between web
   sessions (login classes differ). It is not used after its window, and it is dropped when a request
@@ -1579,4 +1581,4 @@ Definitions, methods and pass criteria are in [governance.md](../governance.md).
 | 20 | **Decided** (owner, 2026-11-29: "Yes", to one common default set). The values P1 to P14 are one default set for all platforms. The percentages and timings (P1 to P11, P13) do not depend on routing-engine size; the absolute caps (P12, P14 and `MAX_UNFILTERED`) do, so their common default is the value measured on the weakest qualified platform. A platform class may loosen a value only with its own Q-LOAD-04 evidence, never past J-Wicket's share in B1, B2 and B4. The values themselves stay provisional until Q-LOAD-04 measures them | Owner records the measured values (D9, D22) | Q-LOAD-04, Q-HW-01 |
 | 21 | What `cpu-idle` and `cpu-idle1` to `cpu-idle3` measure in `get-route-engine-information`, on which releases. Needed only for the `rpc` fallback and to pair figures in Q-LOAD-04 | Contributors | Q-LOAD-04 phase 1, Q-REL-01 |
 | 22 | Does Junos offer load-aware RPC admission in mgd, or CPU and memory limits for an on-box JET application, on the qualified releases? None was found (5.8.6). If either exists, does it replace part of layer 2, and does an lo0 filter see the daemon's NETCONF to a loopback address? | Contributors, then owner | Q-REL-01 |
-| 23 | **Proposed, not built** (#170): how should a second tab of one web session stop costing its own lists (section 5.5)? The [model](../../tests/js/sessions-join.test.mjs) gives lists an hour and each tab's mean age of the rows on screen, for SRX4100 and then vSRX read times. Two tabs as built: 151 and 59 lists, 22 s / 27 s and 62 s / 68 s (one tab alone: 106 and 39 lists, 18 s and 46 s). **A, recommended:** let the one waiting request wait for an identical running list for up to 25 s instead of 5 s: 106 and 45 lists, no busy reply, and both tabs as fresh as one alone. Every reply is still the list that just ended, so read times, `meta.joined`, Zone pairs rates, the refresh button and OD-07 stay as they are. The cost is one connection slot, and the second of the account's two read places, held for up to 25 s; the browser gives up at 30 s. **B:** keep the last list for its paced wait and answer an identical automatic poll from it: 106 and 39 lists, but the second tab's rows average 31 s and 53 s old, and it still gets busy replies. B holds device data for 15 to 73 s where OD-07 allows 2 s, needs a mark that makes a pressed refresh read the device, and gives Zone pairs no rates from a kept list (Spec 009, section 6.3) | Owner | #170; two windows on a device ([test plan, 9.1](../test-plans/srx4100-re-load.md#9-paced-reads-and-sizes-above-the-cap-draft-2026-12-15)) |
+| 23 | **Decided** (owner, 2026-12-24: **Option A**, built in `SESSION_LIST_JOIN_WAIT_S = 25.0`, #170): how should a second tab of one web session stop costing its own lists (section 5.5)? The [model](../../tests/js/sessions-join.test.mjs) gives lists an hour and each tab's mean age of the rows on screen, for SRX4100 and then vSRX read times. Two tabs as built: 151 and 59 lists, 22 s / 27 s and 62 s / 68 s (one tab alone: 106 and 39 lists, 18 s and 46 s). **A, recommended:** let the one waiting request wait for an identical running list for up to 25 s instead of 5 s: 106 and 45 lists, no busy reply, and both tabs as fresh as one alone. Every reply is still the list that just ended, so read times, `meta.joined`, Zone pairs rates, the refresh button and OD-07 stay as they are. The cost is one connection slot, and the second of the account's two read places, held for up to 25 s; the browser gives up at 30 s. **B:** keep the last list for its paced wait and answer an identical automatic poll from it: 106 and 39 lists, but the second tab's rows average 31 s and 53 s old, and it still gets busy replies. B holds device data for 15 to 73 s where OD-07 allows 2 s, needs a mark that makes a pressed refresh read the device, and gives Zone pairs no rates from a kept list (Spec 009, section 6.3) | Owner | #170; two windows on a device ([test plan, 9.1](../test-plans/srx4100-re-load.md#9-paced-reads-and-sizes-above-the-cap-draft-2026-12-15)) |

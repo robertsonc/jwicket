@@ -126,11 +126,11 @@ function hours(durations, options, second = true) {
 }
 
 test('the model starts the lists that the real handlers start (tests/test_session_tabs.py)', () => {
-  const lists = (duration, starts) => starts.map(offset => replay([duration], [0, offset], { until: 600000 }).lists);
-  assert.equal(replay([9230], [0], { until: 600000 }).lists, 17);
-  assert.deepEqual(lists(9230, [20, 2000, 4500, 6000, 10000, 15000, 30000]), [33, 33, 18, 18, 33, 33, 18]);
-  assert.equal(replay([23000], [0], { until: 600000 }).lists, 7);
-  assert.deepEqual(lists(23000, [20, 2000, 4500, 6000, 10000, 20000, 30000]), [8, 8, 14, 14, 14, 8, 14]);
+  const lists = (duration, starts) => starts.map(offset => replay([duration], [0, offset], { join: 25000, until: 600000 }).lists);
+  assert.equal(replay([9230], [0], { join: 25000, until: 600000 }).lists, 17);
+  assert.deepEqual(lists(9230, [20, 2000, 4500, 6000, 10000, 15000, 30000]), [17, 17, 17, 17, 33, 33, 17]);
+  assert.equal(replay([23000], [0], { join: 25000, until: 600000 }).lists, 7);
+  assert.deepEqual(lists(23000, [20, 2000, 4500, 6000, 10000, 20000, 30000]), [7, 7, 7, 7, 7, 7, 14]);
 });
 
 test('a second tab costs about half as many lists again, and an early retry helps or costs by its aim', () => {
@@ -140,7 +140,7 @@ test('a second tab costs about half as many lists again, and an early retry help
   assert.deepEqual(lists(SRX4100), [154290, 221092, 220914, 234854]);
 });
 
-test('proposed, not built: what a longer join or a kept list would save, and how old the rows would be', () => {
+test('open question 23 (Option A built: 25 s join) compared with 5 s wait and kept list', () => {
   const rules = durations => [hours(durations, {}, false), hours(durations), hours(durations, { join: 25000 }),
     hours(durations, { keep: true })];
   assert.deepEqual(rules(VSRX), [
