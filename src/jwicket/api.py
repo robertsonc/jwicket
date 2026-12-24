@@ -79,6 +79,10 @@ MIN_READ_INTERVAL_S = 2.0
 # How long a request waits for its operator's device session while another read on it runs. Each
 # waiting request holds a connection slot, so it waits briefly and is then answered 429.
 SESSION_WAIT_S = 5.0
+# How long one waiting tab of the same web session waits to join an identical running session list
+# (Spec 004 section 5.5, open question 23 Option A, owner-decided 2026-12-24). Kept under the
+# browser's 30 s request timeout; other endpoints and non-identical waits keep SESSION_WAIT_S.
+SESSION_LIST_JOIN_WAIT_S = 25.0
 # How long a session list waits for the daemon's one list slot (Spec 004 section 5.8.3, AC-004-32).
 LIST_WAIT_S = 5.0
 BUSY_RETRY_S = 2
@@ -370,7 +374,8 @@ def _wait_for_read(
 ) -> Tuple[Optional[Any], Optional[Response]]:
     """Wait for this specific read without holding the session or device lock."""
     try:
-        ready = read.done.wait(SESSION_WAIT_S)
+        timeout = SESSION_LIST_JOIN_WAIT_S if bucket == "sessions" else SESSION_WAIT_S
+        ready = read.done.wait(timeout)
     finally:
         with sess.reuse_lock:
             left = sess.reuse_waiters[bucket] - 1

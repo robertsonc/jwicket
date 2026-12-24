@@ -250,22 +250,22 @@ class TwoTabCountTests(TabsTests):
     TEN_MINUTES: ClassVar[Dict[float, Dict[Optional[float], Tuple[int, int, int, int, Optional[float]]]]] = {
         SRX4100_S: {
             None: (17, 17, 0, 0, None),
-            0.02: (33, 33, 0, 1, 29.23),
-            2.0: (33, 33, 0, 1, 29.23),
-            4.5: (18, 27, 9, 9, 4.73),
-            6.0: (18, 27, 9, 9, 3.23),
+            0.02: (17, 34, 17, 0, 9.21),
+            2.0: (17, 34, 17, 0, 7.23),
+            4.5: (17, 34, 17, 0, 4.73),
+            6.0: (17, 34, 17, 0, 3.23),
             10.0: (33, 33, 0, 0, 9.23),
             15.0: (33, 33, 0, 0, 9.23),
-            30.0: (18, 27, 9, 8, 9.23),
+            30.0: (17, 33, 16, 0, 9.23),
         },
         VSRX_S: {
             None: (7, 7, 0, 0, None),
-            0.02: (8, 12, 4, 5, 22.98),
-            2.0: (8, 12, 4, 5, 21.0),
-            4.5: (14, 14, 0, 1, 43.0),
-            6.0: (14, 14, 0, 1, 43.0),
-            10.0: (14, 14, 0, 1, 43.0),
-            20.0: (8, 12, 4, 4, 3.0),
+            0.02: (7, 14, 7, 0, 22.98),
+            2.0: (7, 14, 7, 0, 21.0),
+            4.5: (7, 14, 7, 0, 18.5),
+            6.0: (7, 14, 7, 0, 17.0),
+            10.0: (7, 14, 7, 0, 13.0),
+            20.0: (7, 14, 7, 0, 3.0),
             30.0: (14, 14, 0, 0, 23.0),
         },
     }
@@ -303,7 +303,7 @@ class TwoTabCountTests(TabsTests):
                 self.assertIn(body["meta"]["sample_id"], originals)
             else:
                 self.assertEqual((status, body["reason"]), (429, "busy"))
-                self.assertLessEqual(received - sent, api.SESSION_WAIT_S)
+                self.assertLessEqual(received - sent, api.SESSION_LIST_JOIN_WAIT_S)
                 self.assertNotIn("sessions", body)
 
 
@@ -521,6 +521,42 @@ class DisconnectedOwnerHttpTests(LiveHttpBase):
         self.assertEqual((status, len(device.calls)), (200, 4))
         self.assertNotIn("reused", data["meta"])
         self.assertEqual(self.app._active_account_reads, {})
+
+
+class JoinWaitBoundTests(TabsTests):
+    """Spec 004 open question 23 Option A: identical session lists wait up to 25 s; other waits keep 5 s."""
+
+    def test_a_list_over_25s_still_bounds_the_waiter_and_reports_join_age(self) -> None:
+        device = TimedDevice(self.time, 28.0)
+        cookie, sess = self.sign_in(device)
+        first = Tab(self, cookie, 0.0, polls=1)
+        second = Tab(self, cookie, 1.0, polls=1)
+        self.time.run()
+        self.assertEqual(first.statuses(), [200])
+        sent, received, status, body = second.replies[0]
+        self.assertEqual((status, body["reason"]), (429, "busy"))
+        self.assertEqual(round(received - sent, 2), api.SESSION_LIST_JOIN_WAIT_S)
+        self.assertEqual(body["join_age_ms"], 26000)
+        self.assertEqual(len(device.lists), 1)
+        self.assert_idle(sess)
+
+    def test_sign_out_during_a_long_join_wait_wakes_the_waiter_immediately(self) -> None:
+        device = TimedDevice(self.time, 23.0)
+        cookie, sess = self.sign_in(device)
+        Tab(self, cookie, 0.0, polls=1)
+        second = Tab(self, cookie, 1.0, polls=1)
+
+        def sign_out() -> None:
+            self.assertIsNotNone(self.app.sessions.remove(cookie.split("=", 1)[1], client="127.0.0.1"))
+
+        self.time.spawn(10.0, sign_out)
+        self.time.run()
+        sent, received, status, body = second.replies[0]
+        self.assertEqual((status, body["reason"]), (429, "busy"))
+        self.assertEqual(round(received - sent, 2), 9.0)  # woken at t=10s, well before the 25 s bound
+        self.assertNotIn("join_age_ms", body)
+        self.assertNotIn("sessions", body)
+        self.assert_idle(sess)
 
 
 if __name__ == "__main__":

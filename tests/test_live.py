@@ -1576,7 +1576,7 @@ class SlowListTests(LiveHttpBase):
                 self.assertEqual(data["sessions"]["status"], "refused")
                 self.assertEqual(len(other.calls), 1)
                 self.clock.now += 6.25  # the timeout reports age from the leader's start
-                with patch.object(api, "SESSION_WAIT_S", 0):
+                with patch.object(api, "SESSION_LIST_JOIN_WAIT_S", 0):
                     status, headers, data = self.get("/api/sessions", self.op)
                 self.assertEqual((status, headers["retry-after"], data["reason"]), (429, "2", "busy"))
                 self.assertEqual(data["join_age_ms"], 6250)
