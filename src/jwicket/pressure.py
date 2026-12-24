@@ -1,7 +1,9 @@
 """Routing-engine read pressure: the local CPU sampler and the level (Spec 004 sections 5.8.1 and 5.8.2).
 
 The session list, log and log-sources reads consult this level (live.py, Spec 004 section 5.8.3).
-Only the coarse level reaches the client; the rest of 5.8.4 waits for open question 15.
+Other login classes see only the coarse level; pressure reasons, since, source and figures stay
+scoped to web sessions whose own /api/health read returned routing-engine CPU within P11
+(open question 15, owner-decided 2026-12-24).
 
 Sources, in order, the first that passes its start-up check is kept for the daemon's life:
 
@@ -260,7 +262,7 @@ class Pressure:
     # Output
 
     def snapshot(self) -> Dict[str, Any]:
-        """The shared part of ``meta.pressure`` (no figures; 5.8.2 decides who sees those)."""
+        """Detailed pressure metadata for a session authorized to read routing-engine CPU (no figures)."""
         with self._lock:
             return {
                 "level": self.level,
