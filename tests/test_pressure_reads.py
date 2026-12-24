@@ -188,7 +188,7 @@ class NeverRefusedTests(PressureHttpBase):
                     self.at(level)
                     status, _, data = self.get(path)
                     self.assertEqual(status, 200, data)
-                    self.assertEqual(data["meta"]["pressure"], {"level": level})
+                    self.assertEqual(data["meta"]["pressure"]["level"], level)
                     sent = self.sent()
                     self.assertIn(rpc, sent)
                     # At high the bounded log read goes out without the configuration read.
@@ -240,25 +240,70 @@ class OverviewListTests(PressureHttpBase):
 
 
 class PressureSharingTests(PressureHttpBase):
-    """What crosses web sessions while open question 15 waits for the security reviewer: the coarse level
-    and nothing else, for a class that may read routing-engine CPU and for one that may not."""
+    """Spec 004 open question 15 (owner-decided 2026-12-24, conservative) and AC-004-34:
+    only the coarse level crosses login classes; reasons, since, source and CPU figures stay
+    scoped to a web session whose own /api/health read returned routing-engine CPU within P11."""
 
-    def test_only_the_coarse_level_is_shared(self) -> None:
+    def test_only_the_coarse_level_crosses_login_classes(self) -> None:
         denied = log_device()
         denied.replies["get-route-engine-information"] = RpcDenied("permission denied")
         other = self.session_for(denied, "ops-limited")
         for level in LEVELS:
-            for cookie in (self.cookie, other):
-                self.clock.now += 100
-                self.at(level)
-                for path in ("/api/health", GAUGE, LIST, OVERVIEW, SOURCES, FILE, REPORT, BUFFER):
-                    with self.subTest(level=level, path=path, limited=cookie == other):
-                        _, _, data = self.get(path, cookie)
-                        shared = data["meta"]["pressure"] if "meta" in data else data["pressure"]
-                        self.assertEqual(shared, {"level": level})
+            self.clock.now += 100
+            self.at(level)
+            # Before its own /api/health read, even an authorized session gets only the coarse level.
+            _, _, before_health = self.get(GAUGE, self.cookie)
+            self.assertEqual(before_health["meta"]["pressure"], {"level": level})
+            # Authorized session reads /api/health, proving RE CPU access within P11.
+            self.clock.now += 5
+            status, _, health_data = self.get("/api/health", self.cookie)
+            self.assertEqual((status, health_data["route_engine"]["status"]), (200, "ok"))
+            for path in ("/api/health", GAUGE, LIST, OVERVIEW, SOURCES, FILE, REPORT, BUFFER):
+                self.clock.now += 5
+                with self.subTest(level=level, path=path, limited=False):
+                    st, _, data = self.get(path, self.cookie)
+                    info = data["meta"]["pressure"] if "meta" in data else data["pressure"]
+                    self.assertEqual(info["level"], level)
+                    self.assertIn("since", info)
+                    self.assertIn("reasons", info)
+                    self.assertIn("source", info)
+                    if st == 429:
                         for name in FIGURES:
-                            self.assertNotIn(name, str(data))
-                    self.clock.now += 2
+                            self.assertNotIn(name, info)
+                    elif level != pressure.UNKNOWN:
+                        self.assertIn("sampled_at", info)
+                        self.assertIn("re_busy", info)
+                        self.assertIn("re_busy_sustained", info)
+                with self.subTest(level=level, path=path, limited=True):
+                    _, _, data = self.get(path, other)
+                    shared = data["meta"]["pressure"] if "meta" in data else data["pressure"]
+                    self.assertEqual(shared, {"level": level})
+                    for key in ("since", "reasons", "source", *FIGURES):
+                        self.assertNotIn(key, shared)
+
+    def test_authorized_session_reverts_to_coarse_level_after_p11_or_denial(self) -> None:
+        self.at(pressure.HIGH)
+        self.assertEqual(self.get("/api/health", self.cookie)[0], 200)
+        # Within P11: 429 carries detail (reasons/since/source) but never CPU figures.
+        self.clock.now += 5
+        st, _, refused = self.get(LIST, self.cookie)
+        self.assertEqual((st, refused["reason"]), (429, "pressure"))
+        self.assertEqual(set(refused["pressure"]), {"level", "since", "reasons", "source"})
+        # Past P11 without a fresh /api/health read: reverts to coarse level only.
+        self.clock.now += pressure.P11_STALE_S + 1
+        self.at(pressure.HIGH)
+        st, _, stale_refused = self.get(LIST, self.cookie)
+        self.assertEqual((st, stale_refused["pressure"]), (429, {"level": pressure.HIGH}))
+        # Re-authorize, then revoke RE health RPC: denied /api/health immediately clears detail.
+        self.assertEqual(self.get("/api/health", self.cookie)[0], 200)
+        self.clock.now += 5
+        self.device.replies["get-route-engine-information"] = RpcDenied("permission denied")
+        st, _, denied_health = self.get("/api/health", self.cookie)
+        self.assertEqual((st, denied_health["route_engine"]["status"]), (200, "denied"))
+        self.assertEqual(denied_health["meta"]["pressure"], {"level": pressure.HIGH})
+        self.clock.now += 5
+        st, _, after_denied = self.get(LIST, self.cookie)
+        self.assertEqual((st, after_denied["pressure"]), (429, {"level": pressure.HIGH}))
 
     def test_a_lost_device_session_still_ends_the_web_session(self) -> None:
         self.at(pressure.HIGH)

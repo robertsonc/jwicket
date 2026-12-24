@@ -131,6 +131,9 @@ class WebSession:
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
     # The per-person limit's key (normalised user name), or None when the session is not limited.
     user_key: Optional[str] = None
+    # Monotonic time of this session's last /api/health read whose routing-engine RPC succeeded
+    # (Spec 004 open question 15, owner-decided 2026-12-24: pressure detail stays per-session).
+    re_health_ok_at: Optional[float] = None
     # What was last written to the audit trail per kind of read, so repeated polls are not recorded.
     audit_marks: Dict[str, str] = field(default_factory=dict, repr=False)
     # Deduplication marks per validated log source: (last audited peer, status, monotonic time).

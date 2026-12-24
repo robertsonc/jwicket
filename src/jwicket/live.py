@@ -236,11 +236,11 @@ class _PressureRefusal(Exception):
         self.level = level
         self.text = text
 
-    def response(self) -> Response:
+    def response(self, app: App, sess: WebSession) -> Response:
         return Response.json(
             429,
             {"error": self.text, "reason": "pressure", "retry_after_s": pressure.P13_RETRY_S,
-             "pressure": {"level": self.level}},
+             "pressure": _pressure_meta(app, sess, self.level, include_figures=False)},
             [("Retry-After", str(pressure.P13_RETRY_S))],
         )
 
@@ -250,6 +250,25 @@ def _level(app: App) -> str:
         return pressure.NORMAL  # Fixture servers have no sampler unless the test supplies one.
     # A stalled sampler cannot age its own observation.
     return app.pressure.tick(app.mono_clock(), app.wall_clock())
+
+
+def _can_see_pressure_detail(app: App, sess: WebSession) -> bool:
+    """Whether this web session recently proved it may read routing-engine CPU (Spec 004 OQ15)."""
+    if app.pressure is None or sess.re_health_ok_at is None:
+        return False
+    age = app.mono_clock() - sess.re_health_ok_at
+    return 0.0 <= age <= pressure.P11_STALE_S
+
+
+def _pressure_meta(app: App, sess: WebSession, level: str, *, include_figures: bool = True) -> Json:
+    """Coarse level only for sessions without a fresh authorized /api/health RE read (OQ15)."""
+    if not _can_see_pressure_detail(app, sess) or app.pressure is None:
+        return {"level": level}
+    info: Json = app.pressure.snapshot()
+    info["level"] = level
+    if include_figures:
+        info.update(app.pressure.figures())
+    return info
 
 
 def _admit_list(level: str, filters: Dict[str, str], background: bool) -> None:
@@ -284,11 +303,11 @@ def _admit_high(level: str, filters: Dict[str, str], counted: Json) -> None:
             raise _PressureRefusal()
 
 
-def _session_meta(level: str, *, summary: bool = False) -> Json:
+def _session_meta(app: App, sess: WebSession, level: str, *, summary: bool = False) -> Json:
     reduced = level != pressure.NORMAL and not summary
     floor = 5.0 if summary and level == pressure.HIGH else 3.0 if reduced else SESSIONS_INTERVAL_S
     return {
-        "pressure": {"level": level},
+        "pressure": _pressure_meta(app, sess, level),
         "min_interval_s": floor,
         "suggested_interval_s": 10 if reduced else SUGGESTED_INTERVAL_S,
         "max_listed": _list_cap(level),
@@ -320,11 +339,12 @@ def sessions(app: App, req: Request) -> Response:
     try:
         _admit_list(level, filters, background)
     except _PressureRefusal as refused:
-        return refused.response()
+        return refused.response(app, sess)
     key = (tuple(sorted(filters.items())), limit, level)
     with reuse_or_wait(
         app, sess, "sessions", key, SESSIONS_INTERVAL_S,
-        floor_s=_session_meta(level)["min_interval_s"], pressure_level=level if level != pressure.NORMAL else None,
+        floor_s=_session_meta(app, sess, level)["min_interval_s"],
+        pressure_level=level if level != pressure.NORMAL else None,
     ) as (hit, refusal, joined):
         if hit is not None:
             shared = reused_payload(hit)
@@ -344,7 +364,7 @@ def sessions(app: App, req: Request) -> Response:
         except SessionLost as err:
             return session_lost(app, sess, req, err)
         except _PressureRefusal as refused:
-            return refused.response()
+            return refused.response(app, sess)
         except ListBusy:
             return busy("Another session list is still running. Try again shortly.")
         except SessionBusy:
@@ -364,7 +384,7 @@ def sessions(app: App, req: Request) -> Response:
         # The original read owns the ID, counts, timings and pace. A joined delivery or cache hit reuses them all.
         attempts = {name: int(name + "_rpc" in timings.wall_ms) for name in ("summary", "gauge", "list")}
         read_s = round(timings.wall_ms["read_total"] / 1000, 3)
-        paced = _session_meta(_level(app))
+        paced = _session_meta(app, sess, _level(app))
         # A list is paced by its own cost at every level; a level's own suggestion can only lengthen it.
         paced["suggested_interval_s"] = max(paced["suggested_interval_s"], sessions_interval_s(read_s))
         payload: Json = {
@@ -475,7 +495,7 @@ def _summary_only(app: App, sess: WebSession, req: Request) -> Response:
     level = _level(app)
     high = level == pressure.HIGH
     key = (level,)
-    meta = _session_meta(level, summary=True)
+    meta = _session_meta(app, sess, level, summary=True)
     with reuse_or_wait(
         app, sess, bucket, key, SESSIONS_INTERVAL_S,
         floor_s=meta["min_interval_s"], pressure_level=level if high else None,
@@ -680,10 +700,11 @@ def log_sources(app: App, req: Request) -> Response:
     except SessionBusy:
         return busy()
     except _PressureRefusal as refused:
-        return refused.response()
+        return refused.response(app, sess)
     except JunosError as err:
         found = _panel_error(err, "log sources")
-    return Response.json(200, {"meta": _meta(app, sess, pressure={"level": _level(app)}), "sources": found})
+    meta = _meta(app, sess, pressure=_pressure_meta(app, sess, _level(app)))
+    return Response.json(200, {"meta": meta, "sources": found})
 
 
 def _parse_log_request(req: Request) -> Tuple[str, Json]:
@@ -835,7 +856,7 @@ def log_lines(app: App, req: Request) -> Response:
         return busy()
     except _PressureRefusal as refused:
         if whole_file:
-            return refused.response()
+            return refused.response(app, sess)
         # A report or buffer read is bounded and never refused for pressure. Only the configuration
         # is not read, so an unsupported report is learned from the device's own answer.
         found = {}
@@ -845,8 +866,8 @@ def log_lines(app: App, req: Request) -> Response:
         if limited is not None:
             return limited
         empty = {**_panel_error(err, "log sources"), "lines": []}
-        return Response.json(
-            200, {"meta": _meta(app, sess, source=source, pressure={"level": _level(app)}), "log": empty})
+        meta = _meta(app, sess, source=source, pressure=_pressure_meta(app, sess, _level(app)))
+        return Response.json(200, {"meta": meta, "log": empty})
     # 3. Membership: a file must be configured. Read slots are keyed only by known sources.
     try:
         info = _file_source(source, found.get("files") or [])
@@ -856,7 +877,8 @@ def log_lines(app: App, req: Request) -> Response:
     pace = FILE_PACE if whole_file else BOUNDED_PACE
     floor_s, suggested_s = pace.get(level, pace[pressure.ELEVATED])
     meta_extra: Json = {
-        "source": source, "min_interval_s": floor_s, "suggested_interval_s": suggested_s, "pressure": {"level": level},
+        "source": source, "min_interval_s": floor_s, "suggested_interval_s": suggested_s,
+        "pressure": _pressure_meta(app, sess, level),
         "structured_data": bool(info and info.get("structured_data")), "self_noise": logmod.SELF_NOISE,
     }
     bucket = f"logs:{source}"
@@ -904,7 +926,7 @@ def log_lines(app: App, req: Request) -> Response:
     except SessionBusy:
         return busy()
     except _PressureRefusal as refused:
-        return refused.response()
+        return refused.response(app, sess)
 
     return Response.json(200, {"meta": _meta(app, sess, **meta_extra, read_at=read_at), "log": body})
 
@@ -946,8 +968,10 @@ def health(app: App, req: Request) -> Response:
             "read_health", user=sess.user, source=req.client,
             route_engine=parts["route_engine"]["status"], spu=parts["spu"]["status"],
         )
+    # Record whether this session's own login class may read routing-engine CPU (Spec 004 OQ15).
+    sess.re_health_ok_at = app.mono_clock() if parts["route_engine"].get("status") == "ok" else None
     # Never refused or slowed for pressure: this is how the operator sees the device recover.
-    meta = _meta(app, sess, min_interval_s=HEALTH_INTERVAL_S, pressure={"level": _level(app)})
+    meta = _meta(app, sess, min_interval_s=HEALTH_INTERVAL_S, pressure=_pressure_meta(app, sess, _level(app)))
     meta["suggested_interval_s"] = HEALTH_SUGGESTED_S
     return Response.json(200, {"meta": meta, **parts})
 
