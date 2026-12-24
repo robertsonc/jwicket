@@ -433,6 +433,9 @@ testers use a specific release on a specific lab setup. A production qualificati
 customers can rely on. Do not require production evidence to start a lab experiment, or use lab
 evidence to imply production support. G0 to G5 and their current pass criteria remain unchanged.
 
+The [Solo Maintainer Development Profile](solo-maintainer-development-profile.md) is a proposed
+operational guide to these lanes. It introduces no waiver, new authority or change to the gate criteria.
+
 | Lane | Who and where | What it takes to proceed |
 | --- | --- | --- |
 | **Lab/dev experiment** | Lab owner or authorized operator, on an isolated, disposable lab target | Record the test plan, exact local build, expected change, and restore procedure. A locally built artifact and documented manual steps are allowed. No published release, release signature, certified matrix, or automated installer is required to run the experiment. |
